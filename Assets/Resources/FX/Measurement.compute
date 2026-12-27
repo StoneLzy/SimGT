@@ -1,0 +1,41 @@
+// Weighted light-meter statistics. A single group covers all 4096
+// samples. Keep the working set private to this group and reduce in
+// place so there is no append buffer, CPU readback or clear dispatch.
+#pragma kernel Measure
+#pragma target 5.0
+Texture2D<float4> _Samples;
+RWTexture2D<float4> _Average;
+groupshared int buckets[256];
+
+[numthreads(16,16,1)]
+void Measure(uint3 id : SV_GroupThreadID,uint lane:SV_GroupIndex){
+    buckets[lane]=0;
+    GroupMemoryBarrierWithGroupSync();
+    [unroll]for(int y=0;y<4;y++){
+        [unroll]for(int x=0;x<4;x++){
+            float4 tap=_Samples.Load(int3(id.xy+uint2(x,y)*16,0));
+            float value=tap.r/max(.00001,tap.g);
+            int slot=4*clamp((int)floor((value+9.125)*6.25),0,63);
+            int4 allocation=(int4)round(tap*8192.);
+            InterlockedAdd(buckets[slot+0],allocation.r);
+            InterlockedAdd(buckets[slot+1],allocation.g);
+            InterlockedAdd(buckets[slot+2],allocation.b);
+            InterlockedAdd(buckets[slot+3],allocation.a);
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(lane!=0)return;
+    float count=0.;
+    [loop]for(int k=1;k<256;k+=4)count+=buckets[k];
+    float4 mean=0.;
+    float cursor=0.;
+    // Trim both tails of the weighted distribution. Keep a fractional
+    // boundary bin to avoid pumping when a patch crosses a cut point.
+    [loop]for(int i=0;i<256;i+=4){
+        float4 s=float4(buckets[i],buckets[i+1],buckets[i+2],buckets[i+3]);
+        float overlap=min(cursor+s.g,count*.935)-max(cursor,count*.085);
+        mean+=s*saturate(overlap/max(1.,s.g));
+        cursor+=s.g;
+    }
+    _Average[uint2(0,0)]=mean/(8192.*4096.*.85);
+}

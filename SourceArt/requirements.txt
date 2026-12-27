@@ -1,0 +1,12 @@
+bpy==4.5.18
+numpy==1.26.4
+scipy==1.17.1
+shapely==2.2.0
+fonttools==4.69.1
+meshoptimizer==0.2.30a0
+embreex==4.4.0.post1
+Pillow==13.0.0
+resvg-py==0.6.0
+
+pyshp==2.3.1
+pyproj==3.7.2

@@ -1,0 +1,13 @@
+#pragma kernel TraceLanes
+#include "SunCache.cginc"
+StructuredBuffer<float4> _TestPoints;
+RWStructuredBuffer<float2> _TestShade;
+int _TestCount;
+[numthreads(128,1,1)]
+void TraceLanes(uint3 tid:SV_DispatchThreadID){
+    if(tid.x>=(uint)_TestCount)return;
+    float3 p=_TestPoints[tid.x*2].xyz,n=_TestPoints[tid.x*2+1].xyz;
+    float road=solarOcclusion(p,n);
+    float car=solarOcclusion(p+float3(0,1.15,0),n);
+    _TestShade[tid.x]=float2(road,car);
+}

@@ -1,0 +1,20 @@
+#pragma kernel ReadWhite
+#include "ReferenceWhite.cginc"
+StructuredBuffer<float4> _Lamps;
+RWStructuredBuffer<float4> _Chromatic;
+int _LampCount;
+[numthreads(64,1,1)]
+void ReadWhite(uint3 tid:SV_DispatchThreadID){
+    if(tid.x>=(uint)_LampCount)return;
+    float3 key=_Lamps[tid.x].rgb;
+    float2 measure=whiteOffset(key,0.);
+    float2 gainEV=adaptToD65(measure);
+    float3 gain=exp2(float3(gainEV.x,0.,gainEV.y));
+    uint i=tid.x*6;
+    _Chromatic[i]=float4(measure,meterTint(key,.153));
+    _Chromatic[i+1]=float4(whiteBalance(key,gain),1.);
+    _Chromatic[i+2]=float4(whiteBalance(float3(.52,.44,.39),gain),1.);
+    _Chromatic[i+3]=float4(whiteBalance(float3(.036,.2,.64),gain),1.);
+    _Chromatic[i+4]=float4(whiteBalance(float3(.64,.043,.021),gain),1.);
+    _Chromatic[i+5]=float4(whiteBalance(float3(15.5,.012,.009),gain),1.);
+}

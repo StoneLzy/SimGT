@@ -1,0 +1,66 @@
+// The analytic daylight haze already contains the clear-path forward lobe.
+// Integrate the part hidden by the circuit. No duplicate extinction and
+// no additive rays through a roof. The volume holds one scalar loss term.
+#pragma kernel SunPath
+#pragma target 5.0
+
+Texture2DArray<float> _SunCast;
+float4x4 _SunFrameA,_SunFrameB;
+float4 _SunCoverage;
+float4 _Grid;        // width, height, layers, depth limit in metres
+float4 _Path;        // telephoto exclusion range and strength, density, wet
+float4 _Through;     // sun direction and peak gain
+float3 _Eye,_Right,_Up,_Forward;
+RWTexture3D<float> _Loss;
+
+float blocked(float3 q,float2 dim,int slice,float width){
+    float2 uv=q.xy*dim-.5;
+    float2 edge=saturate(min(uv,dim-uv-1.)*.0625);
+    int2 at=(int2)clamp(floor(uv),0.,dim-2.);
+    float4 depth=float4(_SunCast.Load(int4(at,slice,0)),
+                        _SunCast.Load(int4(at+int2(1,0),slice,0)),
+                        _SunCast.Load(int4(at+int2(0,1),slice,0)),
+                        _SunCast.Load(int4(at+int2(1,1),slice,0)));
+    float4 opacity=smoothstep(-width,width,depth-q.z-.16);
+    float2 f=frac(uv);
+    return lerp(lerp(opacity.x,opacity.y,f.x),lerp(opacity.z,opacity.w,f.x),f.y)*edge.x*edge.y;
+}
+
+[numthreads(8,8,1)]
+void SunPath(uint3 id:SV_DispatchThreadID){
+    float2 film=(float2(id.xy)+.5)*(2./_Grid.xy)-1.;
+    float3 ray=_Forward+film.x*_Right+film.y*_Up;
+    float ratio=length(ray);
+    float3 dir=ray/ratio;
+    float mu=saturate(dot(dir,_Through.xyz));
+    // Identical angular distribution to airLight in SimLight.cginc.
+    float peak=(pow(mu,5.)+.67*pow(mu,21.))*_Through.w;
+    if(peak<.00012){
+        [loop]for(uint k=0u;k<(uint)_Grid.z;k++)_Loss[uint3(id.xy,k)]=0.;
+        return;
+    }
+    float3 startA=mul(_SunFrameA,float4(_Eye,1.)).xyz;
+    float3 slopeA=mul(_SunFrameA,float4(ray,0.)).xyz;
+    float3 startB=mul(_SunFrameB,float4(_Eye,1.)).xyz;
+    float3 slopeB=mul(_SunFrameB,float4(ray,0.)).xyz;
+    float prev=0.,prior=1.,missing=0.;
+    [loop]for(uint z=0u;z<(uint)_Grid.z;z++){
+        float t=(z+1.)/_Grid.z;
+        float next=t*t*_Grid.w;
+        float middle=(prev+next)*.5;
+        float span=.34+.23*(next-prev)*ratio;
+        float a=blocked(startA+slopeA*middle,_SunCoverage.xy,0,span);
+        float b=blocked(startB+slopeB*middle,_SunCoverage.xy,1,span);
+        float distance=next*ratio;
+        float h=clamp(.00154*dir.y*distance,-.39,1.35);
+        float profile=lerp(1.-.462*h+.118*h*h,1.-.14*h,_Path.w);
+        float range=max(0.,distance-3.);
+        range=(range-min(range,_Path.x)*_Path.y)*profile;
+        float trans=exp2(-range*_Path.z);
+        // Integrate the optical length of each interval, not the brightness
+        // at its exit. A near obstacle cannot shade the entire far path.
+        missing+=lerp(a,b,_SunCoverage.w)*max(0.,prior-trans);
+        _Loss[uint3(id.xy,z)]=missing*peak;
+        prev=next;prior=trans;
+    }
+}

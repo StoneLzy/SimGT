@@ -1,0 +1,68 @@
+SimGT  /  Engine recordings · 赛道录音
+
+The following sound effects were excerpted, filtered, order-tracked,
+phase aligned and mixed with a live engine model. The authors are not
+affiliated with SimGT. These sources represent sound families, not the
+exact car in each slot. All adaptations are by SimGT.
+以下实录经节选、滤波、转速跟踪和相位校正后与实时发动机模型混合。
+录音作者与游戏无隶属或代言关系。各音色用于相近的发动机类型。
+
+Acceleration Sweep - 4062.wav — Chippy569
+https://freesound.org/people/Chippy569/sounds/162499/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+17_MedSweep_Distant.wav — Chippy569
+https://freesound.org/people/Chippy569/sounds/162503/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+Sports Car Accelerating/Speeding Up Fast - Exhaust — EvanBoyerman
+https://freesound.org/people/EvanBoyerman/sounds/754775/
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+Acceleration sounds of Ford V8 5 Liter engine — noiseloop
+https://freesound.org/people/noiseloop/sounds/455926/
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+Audi_R8_01.wav — ikbenraar
+https://freesound.org/people/ikbenraar/sounds/429099/
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+2002-Honda-F20C.ogg — Tyler Riddle
+https://commons.wikimedia.org/wiki/File:2002-Honda-F20C.ogg
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+Car Engine Contact Recording-Mini Cooper S 2019_Gunning_it.wav — TheLittleCrow
+https://freesound.org/people/TheLittleCrow/sounds/669622/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+Ignition Starting and Engine Rev on a Vintage Race Car — timothyd4y
+https://freesound.org/people/timothyd4y/sounds/472610/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+RFX_Aceleration Inside the Car.wav — willybilly1984
+https://freesound.org/people/willybilly1984/sounds/345329/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+Sports Car Idling - Exhaust — EvanBoyerman
+https://freesound.org/people/EvanBoyerman/sounds/754777/
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+Import car revs on Chassis Dyno with Turbo.wav — editboy23
+https://freesound.org/people/editboy23/sounds/496171/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+M3 accelerate — ccdff2
+https://freesound.org/people/ccdff2/sounds/343369/
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+WRX - Exhaust sounds — ulose2piranha
+https://freesound.org/people/ulose2piranha/sounds/273334/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+Car Engine Contact Recording-Mini Cooper S 2019_Gear Shift.wav — TheLittleCrow
+https://freesound.org/people/TheLittleCrow/sounds/669623/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+Turbo Spooling and Blow Off.WAV — EwanPenman11
+https://freesound.org/people/EwanPenman11/sounds/659544/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/

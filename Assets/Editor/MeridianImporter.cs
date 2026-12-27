@@ -1,0 +1,147 @@
+using System.IO;
+using System.Collections.Generic;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEditor;
+using UnityEditor.AssetImporters;
+namespace SimGT.Editor
+{
+    [ScriptedImporter(5,"sgmesh")]
+    public sealed class MeridianImporter : ScriptedImporter
+    {
+        static string Label(BinaryReader f)=>Encoding.UTF8.GetString(f.ReadBytes(f.ReadUInt16()));
+        public override void OnImportAsset(AssetImportContext ctx)
+        {
+            using var f=new BinaryReader(File.OpenRead(ctx.assetPath));
+            uint kind=f.ReadUInt32();
+            bool reduced=kind==0x31444753; // SGD1 vehicle derivatives
+            if(!reduced&&kind!=0x334D4753)throw new InvalidDataException("Unsupported Blender mesh package");
+            var data=ScriptableObject.CreateInstance<ModelAsset>();
+            data.name=Path.GetFileNameWithoutExtension(ctx.assetPath);
+            ctx.AddObjectToAsset("model",data);
+            int count=f.ReadInt32();
+            var parts=new List<Part>(count);
+            bool track=!reduced&&System.Array.IndexOf(Tracks.Asset,data.name)>=0&&
+                ctx.assetPath=="Assets/Resources/Models/"+data.name+".sgmesh";
+            var layout=new[]{
+                new VertexAttributeDescriptor(VertexAttribute.Position,VertexAttributeFormat.Float32,3),
+                new VertexAttributeDescriptor(VertexAttribute.Normal,reduced?VertexAttributeFormat.SNorm16:VertexAttributeFormat.Float32,reduced?4:3),
+                new VertexAttributeDescriptor(VertexAttribute.Color,VertexAttributeFormat.UNorm8,4),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord0,VertexAttributeFormat.Float32,2)
+            };
+            for(int i=0;i<count;i++){
+                var part=new Part{name=Label(f),surface=Label(f),pivot=new Vector3(f.ReadSingle(),f.ReadSingle(),f.ReadSingle())};
+                int vertices=f.ReadInt32(),triangles=f.ReadInt32();
+                if(reduced&&vertices==0&&triangles==0){
+                    // Inherit the preceding representation at this part
+                    // index. No extra native mesh, vertex data or rebind.
+                    parts.Add(part);
+                    continue;
+                }
+                if(vertices<1||triangles<1)throw new InvalidDataException("Missing mesh payload for "+part.name);
+                uint channel=reduced?f.ReadUInt32():0;
+                if(channel>1)throw new InvalidDataException("Invalid UV encoding");
+                bool u16=reduced&&vertices<=65535;
+                layout[3]=new VertexAttributeDescriptor(VertexAttribute.TexCoord0,
+                    channel==1?VertexAttributeFormat.UNorm16:VertexAttributeFormat.Float32,2);
+                int stride=reduced?(channel==1?28:32):36;
+                byte[] buffer=f.ReadBytes(checked(vertices*stride));
+                byte[] indices=f.ReadBytes(checked(triangles*(u16?6:12)));
+                if(buffer.Length!=vertices*stride||indices.Length!=triangles*(u16?6:12))throw new EndOfStreamException(part.name);
+                int cell=0;
+                void Store(TrackPartition.Piece chunk){
+                    var copy=part;
+                    Mesh mesh=copy.mesh=new Mesh{name=part.name};
+                    mesh.SetVertexBufferParams(chunk.vertices.Length/stride,layout);
+                    mesh.SetIndexBufferParams(chunk.Count*3,chunk.narrow?IndexFormat.UInt16:IndexFormat.UInt32);
+                    if(mesh.GetVertexBufferStride(0)!=stride)throw new InvalidDataException("Unexpected layout for "+part.name);
+                    mesh.SetVertexBufferData(chunk.vertices,0,0,chunk.vertices.Length,0,MeshUpdateFlags.DontRecalculateBounds);
+                    mesh.SetIndexBufferData(chunk.indices,0,0,chunk.indices.Length,MeshUpdateFlags.DontRecalculateBounds);
+                    mesh.subMeshCount=1;
+                    mesh.SetSubMesh(0,new SubMeshDescriptor(0,chunk.Count*3));
+                    mesh.RecalculateBounds();
+                    if(mesh.bounds.size.sqrMagnitude<1e-10f)ctx.LogImportWarning("Empty bounds on "+part.name);
+                    // Non-readable float meshes are eligible for automatic
+                    // vertex channel compression in the player build. Leave
+                    // the static track readable through build serialisation,
+                    // then retire CPU storage on the first runtime attach.
+                    copy.releaseAfterLoad=track&&!TrackPartition.KeepSource(part.name,part.surface);
+                    if(reduced)mesh.UploadMeshData(true);
+                    parts.Add(copy);
+                    ctx.AddObjectToAsset(i+"_"+part.name+(cell==0?"":"_cell"+cell),mesh);
+                    cell++;
+                }
+                if(track)TrackPartition.Split(part.name,part.surface,buffer,indices,Store);
+                else Store(new TrackPartition.Piece(buffer,indices,u16,null,0));
+            }
+            if(f.BaseStream.Position!=f.BaseStream.Length)throw new InvalidDataException("Unexpected trailing data");
+            data.parts=parts.ToArray();
+            ctx.SetMainObject(data);
+        }
+    }
+    public sealed class TextureSettings : AssetPostprocessor
+    {
+        void OnPreprocessTexture()
+        {
+            if(assetPath.StartsWith("Assets/Resources/Travel/")&&assetPath.EndsWith(".png")||assetPath.StartsWith("Assets/Resources/Insignia/")){
+                var pic=(TextureImporter)assetImporter;
+                pic.maxTextureSize=4096;
+                pic.textureType=TextureImporterType.Default;
+                pic.npotScale=TextureImporterNPOTScale.None;
+                pic.alphaIsTransparency=true;
+                pic.textureCompression=TextureImporterCompression.Uncompressed;
+                pic.mipmapEnabled=true;
+                pic.filterMode=FilterMode.Trilinear;
+                pic.wrapMode=TextureWrapMode.Clamp;
+                pic.sRGBTexture=true;
+                return;
+            }
+            if(assetPath.StartsWith("Assets/Resources/Radiance/")){
+                var lum=(TextureImporter)assetImporter;
+                lum.textureType=TextureImporterType.Default;
+                lum.textureShape=TextureImporterShape.Texture2D;
+                lum.sRGBTexture=false;
+                bool tyreAtlas=assetPath.EndsWith("Wear.png");
+                if(tyreAtlas||assetPath.EndsWith("Vault.png")||assetPath.EndsWith("Horizon.png")||
+                   assetPath.EndsWith("Slope.png")||assetPath.EndsWith("Relief.png")){
+                    lum.maxTextureSize=4096;
+                    lum.npotScale=TextureImporterNPOTScale.None;
+                    lum.alphaSource=TextureImporterAlphaSource.FromInput;
+                    lum.alphaIsTransparency=false;
+                    lum.wrapMode=TextureWrapMode.Clamp;
+                    lum.anisoLevel=tyreAtlas?8:1;
+                    lum.mipmapEnabled=true;
+                    lum.filterMode=FilterMode.Trilinear;
+                    lum.textureCompression=TextureImporterCompression.CompressedHQ;
+                    return;
+                }
+                bool hdr=assetPath.EndsWith(".hdr");
+                lum.maxTextureSize=hdr?4096:2048;
+                lum.mipmapEnabled=true;
+                lum.filterMode=FilterMode.Trilinear;
+                lum.textureCompression=TextureImporterCompression.CompressedHQ;
+                lum.anisoLevel=hdr?1:12;
+                if(hdr){lum.wrapModeU=TextureWrapMode.Repeat;lum.wrapModeV=TextureWrapMode.Clamp;}
+                return;
+            }
+            if(!assetPath.StartsWith("Assets/Resources/Surface/")&&!assetPath.StartsWith("Assets/Resources/CarMaps/"))return;
+            var tex=(TextureImporter)assetImporter;
+            bool sky=assetPath.Contains("puresky");
+            bool leaves=assetPath.Contains("Grove")||assetPath.Contains("Spectators");
+            tex.maxTextureSize=sky||leaves?4096:2048;
+            if(leaves){
+                tex.npotScale=TextureImporterNPOTScale.None;
+                tex.alphaIsTransparency=true;
+                tex.mipMapsPreserveCoverage=true;
+                tex.alphaTestReferenceValue=.46f;
+            }
+            tex.textureCompression=TextureImporterCompression.CompressedHQ;
+            tex.mipmapEnabled=true;tex.anisoLevel=sky?2:12;
+            tex.sRGBTexture=!assetPath.Contains("/Grain");
+            tex.filterMode=FilterMode.Trilinear;
+            tex.wrapMode=TextureWrapMode.Repeat;
+            if(sky)tex.wrapModeV=TextureWrapMode.Clamp;
+        }
+    }
+}

@@ -1,0 +1,18 @@
+grid/Launch
+pass/Scream 0.52 237
+pass/GT40
+spa/Forest 3.2 253
+kerb/Kerb -0.2 288
+imola/Rivazza
+daytona/Bank 0 284
+daytona/Oval 0.95 164
+fuji/Sunset
+storm/Wipers -0.84 302
+storm/Downpour -0.01 243
+pits/Approach 0.35 211
+pits/Tyres
+rain/Glow 2.0 211
+rain/Spray -0.32 291
+city/City
+city/Tunnel 0.34 256
+city/Passage 1.2 380

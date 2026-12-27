@@ -1,0 +1,12 @@
+#pragma kernel Silhouettes
+#include "BodyFields.cginc"
+RWStructuredBuffer<float> _TestAtlas;
+float4 _FloodTest[4];
+[numthreads(8,8,1)]
+void Silhouettes(uint3 id:SV_DispatchThreadID){
+    uint car=id.z/12u;
+    float4 shape=bodyPage(car,float((id.z/4u)%3u));
+    float4 source=_FloodTest[id.z%4u];
+    float3 p=float3(((float)id.x-63.5)*.08,0.,((float)id.y-79.5)*.08);
+    _TestAtlas[id.x+(id.y+id.z*160u)*128u]=lampSilhouette(p,source.xyz,shape,float3(source.w,source.y,1.94));
+}

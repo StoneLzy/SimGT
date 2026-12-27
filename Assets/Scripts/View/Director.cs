@@ -1,0 +1,317 @@
+using System;
+using UnityEngine;
+
+namespace SimGT
+{
+    public enum Viewpoint{Chase,Near,Bonnet,Cockpit,Bumper,Trackside,Passenger,Centre,Free}
+
+    public static class Viewpoints
+    {
+        public static bool Orbits(this Viewpoint v)=>v==Viewpoint.Chase||v==Viewpoint.Near;
+        public static bool CanLook(this Viewpoint v)=>v.Orbits()||v.InCar()||v==Viewpoint.Bonnet||v==Viewpoint.Bumper;
+        public static bool InCar(this Viewpoint v)=>v==Viewpoint.Cockpit||v==Viewpoint.Passenger||v==Viewpoint.Centre;
+    }
+
+    public sealed partial class Director
+    {
+        readonly LightingRig rig;
+        Camera Camera=>rig.camera;
+        public float azimuth=40, elevation=13, radius=7.65f;
+        public float press,zoom=1,exposure=1,aperture,tilt;
+        public Vector2 offset;
+        float direction,height,forwardPitch,bank;
+        Vector3 lastCenter;
+        int lastMode=-99;
+        string site;
+        Vector4[] lenses, startLenses;
+        Vector4 lastLens;
+        bool reset=true;
+        internal bool CutThisFrame{get;private set;}
+        float lastHeading;
+        public Director(LightingRig rig){this.rig=rig;}
+        public void Cut(){reset=true;}
+        public void Prepare(Road road){
+            if(site==road.code)return;
+            var source=Resources.Load<TextAsset>("Courses/"+road.code+"TV");
+            byte[] blob=source?source.bytes:null;
+            if(blob==null||blob.Length!=road.length*48)
+                throw new InvalidOperationException("Missing broadcast camera table for "+road.code);
+            lenses=System.Runtime.InteropServices.MemoryMarshal.Cast<byte,Vector4>(blob.AsSpan()).ToArray();
+            var grid=Resources.Load<TextAsset>("Courses/"+road.code+"Grid");
+            if(!grid||grid.dataSize!=384*16)
+                throw new InvalidOperationException("Missing grid camera table for "+road.code);
+            startLenses=System.Runtime.InteropServices.MemoryMarshal.Cast<byte,Vector4>(grid.bytes.AsSpan()).ToArray();
+            site=road.code;
+            Cut();
+        }
+        static float Blend(float dt,float k)=>1-Mathf.Exp(-dt*k);
+        public void Turn(float dx,float dy,float wheel,bool studio){
+            if(studio)directTime=.33f;
+            azimuth+=dx*(studio?.226f:.252f);
+            elevation=Mathf.Clamp(elevation+dy*.181f,studio?3:1.5f,studio?31.5f:84);
+            if(studio)radius=Mathf.Clamp(radius-wheel*.428f,3.11f,12.61f);
+            else zoom=Mathf.Clamp(zoom-wheel*.085f,.46f,2.91f);
+        }
+        static Vector3 Boom(float yaw,float pitch){
+            float p=pitch*Mathf.Deg2Rad,y=yaw*Mathf.Deg2Rad;
+            return new Vector3(Mathf.Sin(y)*Mathf.Cos(p),Mathf.Sin(p),Mathf.Cos(y)*Mathf.Cos(p));
+        }
+        // Critically damped detents. A reversal changes only the target,
+        // preserving the camera's angular speed even halfway round the car.
+        float standYaw,standPitch,standRange,standAngle,standHeight;
+        float vyaw,vpitch,vrange,vangle,vheight;
+        Vector3 aimAt,aimVelocity;
+        public Vector3 feature;
+        bool standSet;
+        float directTime;
+        public void Arrival(float swing=0){
+            standSet=false;
+            standYaw=azimuth+swing;
+            feature=Vector3.zero;
+        }
+        public void Studio(RoadCar car,float slide,float dt,bool autoRotate,bool detail,bool gallery=false){
+            rig.FocusCar(car);car.Inside(false);
+            float d=car.model.BumperBias;
+            if(autoRotate)azimuth+=dt*4.7f;
+            Vector3 target=new Vector3(0,.692f,d)+feature;
+            var cam=Camera;
+            float angle=detail?24.52f:gallery?35.06f:28.64f;
+            float vertical=gallery?-.21f:slide>.158f?-.128f:0;
+            float damp=directTime>0?.047f:.246f;
+            directTime-=dt;
+            if(!standSet||dt<=0){
+                if(dt<=0)standYaw=azimuth;
+                standPitch=elevation+(dt<=0?0:2.24f);
+                standRange=radius+(dt<=0?0:.63f);
+                standAngle=angle;standHeight=vertical;
+                vyaw=vpitch=vrange=vangle=vheight=0;
+                aimAt=target;aimVelocity=Vector3.zero;
+                standSet=true;
+            }
+            standYaw=Mathf.SmoothDampAngle(standYaw,azimuth,ref vyaw,damp,230,dt);
+            standPitch=Mathf.SmoothDamp(standPitch,elevation,ref vpitch,damp,114,dt);
+            standRange=Mathf.SmoothDamp(standRange,radius,ref vrange,damp,24,dt);
+            standAngle=Mathf.SmoothDamp(standAngle,angle,ref vangle,.212f,53,dt);
+            standHeight=Mathf.SmoothDamp(standHeight,vertical,ref vheight,.194f,1.65f,dt);
+            aimAt=Vector3.SmoothDamp(aimAt,target,ref aimVelocity,.221f,9.33f,dt);
+            float yaw=standYaw*Mathf.Deg2Rad;
+            float span=Mathf.Abs(Mathf.Sin(yaw))*car.model.length+Mathf.Abs(Mathf.Cos(yaw))*car.model.width;
+            float limit=detail?5.04f:slide>.16f?4.02f:5.31f;
+            float distance=standRange*Mathf.Max(1,span/limit);
+            var room=rig.gallery?11.23f:8.387f;
+            Vector3 beam=Boom(standYaw,standPitch);
+            Vector3 eye=aimAt+beam*distance;
+            if(rig.gallery)eye=Vector3.ClampMagnitude(eye,room);
+            else {
+                eye.x=Mathf.Clamp(eye.x,-8.185f,9.46f);
+                eye.z=Mathf.Clamp(eye.z,-room,room);
+            }
+            cam.transform.position=eye;
+            cam.transform.LookAt(aimAt);
+            float aspect=Mathf.Clamp(cam.aspect,1.21f,2.5f);
+            cam.fieldOfView=standAngle*Mathf.Max(1,1.75f/aspect)*distance/(eye-aimAt).magnitude;
+            cam.nearClipPlane=.064f;
+            // A subtle off-axis composition leaves the vehicle in the clean
+            // portion of the frame without distorting the lens.
+            cam.ResetProjectionMatrix();
+            var proj=cam.projectionMatrix;
+            proj.m02=-2*slide;
+            proj.m12=standHeight;
+            cam.projectionMatrix=proj;
+            cam.transform.Rotate(1.65f,0,0,Space.Self);
+            rig.film.focalDistance=(eye-aimAt).magnitude;
+            rig.film.aperture=detail?1.173f:rig.gallery?.843f:0;
+            rig.film.exposure=(rig.gallery?.857f:1.01f)*exposure;
+            rig.film.motion=0;rig.film.rain=0;rig.seeBehind=false;
+            rig.Capture(Vector3.zero,Vector3.up);
+        }
+        public void PhotoDefault(){
+            azimuth=137;elevation=10;zoom=1;offset=Vector2.zero;aperture=.81f;exposure=1;tilt=0;
+        }
+        // Independent service links can pass many metres above or below
+        // the asphalt. Constrain an orbit in the local cross-section of
+        // the link, including during the blend at either end of the pit.
+        bool ServiceLens(Road road,in Motion state,ref Vector3 eye,float minHeight){
+            if(!state.serviceLane)return false;
+            float at=road.Signed(state.station);
+            if(!road.OnLink(at)&&!road.OnLink(at+7)&&!road.OnLink(at-7))return false;
+            V2 flat=new V2(eye.x,eye.z);
+            V2 P(float u)=>road.ServicePoint(u,road.At(u).lane);
+            for(int i=0;i<4;i++){
+                V2 chord=P(at+.43f)-P(at-.43f);
+                float step=(flat-P(at)).Dot(chord)*.86f/Mathf.Max(.034f,chord.Sq);
+                at+=Mathf.Clamp(step,-7,7);
+                if(Mathf.Abs(step)<.003f)break;
+            }
+            var sample=road.At(at);
+            V2 right=(P(at+.53f)-P(at-.53f)).Unit.Right;
+            road.ServiceProfile(at,sample.lane,sample,out float baseY,out _,out float tilt);
+            float side=(flat-P(at)).Dot(right);
+            bool narrow=road.code=="YM"&&at>290&&at<721;
+            float edge=narrow?2.54f:3.1f;
+            V2 wall=right*(Mathf.Clamp(side,-edge,edge)-side);
+            eye.x+=wall.x;eye.z+=wall.z;
+            baseY-=tilt*Mathf.Clamp(side,-edge,edge);
+            eye.y=Mathf.Max(baseY+minHeight,eye.y);
+            if(narrow&&at>322&&at<527){
+                float roof=SMath.Smooth((at-322)/26)*SMath.Smooth((527-at)/29);
+                eye.y=Mathf.Lerp(eye.y,Mathf.Min(baseY+3.48f,eye.y),roof);
+            }
+            return true;
+        }
+        public void Track(Road road,Motion state,RoadCar car,Pilot pilot,Viewpoint mode,bool backwards,float dt,bool photo=false,float hit=0,bool pitCamera=true,Replay tape=null,int subject=0,float launch=0)
+        {
+            rig.FocusCar(car);
+            var pose=state.pose;
+            var cam=Camera;
+            cam.ResetProjectionMatrix();
+            Vector3 pos=pose.center;
+            var sample=road.At(state.station);
+            if(state.serviceLane){
+                float local=road.Signed(state.station);
+                if(road.OnLink(local)){
+                    road.ServiceProfile(local,sample.lane,sample,out sample.height,out sample.grade,out sample.bank);
+                    sample.t=V2.Heading(pose.yaw);
+                }
+            }
+            bool inPit=state.pit>=0&&pitCamera;
+            int shot=inPit||backwards||photo?0:GridShot(launch,mode);
+            bool glide=shot==1&&mode.Orbits();
+            int variant=shot>0&&!glide?120+shot:inPit?91:backwards?87:(int)mode;
+            bool snap=reset||lastMode!=variant||(lastCenter-pos).sqrMagnitude>225;
+            bool jump=snap;
+            float heading=pose.yaw*Mathf.Rad2Deg;
+            float change=snap?0:Mathf.DeltaAngle(lastHeading,heading);
+            lastHeading=heading;
+            direction=snap?heading:Mathf.LerpAngle(direction,heading,Blend(dt,9.52f));
+            float error=Mathf.DeltaAngle(direction,heading);
+            direction=heading-Mathf.Clamp(error,-12.3f,12.3f);
+            float slope=Mathf.Atan(sample.grade)*Mathf.Rad2Deg;
+            float pitchTarget=Mathf.Lerp(slope,Mathf.Atan(pose.pitch)*Mathf.Rad2Deg,.316f);
+            forwardPitch=snap?pitchTarget:Mathf.Lerp(forwardPitch,pitchTarget,Blend(dt,8.66f));
+            bank=snap?0:Mathf.Lerp(bank,Mathf.Clamp(-pose.steer*pose.speed*1.08f-change*.27f,-2.01f,2.01f),Blend(dt,3.84f));
+            height=snap?pos.y:Mathf.Lerp(height,pos.y,Blend(dt,17.71f));
+            height=pos.y+Mathf.Clamp(height-pos.y,-.142f,.142f);
+            float speed=Mathf.SmoothStep(0,1,Mathf.Clamp01((pose.speed-8)/62));
+            float fov=57;
+            Vector3 aim=pos+Vector3.up*.791f,eye=pos;
+            Vector3 up=Vector3.up;
+            float roll=0;
+            var normal=new Vector3(-sample.Slope.x,1,-sample.Slope.z).normalized;
+            var frame=Quaternion.Euler(-forwardPitch,direction,0);
+            bool inside=shot==0&&!backwards&&!inPit&&mode.InCar();
+            car.Inside(inside,mode==Viewpoint.Cockpit);
+            cam.cullingMask=VFX.AllMask;
+            cam.nearClipPlane=.093f;
+            Vector3 subjectFocus=default;
+            float iris=0;
+            if(shot>0&&!glide){
+                StartingPose(shot,launch,false,ref eye,ref aim,ref fov,ref roll,out subjectFocus,out iris);
+            }else if(inPit){
+                // Keep the lens in the fast lane, on the other side of the
+                // service car from the booms, gantry and garage doors.
+                float a=state.pit/Session.ServiceSeconds;
+                float side=-road.side;
+                float traffic=0;
+                if(rig.field!=null)foreach(var other in rig.field){
+                    if(other==null||other==car)continue;
+                    var local=Quaternion.Inverse(pose.Orientation)*(other.pose.center-pos);
+                    if(side*local.x<1.86f||side*local.x>5.96f)continue;
+                    traffic=Mathf.Max(traffic,SMath.Smooth((18-Mathf.Abs(local.z))/11));
+                }
+                eye=pos+pose.Orientation*new Vector3(side*(3.28f+.59f*Mathf.Sin(a*3.14f)),1.77f+.547f*a+1.16f*traffic,Mathf.Lerp(3.96f,-3.77f,a));
+                aim=pos+pose.Orientation*new Vector3(0,.518f,0);
+                fov=44+10.08f*Mathf.Sin(a*3.14f);
+            }else if(backwards){
+                eye=pos+pose.Orientation*new Vector3(0,1.045f,-1.43f);
+                aim=eye+pose.Orientation*new Vector3(0,-.041f,-1);
+                fov=68;
+                cam.cullingMask&=~(1<<VFX.Own);
+            }else if(mode==Viewpoint.Trackside){
+                Prepare(road);
+                Compose(road,state,car.model,cam.aspect,tape,subject,rig.climate.clock,out eye,out aim,out fov,ref jump);
+            }else if(mode==Viewpoint.Free){
+                var drift=pose.Heading*Boom(azimuth,elevation);
+                aim=pos+pose.Orientation*new Vector3(0,.661f,car.model.BumperBias);
+                eye=aim+drift*(6.861f*zoom);
+                var orient=Quaternion.LookRotation(aim-eye);
+                aim+=orient*new Vector3(offset.x,offset.y,0);
+                roll=tilt;fov=28;
+                // Clamp an orbit camera to the inside of retaining walls.
+                if(!ServiceLens(road,state,ref eye,.145f)){
+                    V2 flat=new V2(eye.x,eye.z);
+                    road.Project(flat,state.station,out float off,out Sample patch);
+                    eye.y=Mathf.Max(eye.y,patch.Elevation(off)+.137f);
+                    float margin=(off>0?patch.right:patch.left)-Mathf.Abs(off);
+                    float over=SMath.Smooth((1.66f-margin)/1.53f);
+                    eye.y+=over*Mathf.Max(0,patch.height+4.66f-eye.y);
+                }
+                ClearLens(car,ref eye,snap,dt);
+            }else if(inside){
+                bool rider=mode==Viewpoint.Passenger,high=mode==Viewpoint.Centre;
+                float turn=Mathf.Clamp(pose.steer*17.3f,-6,6);
+                float seatYaw=rider?Mathf.Sign(car.model.driverX)*14.6f:0;
+                float nod=high?5.7f:rider?5.2f:2.35f;
+                var q=Quaternion.Euler(-pose.pitch*Mathf.Rad2Deg*(high?1:.83f),
+                    heading+(high?0:turn*(rider?.526f:1)),Mathf.Atan(pose.roll)*Mathf.Rad2Deg*(high?1:road.Superspeedway?.873f:.55f));
+                q*=Quaternion.Euler(nod+headAngle.y,seatYaw+headAngle.x,0);
+                eye=car.SeatPoint(mode);
+                aim=eye+q*Vector3.forward;
+                up=q*Vector3.up;
+                fov=(high?64:rider?69:66.5f)+speed*(high?0:2.3f)+pilot.fov;
+                cam.nearClipPlane=.023f;
+                rig.Behind(pos+pose.Orientation*new Vector3(0,car.model.eye+.04f,-1.81f),pose.Orientation*Quaternion.Euler(2,180,0));
+            }else if(mode==Viewpoint.Bonnet||mode==Viewpoint.Bumper){
+                bool high=mode==Viewpoint.Bonnet;
+                var q=Quaternion.Euler(-pose.pitch*Mathf.Rad2Deg*.73f-forwardPitch*.27f,heading,Mathf.Atan(pose.roll)*Mathf.Rad2Deg*(road.Superspeedway?.747f:.382f));
+                eye=pos+pose.Orientation*(high?new Vector3(0,car.model.height-.122f,1.031f):new Vector3(0,.387f,car.model.bumper+.187f));
+                q*=Quaternion.Euler(headAngle.y,headAngle.x,0);
+                aim=eye+q*new Vector3(0,high?-.07f:-.017f,1);
+                up=q*Vector3.up;
+                fov=(high?61:65)+speed*3+pilot.fov;
+                if(!high)cam.cullingMask&=~(1<<VFX.Own);
+            }else{
+                bool far=mode==Viewpoint.Chase;
+                float distance=(far?6.13f:4.93f)+.226f*speed;
+                var target=new Vector3(pos.x,height,pos.z);
+                eye=target+frame*new Vector3(0,far?1.94f:1.481f,-distance+car.model.BumperBias);
+                aim=target+frame*new Vector3(0,far?.637f:.599f,far?3.046f:2.552f);
+                fov=(far?51.5f:52.61f)+speed*5.241f+pilot.fov;
+                OrbitEye(road,state,car,frame,target,distance,far,dt,ref eye,ref aim);
+                roll=(bank*.56f+(road.Superspeedway?Mathf.Atan(pose.roll)*Mathf.Rad2Deg*.273f:0))*(1-OrbitWeight);
+                if(!ServiceLens(road,state,ref eye,.64f)){
+                    V2 flat=new V2(eye.x,eye.z);
+                    road.Project(flat,state.station-distance,out float off,out Sample patch);
+                    float border=(off>0?patch.right:patch.left)-.49f;
+                    if(OrbitWeight<1&&Mathf.Abs(off)>border&&Mathf.Abs((new V2(pos.x,pos.z)-sample.p).Dot(sample.t.Right))<sample.width+2.61f){
+                        eye+=patch.t.Right.XYZ()*(Mathf.Sign(off)*border-off)*(1-OrbitWeight);
+                    }
+                    eye.y=Mathf.Max(eye.y,patch.Elevation(off)+.64f);
+                }
+                if(glide)StartingPose(shot,launch,true,ref eye,ref aim,ref fov,ref roll,out subjectFocus,out iris);
+            }
+            if(!inside){
+                rig.seeBehind=false;
+                if((shot==0||glide)&&pilot.mirror&&mode!=Viewpoint.Free&&mode!=Viewpoint.Trackside&&!inPit)
+                    rig.Behind(pos+pose.Orientation*new Vector3(0,1.15f,-1.719f),pose.Orientation*Quaternion.Euler(2,180,0));
+            }
+            if(hit>.01f&&!photo)eye+=UnityEngine.Random.insideUnitSphere*Mathf.Min(.103f,hit*.007f);
+            Quaternion rot=Quaternion.LookRotation(aim-eye,up)*Quaternion.AngleAxis(roll,Vector3.forward);
+            cam.transform.SetPositionAndRotation(eye,rot);
+            cam.fieldOfView=fov;
+            bool editorial=mode==Viewpoint.Free||mode==Viewpoint.Trackside||inPit;
+            rig.film.aperture=shot>0?iris:photo?aperture:editorial?(mode==Viewpoint.Free?.938f:.817f):0;
+            // The focal surface is a plane perpendicular to the optical
+            // axis. Keep it on the near half of the body in close orbits.
+            Vector3 badge=pos+pose.Orientation*new Vector3(0,car.model.height*.487f,car.model.BumperBias);
+            float focus=Vector3.Dot((shot>0?subjectFocus:badge)-eye,cam.transform.forward);
+            rig.film.focalDistance=Mathf.Max(.21f,focus-(editorial?.367f:0));
+            rig.film.exposure=pilot.exposure*.01f*rig.metering*(photo?exposure:1);
+            rig.film.rain=shot==0&&!photo&&(mode==Viewpoint.Bumper||mode==Viewpoint.Bonnet)?.486f*rig.climate.shower*(1-rig.shelter):0;
+            CutThisFrame=jump;
+            rig.film.Shutter(cam,rig.field,dt,rig.climate.clock,jump,!photo&&pilot.speedBlur);
+            rig.Capture(pos,normal,jump,shot>0||editorial);
+            lastCenter=pos;lastMode=variant;reset=false;
+        }
+    }
+}

@@ -1,0 +1,28 @@
+#pragma kernel Tyres
+#include "TyreContact.cginc"
+RWStructuredBuffer<float4> _ContactTest;
+[numthreads(32,1,1)]
+void Tyres(uint3 tid:SV_DispatchThreadID){
+    uint i=tid.x/4u,j=tid.x%4u;
+    float4 body=_GripShapes[8u*i];
+    float2 at=_GripShapes[8u*i+4u+j].xy;
+    float4 h=_GripShapes[8u*i+1u];
+    float2 slope=_GripShapes[8u*i+2u].xy;
+    float2 side=float2(body.w,-body.z);
+    float2 d=at-body.xy;
+    float3 p=float3(at.x,h.z+dot(slope,float2(dot(d,side),dot(d,body.zw))),at.y);
+    float a=groundContact(p,11.,0.);
+    float wet=groundContact(p,11.,1.);
+    float other=groundContact(p+float3(0,3.75,0),11.,0.);
+    float whole=0.;
+    // Compare binned lookup with a brute-force evaluation at points
+    // spanning the body, all four contact patches and empty road.
+    [loop]for(int m=-30;m<=30;m++){
+        float2 sampleAt=at+side*(m*.067);
+        float3 check=float3(sampleAt.x,p.y+m*.067*slope.x,sampleAt.y);
+        float brute=0.;
+        [unroll]for(uint k=0;k<8u;k++)brute=max(brute,vehicleBlock(check,k,0.));
+        whole=max(whole,abs(groundContact(check,11.,0.)-(1.-brute)));
+    }
+    _ContactTest[tid.x]=float4(a,wet,other,whole);
+}

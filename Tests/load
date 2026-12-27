@@ -1,0 +1,8 @@
+#!/bin/zsh
+set -eu
+cd "${0:A:h}/.."
+mkdir -p .work
+if [[ ! -x .work/load || Tests/Load.mm -nt .work/load ]]; then
+  xcrun clang++ Tests/Load.mm -std=c++17 -O2 -fobjc-arc -framework Foundation -framework IOKit -framework CoreGraphics -o .work/load
+fi
+exec .work/load "$@"

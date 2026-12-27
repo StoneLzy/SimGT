@@ -1,0 +1,30 @@
+// Integrate two GGX distributions for light scattered by the pigments.
+// Equal-area latitude bands, horizontal wrap, RGB in linear scene units.
+// The existing camera probe contains the nearby circuit, including in shade.
+#pragma kernel Prefilter
+TextureCube<float4> _Scene;
+SamplerState sampler_Scene;
+RWTexture2D<float4> _Scatter;
+float4 _Lobes[80];
+float _LogSize;
+
+[numthreads(8,8,1)]
+void Prefilter(uint3 id:SV_DispatchThreadID){
+    float phi=((id.x+.5)/128.-.5)*6.2831853;
+    float s,c;sincos(phi,s,c);
+    uint band=id.y/64;
+    float mu=((id.y%64)+.5)/32.-1.;
+    float r=sqrt(max(0.,1.-mu*mu));
+    float3 N=float3(c*r,mu,s*r);
+    float3 T=float3(-s,0.,c);
+    float3 B=cross(N,T);
+    float3 sum=0.;
+    float w=0.;
+    [loop]for(uint i=0;i<40;i++){
+        float4 l=_Lobes[40*band+i];
+        float3 L=l.x*T+l.y*B+l.z*N;
+        float3 val=_Scene.SampleLevel(sampler_Scene,L,_LogSize+l.w).rgb;
+        sum+=l.z*val;w+=l.z;
+    }
+    _Scatter[id.xy]=float4(sum/w,1.);
+}

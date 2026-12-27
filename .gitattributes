@@ -1,0 +1,21 @@
+* text=auto
+*.cs text eol=lf
+*.csproj text eol=lf
+*.py text eol=lf
+*.mm text eol=lf
+*.md text eol=lf
+*.shader text eol=lf
+*.cginc text eol=lf
+*.meta text eol=lf
+*.unity text eol=lf
+*.sh text eol=lf
+*.bytes binary
+*.sgmesh binary
+*.dylib binary
+*.hdr binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.wav binary
+*.ttf binary
+/Tools/*.sha256 text eol=lf

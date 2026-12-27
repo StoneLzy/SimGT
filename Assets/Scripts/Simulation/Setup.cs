@@ -1,0 +1,198 @@
+using System;
+using static System.MathF;
+using static SimGT.SMath;
+
+namespace SimGT
+{
+    // Original save IDs 0..4 are stable. Sorting for the garage and pit
+    // selector is defined separately by Compound.Order.
+    public enum Tyre { Touring, Sport, Soft, Hard, Rain, ComfortHard, ComfortSoft, SportHard, SportSoft, RaceMedium, Intermediate }
+    public enum Sky { Day, Sunset, Rain, Showers, Clearing, Storm, Dynamic, Cloudy }
+    public enum DayPart { Dawn, Morning, Noon, Dusk, Night, Cycle }
+    public enum Discipline { Sprint, TimeTrial, Endurance, Cup }
+    public enum Drive { FF, FR, AWD, MR, RR }
+    [Serializable]
+    public sealed partial class Setup
+    {
+        public int car, ecu, intake, exhaust, turbo, weight, brakes, flywheel, cooling;
+        public int tyre=1, wing, rims, paint, finish, stripes, accent=2, rimPaint=1, number=27, splitter;
+        public int roof;
+        public bool Hardtop=>car==3&&roof==1;
+        public int BodyOptions=>splitter|(Hardtop?2:0);
+        public Setup ForWeather(Sky sky){
+            var result=Copy();
+            if(car==3&&roof==0)result.roof=Weather.WetWeekend(sky)?1:2;
+            return result;
+        }
+        public int pressureF=218,pressureR=214, springF=100,springR=100, damping=100,arb=50;
+        public int ride=0,camberF=15,camberR=12,toeF=-3,toeR=8, bias=62,lsd=30;
+        public int finalDrive=100, downforce=35, driveSplit=42;
+        public int centre,response=50;
+        public int gear1=100,gear2=100,gear3=100,gear4=100,gear5=100,gear6=100,gear7=100,gear8=100;
+        public int Gear(int i) => i==1?gear1:i==2?gear2:i==3?gear3:i==4?gear4:i==5?gear5:i==6?gear6:i==7?gear7:gear8;
+        public void SetGear(int i,int value){
+            switch(i){
+                case 1:gear1=value;break;case 2:gear2=value;break;case 3:gear3=value;break;
+                case 4:gear4=value;break;case 5:gear5=value;break;case 6:gear6=value;break;
+                case 7:gear7=value;break;case 8:gear8=value;break;
+            }
+        }
+        // Force a useful drop in RPM at each upshift. Enforce this invariant
+        // for imported profiles as well as live slider edits.
+        public void NormaliseGears(){
+            var m=Model.All[car];
+            for(int i=2;i<=m.Gears;i++){
+                int hi=(int)Floor(.942f*m.ratios[i-2]*Gear(i-1)/m.ratios[i-1]);
+                SetGear(i,Limit(Gear(i),80,Math.Min(120,hi)));
+            }
+        }
+        public Setup Copy() => (Setup)MemberwiseClone();
+        public static Setup Factory(int index)
+        {
+            var t=new Setup{car=index};
+            if(index>=MotorPool.First){
+                int row=index-MotorPool.First;
+                t.paint=MotorPool.Paint[row];t.bias=MotorPool.Bias[row];t.lsd=MotorPool.LSD[row];t.number=MotorPool.Number[row];
+                if(Model.All[index].drive==Drive.AWD)t.driveSplit=39;
+                if(Model.All[index].Competition)t.tyre=(int)Tyre.RaceMedium;
+                if(Model.All[index].Electric){t.rimPaint=0;t.response=43;}
+                if(Model.All[index].file=="R8")t.driveSplit=15;
+                if(Model.All[index].file=="SVJ")t.driveSplit=31;
+                if(Model.All[index].file=="Quattro"){t.centre=1;t.driveSplit=50;}
+            }
+            if(index==0)t.rimPaint=2;
+            if(index==1){t.paint=5;t.bias=66;t.number=16;t.lsd=24;}
+            if(index==2){t.paint=3;t.rimPaint=2;t.bias=64;t.number=48;t.driveSplit=28;}
+            if(index==3){t.paint=1;t.bias=59;t.number=8;t.lsd=39;}
+            if(index==4){t.paint=9;t.bias=57;t.number=73;t.lsd=34;}
+            if(index==5){t.paint=7;t.bias=62;t.number=35;t.lsd=34;t.driveSplit=36;}
+            return t;
+        }
+        public void Preset(int k)
+        {
+            var a=Factory(car);
+            bumpF=bumpR=reboundF=reboundR=barF=barR=rearHeight=0;
+            preload=driveLock=coastLock=frontLock=frontAero=0;
+            bias=a.bias;lsd=a.lsd;centre=0;response=50;
+            springF=springR=damping=finalDrive=100;
+            gear1=gear2=gear3=gear4=gear5=gear6=gear7=gear8=100;
+            ride=0;camberF=15;camberR=12;toeF=-3;toeR=8;arb=50;downforce=35;driveSplit=a.driveSplit;
+            pressureF=218;pressureR=214;
+            if(k==1){springF=123;springR=127;damping=118;ride=-22;camberF=24;camberR=18;arb=47;
+                finalDrive=108;downforce=77;lsd+=12;pressureF=204;pressureR=201;}
+            if(k==2){springF=108;springR=105;damping=110;ride=-14;camberF=12;camberR=9;arb=53;
+                finalDrive=92;downforce=18;lsd+=6;toeR=6;response=38;}
+            if(k==3){springF=86;springR=81;damping=88;ride=8;arb=54;lsd-=8;downforce=88;
+                toeR=13;pressureF=226;pressureR=224;response=78;}
+        }
+    }
+    [Serializable]
+    public sealed class Assists
+    {
+        public int tc=2, stability=2, steer=2;
+        public bool abs=true, automatic=true;
+        public Assists Copy()=>(Assists)MemberwiseClone();
+    }
+
+    public sealed class Spec
+    {
+        // Estimated dry coefficients for the contemporary performance road
+        // rubber and brake torque capacities expressed in units of m*g*r.
+        // They are tuning parameters, separate from published engine data.
+        static readonly float[] roadPeak={1.166f,1.104f,1.176f,1.316f,1.119f,1.222f};
+        static readonly float[] brakeCapacity={1.36f,1.31f,1.34f,1.67f,1.31f,1.48f};
+        public float Friction(Tyre tyre,float wetness){
+            var compound=Compound.All[(int)tyre];
+            float calibrated=setup.car<roadPeak.Length?roadPeak[setup.car]:MotorPool.Grip[setup.car-MotorPool.First];
+            float dry=compound.grip*(calibrated/(model.Competition?1.383f:1.176f));
+            if(compound.rain)dry=compound.grip;
+            return compound.SurfaceGrip(dry,wetness);
+        }
+        public readonly Model model;
+        public readonly Setup setup;
+        public readonly float mass,hp,front,rear,cg,iz,ip,ir,cdA,clA,aeroZ,split,inertia,flywheel;
+        public readonly float peak,limit,shiftTime,braking,frontFraction,unrestricted;
+        public readonly float transmissionEfficiency;
+        public readonly float[] ratios;
+        public Spec(Setup source)
+        {
+            setup=source.Copy();var a=setup;
+            a.car=Limit(a.car,0,Model.All.Length-1);a.tyre=Limit(a.tyre,0,Compound.All.Length-1);a.NormaliseGears();a.NormaliseEngineering();
+            model=Model.All[a.car];var m=model;
+            mass=m.mass*(1-.046f*a.weight)-a.exhaust*2.8f-a.flywheel*.95f+a.turbo*5.8f+a.cooling*2.4f+a.wing*3;
+            if(m.Electric)mass=m.mass*(1-.039f*a.weight)-a.flywheel*1.4f+a.exhaust*1.8f+a.turbo*5.5f+a.intake*2.1f+a.cooling*2.4f+a.wing*3;
+            hp=m.hp*(1+.038f*a.ecu+.021f*a.intake+.023f*a.exhaust+.113f*a.turbo);
+            if(m.Electric)hp=m.hp*(1+.036f*a.ecu+.016f*a.intake+.022f*a.exhaust+.103f*a.turbo);
+            // Positive position moves ballast towards the rear axle. Its
+            // mounting point is fixed in the body, not relative to the new CG.
+            float bare=mass;
+            mass+=a.ballast;
+            float location=.5f-a.ballastPosition*.01f;
+            frontFraction=a.ballast==0?m.front:(bare*m.front+a.ballast*location)/mass;
+            front=m.wheelbase*(1-frontFraction);rear=m.wheelbase*frontFraction;
+            float chassisCG=m.cg+a.MeanRide*.0008f-.004f*a.weight;
+            cg=chassisCG+(.197f-chassisCG)*(a.ballast/mass);
+            unrestricted=hp*(1-a.powerCut*.01f);
+            hp=unrestricted*(m.Electric?1:1-a.restrictor*.01f);
+            if(a.TurboFitted){
+                if(a.turboBand==1)hp*=.964f;
+                if(a.turboBand==2)hp*=1.052f;
+            }
+            iz=mass*Sq(m.wheelbase*(a.car==3?.421f:.456f));
+            ip=mass*Sq(m.wheelbase*.442f);ir=mass*Sq(m.track*.388f);
+            if(a.ballast>0){
+                // Parallel axis theorem for the chassis and the fixed ballast.
+                float delta=bare*a.ballast/mass;
+                float lever=m.wheelbase*(location-m.front);
+                iz=iz*bare/mass+delta*Sq(lever);
+                ip=ip*bare/mass+delta*(Sq(lever)+Sq(chassisCG-.197f));
+                ir=ir*bare/mass+delta*Sq(chassisCG-.197f);
+            }
+            float wing=a.wing*(.103f+a.downforce*.00315f), lip=.127f*a.splitter;
+            if(a.FrontDevice)lip+=.00161f*a.frontAero;
+            cdA=m.cdA+wing*.169f+lip*.056f+.007f*a.cooling+.0005f*a.MeanRide+(a.car==3&&!a.Hardtop?.021f:0);
+            clA=m.clA+wing+lip-.001f*Min(a.MeanRide,0);
+            aeroZ=Clamp((lip*front-wing*rear-m.clA*.1f)/Max(.03f,clA),-rear,front);
+            split=m.hasKers?0:m.drive==Drive.FF?1:m.drive==Drive.AWD?(a.centre==0?(a.car==5?.36f:m.file=="R8"?.15f:m.file=="SVJ"?.31f:.28f):a.driveSplit*.01f):0;
+            inertia=(m.radius/.33f)*(1.27f-.044f*a.rims);
+            flywheel=(.235f+m.cylinders*.008f)*(1-.118f*a.flywheel);
+            peak=m.peak+65*a.ecu;limit=m.limit+110*a.ecu;
+            ratios=new float[m.Gears+1];
+            ratios[0]=-m.reverse*m.gearbox*a.finalDrive*.01f*(m.Electric?a.gear1*.01f:1);
+            for(int i=1;i<=m.Gears;i++)ratios[i]=m.ratios[i-1]*m.gearbox*a.finalDrive*.01f*a.Gear(i)*.01f;
+            // Estimate aggregate driveline and accessory losses against
+            // the 34 PS air-cooled Type 1 acceleration and terminal speed.
+            transmissionEfficiency=m.file=="Bug"?.827f:.921f;
+            shiftTime=m.shiftTime*(1-.099f*a.flywheel);
+            braking=(m.mass*G*m.radius)*((a.car<brakeCapacity.Length?brakeCapacity[a.car]:MotorPool.Brake[a.car-MotorPool.First])+a.brakes*.13f);
+        }
+        public float Torque(float rpm)
+        {
+            float crpm=rpm*model.peak/peak;
+            if(model.Electric)return model.StockTorque(crpm)*(hp/model.hp)*model.peak/peak;
+            float extra=setup.turbo*.057f*(1-Smooth((crpm-1600)/2050));
+            float value=model.StockTorque(crpm)*(hp/model.hp)*(model.peak/peak);
+            // A restrictor penalises high airflow most. An ECU cut scales
+            // the whole curve, even at low crank speed.
+            if(setup.restrictor>0){
+                float flow=Smooth((crpm/model.peak-.22f)/.78f);
+                value*=(1-.01f*setup.restrictor*flow)/(1-.01f*setup.restrictor);
+            }
+            return value*(1-extra)*setup.Surge(crpm);
+        }
+        public float SpeedInGear(int gear,float rpm) => rpm/Rpm*model.radius/ratios[gear];
+        Performance estimate;
+        public Performance Test{
+            get{
+                if(estimate.points==0)estimate=new Performance(this);
+                return estimate;
+            }
+        }
+        public float PP=>Test.points;
+    }
+    public struct Command
+    {
+        public float throttle,brake,steer,handbrake;
+        public bool up,down,analog,autoDriver,directThrottle,directBrake;
+    }
+}

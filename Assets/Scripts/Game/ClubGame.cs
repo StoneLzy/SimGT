@@ -1,0 +1,420 @@
+using System;
+using System.Collections;
+using System.IO;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace SimGT
+{
+    public sealed partial class ClubGame : MonoBehaviour
+    {
+        enum Page { Home, Garage, Dealer, Parts, Races, Cup, Setup, Archive, Credits, Showcase,
+                    Busy, Run, Pause, Finish, Playback, Photo, Confirm, Grid, Profile, World, Region }
+        Page page=Page.Home, optionFrom, photoFrom, playFrom, detailFrom, confirmFrom;
+        Pilot pilot;
+        LightingRig rig;
+        Director director;
+        DriveSound sound;
+        ClubMusic music;
+        Scenery stage;
+        RoadCar display;
+        Spec spec,lastPreviewSpec;
+        Session race;
+        WeekendPlan plan;
+        Setup submitted;
+        Road[] courses;
+        Series series;
+        RoadCar[] cars;
+        ServiceTeam techs;
+        Motion[] frame,last,now;
+        Replay tape;
+        BestLap best,currentLap;
+        RoadCar ghost;
+        TrackEffects effects;
+        bool hud=true,scoreboard,rotate=true,started,scored,hidden,photoBusy,play,clean,leaving;
+        float transition,stamp,countdown,elapsedToast,rate=1,reelTime,garageSlide=.129f,loadAmount;
+        float hold,hit,fps=60,savedAt,lastKm,lastBest;
+        string toast,loading,question,details,yesText,storage;
+        Action agreement,discard;
+        int subject,playAngle=5,optionTab,partTab,recordCar,recordCourse,recordSky;
+        double accumulator;
+        readonly Actions controls=new Actions();
+        bool inspecting;
+        int inputEntry=-1;
+        int award;
+        public const string Version="3.4.0";
+        bool InEvent=>race!=null;
+        bool ReplayView=>page==Page.Playback||page==Page.Photo&&photoFrom==Page.Playback;
+        bool OnTrack=>page==Page.Run;
+        Entrant Player=>race.player;
+        Vehicle Machine=>race.player.car;
+        Setup Tune=>bench!=null&&bench.Current?bench.Edit:pilot.Tune;
+        Model Current=>spec.model;
+        int Watch=>ReplayView?subject:page==Page.Finish?liveSubject:0;
+        int Venue=>plan.course;
+        int Chassis=>submitted.car;
+        float Volume=>pilot.volume*.01f;
+        CourseRecord Record=>pilot.Record(Chassis,Venue,plan.sky,plan.TimeOfDay);
+        bool InCup=>plan!=null&&plan.mode==Discipline.Cup&&!race.demo;
+        bool DrivingPassenger=>race!=null?Machine.spec.model.hasPassenger:spec==null||Current.hasPassenger;
+        bool ReplayPassenger=>cars!=null&&subject>=0&&subject<cars.Length&&cars[subject].model.hasPassenger;
+        int ActiveView=>pilot.view==5&&!DrivingPassenger?3:pilot.view;
+        Viewpoint DrivingLens=>ActiveView==5?Viewpoint.Passenger:ActiveView==6?Viewpoint.Centre:(Viewpoint)ActiveView;
+        Viewpoint Lens=>page==Page.Photo?Viewpoint.Free:ReplayView?(Viewpoint)playAngle:page==Page.Finish?Viewpoint.Trackside:race!=null&&race.directing?coachLens:DrivingLens;
+        float Now=>Time.unscaledTime;
+        void Start(){
+            Application.runInBackground=true;
+            
+            Time.maximumDeltaTime=.1667f;
+            string[] args=Environment.GetCommandLineArgs();
+            int i=Array.IndexOf(args,"-simCheck");
+            inspecting=Pilot.Trial=i>=0&&i+1<args.Length;
+            if(!inspecting&&Array.IndexOf(args,"-simMusicStatus")>=0){
+                leaving=true;
+                StartCoroutine(MusicProbe(Array.IndexOf(args,"-simTestPaused")>=0));
+                return;
+            }
+            pilot=Pilot.Load();
+            ApplyDisplay(!inspecting);
+            storage=Path.Combine(Pilot.DirectoryPath,"Photos");
+            courses=new Road[Tracks.Count];
+            for(int j=0;j<courses.Length;j++)courses[j]=VFX.Course(j);
+            rig=new LightingRig(transform,pilot.quality){rainMist=pilot.rainMist};
+            rig.film.art=pilot.art;rig.film.displayRange=pilot.displayRange;
+            ApplySampling();
+            director=new Director(rig);
+            rig.camera.gameObject.AddComponent<AudioListener>();
+            music=new ClubMusic(transform,pilot.audio,inspecting);
+            sound=gameObject.AddComponent<DriveSound>();
+            sound.Balance(pilot.audio,false);
+            sound.Quiet(Volume);
+            InitialiseUI();
+            Showroom();
+            Change(Page.Home);
+            if(Pilot.ProfileNotice!=null)Notice(Pilot.ProfileNotice,9);
+#if !UNITY_EDITOR
+            Application.wantsToQuit+=RequestExit;
+#endif
+            if(inspecting)StartCoroutine(Inspect(args[i+1]));
+        }
+        IEnumerator MusicProbe(bool testPaused){
+            using(var probe=new ClubMusic(transform,Pilot.Load().audio,false)){
+                yield return probe.StatusProbe();
+                // Exercise the same idempotent exit transport on an already
+                // paused player. Never interrupt playback for a diagnostic.
+                if(testPaused&&probe.Paused&&probe.PauseOnQuit)yield return probe.Leave();
+            }
+            disposed=true;
+            Application.Quit();
+        }
+        void Showroom(){
+            if(stage==null||stage.venue!=-1){
+                stage?.Dispose();
+                stage=new Scenery(transform,-1);
+                rig.Conditions(-1,Sky.Day);
+            }
+            rig.camera.cullingMask=VFX.AllMask;
+            director.Cut();
+            director.azimuth=39;director.elevation=12.85f;director.radius=7.65f;
+            director.exposure=1;rotate=true;garageSlide=.116f;
+            ChangeCar(pilot.car,pilot.vin);
+            director.Studio(display,garageSlide,0,false,false);
+        }
+        void ChangeCar(int which,int serial=0){
+            pilot.Select((which+Model.All.Length)%Model.All.Length,serial);
+            if(bench!=null&&!bench.Current)bench=page==Page.Parts?new WorkshopSession(pilot):null;
+            if(display==null||display.model!=Model.All[pilot.car]){
+                display?.Dispose();
+                display=new RoadCar(transform,Tune,true,false,.16f);
+            }
+            Refresh();
+        }
+        void Refresh(){
+            spec=new Spec(Tune);display.Fit(Tune);display.Pose(CarPose.Static(Current));
+        }
+        void Change(Page target,int focus=0){
+            if(target==Page.Confirm&&!HasConfirmation){Notice("确认信息不完整，请重试");return;}
+            if(page!=target){
+                if(page==Page.Finish)RestoreGridCars();
+                if(materialGlass&&materialGlass.HasPlate)RestoreGraphics();
+                if(target==Page.Cup&&page!=Page.Confirm&&page!=Page.Parts&&page!=Page.Grid){
+                    cupFrom=page==Page.Home?Page.Home:page==Page.World?Page.World:Page.Races;
+                    FocusCup(pilot.tour.cup);
+                }
+                if(target==Page.Parts&&page!=Page.Confirm){
+                    bench=new WorkshopSession(pilot);workFrom=page==Page.Cup?Page.Cup:page==Page.Garage?Page.Garage:Page.Home;
+                    workSlot=-1;lastPreview=null;
+                }else if(bench!=null&&target!=Page.Parts&&target!=Page.Confirm){
+                    bench=null;director.feature=Vector3.zero;
+                    if(display!=null)Refresh();
+                }
+                if(target==Page.Home)ReturnToMap(page==Page.Confirm?confirmFrom:page);
+                if(page==Page.Confirm){
+                    // The next prompt must never inherit an earlier action.
+                    agreement=discard=null;
+                    question=details=yesText=null;
+                }
+                if(page==Page.Home&&(target==Page.Garage||target==Page.Dealer||target==Page.Parts||target==Page.Showcase)){
+                    if(target==Page.Garage){director.azimuth=40;director.elevation=9.7f;director.radius=7.39f;rotate=true;}
+                    director.Arrival(-11.5f);
+                    if(target==Page.Parts)FramePart();
+                }
+                if(page==Page.Parts&&target!=Page.Confirm)director.feature=Vector3.zero;
+                if(page==Page.Run||page==Page.Playback)controls.StopFeedback();
+                if(target==Page.Run)controls.BlockButtons();
+                page=target;
+                hidden=false;hold=0;
+                transition=0;Reorient();
+                stamp=Now;
+                if(page!=Page.Run&&page!=Page.Playback)sound.Quiet(Volume);
+                if(page==Page.Run||page==Page.Photo||page==Page.Playback)director.Cut();
+                if(!inspecting){controls.DrivePointer(false);Cursor.visible=page!=Page.Run;}
+            }
+            controls.ResetNav();
+            if(controls.withPad&&focus==0){
+                if(target==Page.Setup)focus=1+optionTab;
+                else if(target==Page.Grid)focus=1+Mathf.Max(0,Array.IndexOf(Compound.Order,gridTyre));
+                else if(target==Page.Parts)focus=6+partTab;
+                else if(target==Page.Races||target==Page.Cup||target==Page.Archive||target==Page.Garage||target==Page.Dealer)focus=1;
+            }
+            ResetUI(target==Page.Home?place:focus);
+            inputEntry=Time.frameCount;
+        }
+        bool HasConfirmation=>agreement!=null&&!string.IsNullOrWhiteSpace(question)&&
+            !string.IsNullOrWhiteSpace(details)&&!string.IsNullOrWhiteSpace(yesText);
+        void RequestConfirmation(string title,string body,string yes,Action onYes,Action onDiscard=null){
+            if(page==Page.Confirm)return;
+            if(onYes==null||string.IsNullOrWhiteSpace(title)||string.IsNullOrWhiteSpace(body)||string.IsNullOrWhiteSpace(yes)){
+                Notice("确认信息不完整，请重试");return;
+            }
+            confirmFrom=page;
+            question=title;details=body;yesText=yes;
+            agreement=onYes;discard=onDiscard;
+            Change(Page.Confirm);
+        }
+        void Back(){
+            switch(page){
+                case Page.Home:
+                    if(travelling){CancelTrip();break;}
+                    RequestConfirmation("退出游戏",music.PauseOnQuit&&music.Playing?
+                        "进度会自动保存，Apple Music 将暂停播放。":"车库方案、圈速和锦标赛进度都会自动保存。","保存并退出",ExitGame);break;
+                case Page.Profile:CloseProfile(false);break;
+                case Page.Dealer:if(DirectoryOpen)DirectoryPage(0);else ReturnDealer();break;
+                case Page.Parts:LeaveWorkshop();break;
+                case Page.Races:if(drivePlan==null)Save();RegionForRace(true);break;
+                case Page.Region:WorldOverview(false);break;
+                case Page.Garage:case Page.Archive:case Page.World:
+                    if(page==Page.World&&drivePlan!=null){drivePlan=null;Change(Page.Dealer,1);break;}
+                    Save();
+                    if(page==Page.Garage&&afterRace){afterRace=false;Change(Page.Races);}
+                    else{afterRace=false;Change(Page.Home);}break;
+                case Page.Setup:if(calibrating){CloseCalibration(false);break;}ApplyOptions();Change(optionFrom);break;
+                case Page.Credits:Change(Page.Setup);break;
+                case Page.Cup:Save();if(cupFrom==Page.World)WorldOverview(false);else Change(cupFrom);break;
+                case Page.Grid:BackFromGrid();break;
+                case Page.Showcase:
+                    director.radius=7.65f;director.elevation=13;director.azimuth=41;rotate=true;
+                    Change(detailFrom);break;
+                case Page.Run:Change(Page.Pause);break;
+                case Page.Pause:Change(Page.Run);break;
+                case Page.Finish:if(resultBoard)LeaveEvent();else if(scored)OpenStandings();else CycleFinishRate();break;
+                case Page.Confirm:Change(confirmFrom);break;
+                case Page.Playback:play=false;Change(playFrom);director.Cut();break;
+                case Page.Photo:if(!photoBusy){Change(photoFrom);director.Cut();}break;
+            }
+        }
+        void OpenSettings(){optionFrom=page;optionTab=0;Change(Page.Setup);}
+        void OpenArchive(){
+            recordCar=pilot.car;recordCourse=pilot.plan.course;recordSky=(int)pilot.plan.sky;recordPeriod=pilot.plan.TimeOfDay;
+            Change(Page.Archive);
+        }
+        void ApplyOptions(){
+            if(race!=null&&!race.demo){
+                var a=pilot.aids;var b=Machine.aids;
+                b.tc=a.tc;b.stability=a.stability;b.steer=a.steer;
+                b.abs=a.abs;b.automatic=a.automatic;
+            }
+            rig.rainMist=pilot.rainMist;rig.film.art=pilot.art;rig.film.displayRange=pilot.displayRange;
+            if(rig.quality!=pilot.quality)rig.SetQuality(pilot.quality);
+            ApplySampling();
+            ApplyDisplay(!inspecting);
+            Save();
+        }
+        void ExitGame(){
+#if UNITY_EDITOR
+            Save();UnityEditor.EditorApplication.isPlaying=false;
+#else
+            RequestExit();
+#endif
+        }
+        void Save(){
+            if(!pilot.Save())Notice(Pilot.ProfileNotice??"保存失败，请检查本机的可用空间",5);
+            else savedAt=Now;
+        }
+        void Notice(string msg,float seconds=2.3f){toast=msg;elapsedToast=seconds;}
+        void OnApplicationFocus(bool focused){
+            if(pilot!=null&&!inspecting&&!leaving)FramePacer.Set(focused?rates[pilot.frameCap]:25,focused);
+            if(!focused&&pilot!=null&&!inspecting){
+                controls.DrivePointer(false);
+                controls.StopFeedback();
+                if(page==Page.Run)Change(Page.Pause);
+                else if(page==Page.Playback)play=false;
+                Save();
+            }
+        }
+        bool readyToClose;
+        bool RequestExit(){
+            if(readyToClose)return true;
+            if(!leaving){
+                StopAllCoroutines();
+                StartCoroutine(DrainAndQuit(0));
+            }
+            return false;
+        }
+        IEnumerator DrainAndQuit(int status){
+            // Let the last queued renders, display timing updates and deferred
+            // Destroy calls finish while the engine still has a player loop.
+            leaving=true;controls.StopFeedback();
+            if(!inspecting&&pilot!=null)pilot.Save();
+            if(!inspecting&&music!=null)yield return music.Leave();
+            yield return null;
+            var end=VFX.Group("Fade out",transform).AddComponent<Camera>();
+            end.cullingMask=0;end.clearFlags=CameraClearFlags.SolidColor;
+            end.backgroundColor=Color.black;end.allowHDR=false;end.allowMSAA=false;
+            ReleaseResources();
+            Application.targetFrameRate=30;
+            yield return null;
+            yield return null;
+            readyToClose=true;
+            if(inspecting)Debug.Log("CHECK DRAINED "+status);
+            Application.Quit(status);
+        }
+        void OnApplicationQuit(){
+            leaving=true;controls.StopFeedback();
+            if(!readyToClose&&pilot!=null)pilot.Save();
+            ReleaseResources();
+        }
+        bool disposed;
+        void ReleaseResources(){
+            if(disposed)return;
+            disposed=true;
+            FramePacer.Release();
+            music?.Dispose();
+            EndProfileInput();fittingRoom?.Dispose();
+            ClearTrack();display?.Dispose();stage?.Dispose();rig?.Dispose();
+            VFX.Drop(passage);
+            harbour?.Dispose();
+            ReleaseUI();
+        }
+        void OnDestroy(){
+            Application.wantsToQuit-=RequestExit;
+            controls.StopFeedback();
+            controls.DrivePointer(false);Cursor.visible=true;
+            ReleaseResources();
+        }
+        void Update(){
+            if(pilot==null||leaving)return;
+            if(FramePacer.measuring)frameTrace.Begin();
+            float dt=Mathf.Min(.12f,Time.unscaledDeltaTime);
+            if(inspecting&&recordingReel)dt=1f/60;
+            if(inspecting&&((suite=="shutter"||captureVideo)&&ReplayView||suite=="startlens"||suite=="startfilm"||suite=="panel"||suite=="mapmotion"||suite=="workshop"||suite=="partsfilm"||suite=="weatherfilm"||suite=="instruments"||suite=="solar"||suite=="solarstorm"))dt=inspectionDt>0?inspectionDt:1f/60;
+            SampleRate();PresentationClock(dt);
+            bool listen=!inspecting||suite=="audiolab";
+            bool lounge=!InEvent&&page!=Page.Photo&&page!=Page.Busy;
+            music.Tick(Now,dt,lounge&&listen,Volume);
+            sound.Balance(pilot.audio,music.Blending);RadioClock(dt);
+            transition=Mathf.Min(1,transition+dt*5.7f);
+            elapsedToast-=dt;hold=Mathf.Max(0,hold-dt);
+            bool choosingService=page==Page.Run&&Player.Guided&&!race.demo;
+            bool relativeView=page==Page.Run&&!choosingService&&(!race.directing||!hud&&Lens.CanLook())||page==Page.Playback&&hidden&&Lens.CanLook();
+            if(!inspecting)controls.DrivePointer(relativeView&&Application.isFocused);
+            controls.Read(dt,pilot.pad,page==Page.Setup,page==Page.Playback,
+                inspecting&&suite!="pad"&&suite!="panel");
+            if(inspecting&&suite=="orbit")InjectSight(ref dt);
+            if(controls.padLost&&!leaving){
+                if(page==Page.Run&&!race.demo){Change(Page.Pause);Notice("手柄已断开，比赛暂停",3.3f);return;}
+                if(page==Page.Playback)play=false;
+            }
+            if(!inspecting&&!Application.isFocused)return;
+            if(!inspecting)Cursor.visible=!relativeView&&!controls.withPad;
+            if(inspecting&&injectCursor)InjectMenu();
+            if(controls.transport>0&&page!=Page.Profile&&page!=Page.Busy&&page!=Page.Photo
+                &&(music.External||lounge))MusicCommand(controls.transport);
+            if(page==Page.Profile)ProfileInput(dt);
+            if(controls.back&&page!=Page.Busy&&!photoBusy){
+                sound.Cue(384);Back();
+            }else if(page!=Page.Busy){
+                if(page==Page.Home&&!travelling&&controls.pause){OpenSettings();}
+                else if(page==Page.Run){
+                    if(controls.pause)Change(Page.Pause);
+                    else RaceKeys();
+                }else if(page==Page.Playback)ReplayKeys(dt);
+                else if(page==Page.Photo)PhotoKeys(dt);
+                else if(page==Page.Pause&&controls.pause)Change(Page.Run);
+                else if(page==Page.Showcase&&controls.hud)hidden=!hidden;
+                else if(page==Page.Dealer)NavigateDealer();
+                else if(page==Page.Garage){
+                    if(controls.prev)CycleGarage(-1);
+                    else if(controls.next)CycleGarage(1);
+                }
+            }
+            if(page==Page.Busy)return;
+            if(MapCamera(dt))return;
+            if(!InEvent&&ScheduleCamera())return;
+            if(InEvent){
+                if(page==Page.Run)AdvanceClock(dt);
+                else if(page==Page.Playback&&play){
+                    reelTime=Mathf.Clamp(reelTime+dt*rate,tape.Start,tape.End);
+                    if(rate>0?reelTime>=tape.End:reelTime<=tape.Start)play=false;
+                }else if(page==Page.Finish)FinishUpdate(dt);
+                if(FramePacer.measuring)frameTrace.physicsEnd=Time.realtimeSinceStartupAsDouble;
+                Present(dt);
+            }else{
+                bool detail=page==Page.Showcase;
+                var location=detail?detailFrom:page==Page.Confirm?confirmFrom:page;
+                int room=location==Page.Dealer||detail&&location==Page.Home?-2:-1;
+                if(stage==null||stage.venue!=room){
+                    stage?.Dispose();
+                    stage=new Scenery(transform,room);
+                    rig.Conditions(room,Sky.Day);
+                    director.Cut();
+                }
+                if(page==Page.Profile){
+                    DrawPilot(dt);
+                    sound.Quiet(Volume);
+                    if(FramePacer.measuring)frameTrace.End();
+                    return;
+                }
+                bool look=detail||page==Page.Dealer||page==Page.Garage||page==Page.Parts;
+                if(look&&!DirectoryOpen){
+                    if(controls.lights)display.ToggleLights();
+                    var m=controls.pointer;
+                    bool clear=m.x>(page==Page.Parts?733:page==Page.Garage?611:detail?0:568)&&m.y>102&&m.y<(detail?978:782);
+                    if(controls.rotate.sqrMagnitude>.00001f||Mathf.Abs(controls.push)>.004f||clear&&(controls.drag||controls.wheel!=0)){
+                        Vector2 input=controls.rotate*dt*314+(clear&&controls.drag?controls.movement:Vector2.zero);
+                        director.Turn(input.x,input.y,(clear?controls.wheel:0)+controls.push*dt*6.15f,true);rotate=false;
+                    }
+                    if(controls.camera||detail&&controls.pause)rotate=!rotate;
+                }
+                float slide=location==Page.Parts?.177f:location==Page.Garage||location==Page.Dealer?detail?0:.139f:detail?0:.116f;
+                garageSlide=Mathf.Lerp(garageSlide,slide,1-Mathf.Exp(-dt*9));
+                if(page==Page.Parts)DisplayWorkingCar();
+                if(spec!=lastPreviewSpec){
+                    rig.film.edges.Cut();
+                    lastPreviewSpec=spec;
+                }
+                display.MoveLights(dt);
+                bool gallery=page==Page.Garage||page==Page.Dealer||page==Page.Confirm&&(confirmFrom==Page.Dealer||confirmFrom==Page.Garage);
+                director.Studio(display,garageSlide,dt,rotate&&look,detail,gallery);
+                if(inspecting&&suite=="doors"&&page==Page.Showcase)DoorLens();
+                if(inspecting&&suite=="metals"&&page==Page.Showcase)MetalView();
+                if(inspecting&&suite=="glassbank"&&page==Page.Showcase)InspectGlass();
+                if(inspecting&&(suite=="hinges"||suite=="lampfilm")&&page==Page.Showcase)InspectHinge();
+                sound.Quiet(Volume);
+            }
+            if(FramePacer.measuring)frameTrace.End();
+        }
+        void ChooseCar(int dx){ChangeCar(pilot.car+dx);director.azimuth=40;director.elevation=12;director.radius=7.65f;}
+        void ViewCar(){detailFrom=page;director.radius=7.3f;Change(Page.Showcase);}
+    }
+}

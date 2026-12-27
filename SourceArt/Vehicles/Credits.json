@@ -1,0 +1,300 @@
+{
+  "FD": {
+    "author": "wallon (https://sketchfab.com/realwallon)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/mazda-rx-7-45cb02e634ed477a9a04bb19813443f2",
+    "title": "Mazda RX-7",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-122/45cb02e634ed477a9a04bb19813443f2.glb"
+  },
+  "Civic": {
+    "author": "tiedtke (https://sketchfab.com/tiedtke)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/honda-civic-type-r-98-free-asset-b9604dd71c6546ec842702682019492a",
+    "title": "Honda Civic Type R -98 (Free Asset)",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-066/b9604dd71c6546ec842702682019492a.glb"
+  },
+  "R34": {
+    "author": "ARjun.JS (https://sketchfab.com/ARjun.JS)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/gtr-r34-f040d64eefbb41fc9766aef2fd1f0f0a",
+    "title": "GTR-r34",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-014/f040d64eefbb41fc9766aef2fd1f0f0a.glb"
+  },
+  "Ferrari": {
+    "author": "vicent091036 (https://sketchfab.com/vicent091036)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/ferrari-458-italia-57bf6cc56931426e87494f554df1dab6",
+    "title": "Ferrari 458 Italia",
+    "file": "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/ferrari.glb"
+  },
+  "Turbo": {
+    "author": "Karol Miklas (https://sketchfab.com/karolmiklas)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/free-1975-porsche-911-930-turbo-8568d9d14a994b9cae59499f0dbed21e",
+    "title": "FREE 1975 Porsche 911 (930) Turbo",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-042/8568d9d14a994b9cae59499f0dbed21e.glb"
+  },
+  "R35": {
+    "author": "TGRRRR (https://sketchfab.com/Tgrrrr)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/nissan-gt-r-2008-red-c8cd27c3c8cf4e2d86da031f1e98f8c8",
+    "title": "Nissan GT-R 2008 red",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-010/c8cd27c3c8cf4e2d86da031f1e98f8c8.glb"
+  },
+  "Trueno": {
+    "author": "Martin Trafas (https://sketchfab.com/Bexxie)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/toyota-ae86-sprinter-trueno-zenki-a5737bf3cc9b4179a6e5ebe173ff70d9",
+    "title": "Toyota AE86 Sprinter Trueno Zenki",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-136/a5737bf3cc9b4179a6e5ebe173ff70d9.glb",
+    "sha256": "35cdd3bf6f094f14ef34a60b37f454931bc50e2a60e5984542c2e0bf862a4e6a"
+  },
+  "Roadster": {
+    "author": "Lexyc16 (https://sketchfab.com/Lexyc16)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/mazda-miata-mx-5-na-d51fcd44b74f4daf8012c41e0400c041",
+    "title": "Mazda Miata MX-5 NA",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-108/d51fcd44b74f4daf8012c41e0400c041.glb",
+    "sha256": "56e6c972b7236fff190d8bee36d32bbe3f3f17a89a00be7b9b6ce5681e569cf6"
+  },
+  "NSX": {
+    "author": "Lexyc16 (https://sketchfab.com/Lexyc16)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/honda-nsx-1990-1cc15628a00a4739a6b6c01128927c8d",
+    "title": "Honda NSX 1990",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-009/1cc15628a00a4739a6b6c01128927c8d.glb",
+    "sha256": "16828f079ff8581ed716b1cb5253d27cdaf35cbf95116fa11fbf628d1f44f379"
+  },
+  "E36": {
+    "author": "Martin Trafas (https://sketchfab.com/Bexxie)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac",
+    "title": "BMW E36 M3",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-029/762b90efd3dc413cb61c3e3c8097b8ac.glb",
+    "sha256": "39347b4b1cff7df44670fe154d5cbe05758ed2d3ef798492b68559882f82f344"
+  },
+  "Kenmeri": {
+    "author": "Martin Trafas (https://sketchfab.com/Bexxie)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/nissan-skyline-gt-r-c110-kenmeri-73-1a950b81ee274a0eb8014bd84ba047f5",
+    "title": "Nissan Skyline GT-R C110 Kenmeri '73",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-015/1a950b81ee274a0eb8014bd84ba047f5.glb",
+    "sha256": "9966a92dfe3b85368c90106e7b80611b22046e75872854ed8a93c74ec19a7d83"
+  },
+  "Stingray": {
+    "author": "Martin Trafas (https://sketchfab.com/Bexxie)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/chevrolet-corvette-c7-2b509d1bce104224b147c81757f6f43a",
+    "title": "Chevrolet Corvette (C7)",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-000/2b509d1bce104224b147c81757f6f43a.glb",
+    "sha256": "c7221f111744efc688cbdc67b8833d4cc5d7933b790bc2239ae51b6a81561f65"
+  },
+  "Cooper": {
+    "author": "Márcio Meireles (https://sketchfab.com/marciomeireles)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/austin-mini-mini-cooper-1968-34651008e7074c03ab3aa7e1795dbd00",
+    "title": "Austin Mini - Mini Cooper - 1968",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-062/34651008e7074c03ab3aa7e1795dbd00.glb",
+    "sha256": "4627c6c12853be930445bd972a5d48689bee992c3c925401622be5af5083fcaa"
+  },
+  "Corolla": {
+    "author": "ditovirnantio (https://sketchfab.com/ditovirnantio)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/toyota-corolla-e70-1980-c4d66d21968c41da89114e2300578bc5",
+    "title": "Toyota corolla e70 (1980)",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-066/c4d66d21968c41da89114e2300578bc5.glb",
+    "sha256": "a8d69bb57363a6b2faa7bbdab01b55e15efa22a73d8c4987587d0b6c7bd25c20"
+  },
+  "Quattro": {
+    "author": "Robert Doman (https://sketchfab.com/RDoman)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/1980-audi-ur-quattro-b9ccdd8ddc154ee99ab153794042fd07",
+    "title": "1980 Audi Ur Quattro",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-041/b9ccdd8ddc154ee99ab153794042fd07.glb",
+    "sha256": "4d2c5381ce44187c2bf174ec88a42c5e3519c142d5ba0f7583d99ee5e50671da"
+  },
+  "Elise": {
+    "author": "Stéphane Agullo (https://sketchfab.com/sa3d)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/lotus-elise-75e9045ac1af4cdbb69318108c81edfd",
+    "title": "LOTUS ÉLISE",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-056/75e9045ac1af4cdbb69318108c81edfd.glb",
+    "sha256": "b08d16684febd7cb541ffb870df304b985cc7e9337e8d010cc3d4d665f3ff19a"
+  },
+  "FordGT": {
+    "author": "Harish Ganesh (https://sketchfab.com/HarishRY)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/ford-gt40-c3f326683a584b609c0b977e9bfcb6fd",
+    "title": "Ford Gt40",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-138/c3f326683a584b609c0b977e9bfcb6fd.glb",
+    "sha256": "feecb0e2c96cc1a8d31bd46b4ce5562fa08709a064e9259dc70dafd235041eb3"
+  },
+  "LeMans": {
+    "author": "Godheim (https://sketchfab.com/Godheim)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/audi-r18-3a5f4938e662429b8633120aa62805a4",
+    "title": "AUDI R18",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-032/3a5f4938e662429b8633120aa62805a4.glb",
+    "sha256": "168039f9112c76b098b6a5ec490f56dfa2d4762612eee95a320ec2fc0de7a7da"
+  },
+  "Fit": {
+    "author": "Francesco Coldesina (https://sketchfab.com/topfrank2013)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/honda-fit-240e909a9180493ebdc1def6cbdde88f",
+    "title": "Honda Fit",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-084/240e909a9180493ebdc1def6cbdde88f.glb",
+    "sha256": "83e02fda903d0bc522d613b6ad73be0bb189fc762b0b9183f997a85a57c933f9"
+  },
+  "Golf": {
+    "author": "Teofels (https://sketchfab.com/teofels)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/vw-golf-2-c9f47e2e291241d2a490adab1d1ca921",
+    "title": "VW Golf 2",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-089/c9f47e2e291241d2a490adab1d1ca921.glb",
+    "sha256": "6adb9640870bf9e782f2f7e50ab4099f8300de152ede702245656bdfed1218df"
+  },
+  "Uno": {
+    "author": "B.M.A (https://sketchfab.com/B.M.A)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/fiat-uno-2001-cf685e42e7b54f348f6d5c145f1175dc",
+    "title": "Fiat Uno 2001",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-009/cf685e42e7b54f348f6d5c145f1175dc.glb",
+    "sha256": "ce1074022a5e149ff852e37bf4e8e3d07e4794b2da51baf6f4a5cd9dc127d7c0"
+  },
+  "Swift": {
+    "author": "Casacade Models (https://sketchfab.com/CasacadeOperations)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/suzuki-swift-218c3c0c6afd4d0eb343bd50d8868fd0",
+    "title": "Suzuki Swift",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-007/218c3c0c6afd4d0eb343bd50d8868fd0.glb",
+    "sha256": "c52d180486fb5a49b4d0327c8f2583647eead4699334388540914e9b41e40fbf"
+  },
+  "Abarth": {
+    "author": "attix84work (https://sketchfab.com/attix84work)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/fiat-500-abarth-c14dac5368f94dc886dbdd78e0cd9644",
+    "title": "Fiat 500 Abarth",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-156/c14dac5368f94dc886dbdd78e0cd9644.glb",
+    "sha256": "63a159ca6ef3986ae4817c01ab3eaade7b78d1f1181124f0d0299cd8674d3e38"
+  },
+  "City": {
+    "author": "Xlay3D (https://sketchfab.com/Xlay3D)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/free-honda-e-detailed-interior-2021-814cf3f8cfd64594b1c4f96e873c3cef",
+    "title": "FREE // Honda E (Detailed Interior) 2021",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-149/814cf3f8cfd64594b1c4f96e873c3cef.glb",
+    "sha256": "d61490caac2b8a89997ab0cf25656c310783b35243d1af34cd79c47ca3c770f9"
+  },
+  "Hako": {
+    "author": "Marc Ed (https://sketchfab.com/marc.edouard.lepine17)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/1970-nissan-skyline-high-poly-interior-b00cbb09d26449d3ae89f0ec3f534bfe",
+    "title": "1970 Nissan Skyline - High Poly Interior",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-051/b00cbb09d26449d3ae89f0ec3f534bfe.glb",
+    "sha256": "61a27b9d47b0f704da30f596e774eba1211440c4ace8c6a71b150db1bb182bcc"
+  },
+  "MR2": {
+    "author": "_Sheep19 (https://sketchfab.com/shobhit190401)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/1996-toyota-mr2-w20-f66020ee62d741ebb0adc1ba351300db",
+    "title": "1996 Toyota MR2 W20",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-131/f66020ee62d741ebb0adc1ba351300db.glb",
+    "sha256": "3884fd04eb01f4279df0f947ac418d6d141f1534f6b011a7596b6f83fa2c121d"
+  },
+  "Mustang": {
+    "author": "Nick Broad (https://sketchfab.com/nickbroad)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/67-mustang-high-poly-4223fcc87baa4ac58be2910a5367d7d0",
+    "title": "'67 Mustang (High poly)",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-050/4223fcc87baa4ac58be2910a5367d7d0.glb",
+    "sha256": "89e68c71a3d2282969bef76ece51a10a2ed77a9d63af596a9171b0fcaa80380f"
+  },
+  "R8": {
+    "author": "IPfuentes (https://sketchfab.com/IPfuentes)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/audi-r8-3d-model-d999506c52cf4313aad5220f4af2da6c",
+    "title": "Audi R8 3D model",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-103/d999506c52cf4313aad5220f4af2da6c.glb",
+    "sha256": "fea02483c1d0677f9a827399c5327ab357e744d1e51c76f8dffc5cc2f7b8f7b0"
+  },
+  "SVJ": {
+    "author": "SDC PERFORMANCE™️ (https://sketchfab.com/3Duae)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/lamborghini-aventador-svj-sdc-free-784e4656aca649cca55d6b18740a19b2",
+    "title": "Lamborghini Aventador SVJ SDC ( FREE )",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-012/784e4656aca649cca55d6b18740a19b2.glb",
+    "sha256": "d2cd5e7e3d5b169f17748567888c66b9df1ef677507cb634f28affca96462ddd"
+  },
+  "E30": {
+    "author": "Artem P (https://sketchfab.com/temp0.crazy)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/bmw-m3-e30-6d67d12a2abe4e119842f65e46fa2f67",
+    "title": "BMW M3 E30",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-134/6d67d12a2abe4e119842f65e46fa2f67.glb",
+    "sha256": "4dccd89b3a0f601ee63f1a38fcc161c482d0f71a7566ec901f166eec3745e56f"
+  },
+  "LMP": {
+    "author": "andrew1234645 (https://sketchfab.com/andrew1234645)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/audi-r8-lmp-25c36bc7be8741709b4a618f3e658aba",
+    "title": "Audi R8 LMP",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-032/25c36bc7be8741709b4a618f3e658aba.glb",
+    "sha256": "e68af717a10adad6ebe2ec4c4d665f43de6a2e2eb576553870e318569ba61537"
+  },
+  "GT1": {
+    "author": "VoxelWolves (https://sketchfab.com/RafaelVicente)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/porsche-gt1-9294d4ba9b5041df80efe7fcb20db024",
+    "title": "Porsche GT1",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-043/9294d4ba9b5041df80efe7fcb20db024.glb",
+    "sha256": "7f4b435c8021fd90108efba2928ca52c1528f2fba16e4870bfc6cf2c28d2fd3c"
+  },
+  "LMS": {
+    "author": "Todor Malakchiev (https://sketchfab.com/todormalakchiev)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/audi-r8-lms-18686ee8ea0b493da1ad006185ae5bc7",
+    "title": "Audi R8 Lms",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-154/18686ee8ea0b493da1ad006185ae5bc7.glb",
+    "sha256": "9931b31a934e78d270ef2ab30f031791242cb6e2c7de6ff06963a53d2a2738be"
+  },
+  "Hybrid": {
+    "author": "mudkipz321 (https://sketchfab.com/mudkipz321)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/porsche-919-hybrid-2017-b4ca76b4b83e4d84b1e1a994e79140f3",
+    "title": "Porsche 919 Hybrid 2017",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-061/b4ca76b4b83e4d84b1e1a994e79140f3.glb",
+    "sha256": "990c5dd15ca15a8bd5ceac14094ef962171f9ad3f052430938be75035cb6fb24"
+  },
+  "EcoGT": {
+    "author": "username_not_set (https://sketchfab.com/username_not_set)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/ford-gt-le-mans-d2b2e62d9086478ab38a675bd3c8dcae",
+    "title": "Ford Gt Le Mans",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-144/d2b2e62d9086478ab38a675bd3c8dcae.glb",
+    "sha256": "2bb363d9ad4a787346ec73cd86b42228810e4933a296e7c30f7786cc9339b1fe"
+  },
+  "Carrera": {
+    "author": "JK3Dstudios (https://sketchfab.com/JK3Dstudio)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/porsche-911-c4s-2020-aerokit-ee69c474a1cc4085944cde4cb7ae87db",
+    "title": "Porsche 911 C4S 2020 Aerokit",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-019/ee69c474a1cc4085944cde4cb7ae87db.glb",
+    "sha256": "67bfbe153a25906f81ce37e10a249cde2b2863f997728851c93aba99f25730bb"
+  },
+  "Savanna": {
+    "author": "Lexyc16 (https://sketchfab.com/Lexyc16)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/mazda-rx-7-fc-8ac0df459f514950ab83ac37109a06ab",
+    "title": "Mazda RX-7 FC",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-061/8ac0df459f514950ab83ac37109a06ab.glb",
+    "sha256": "09404cd5b7f7f1e5347048af7767267f0b9f6e5e43de966d0ccf598d36dc8e1c"
+  },
+  "Bug": {
+    "author": "AlessioPassera (https://sketchfab.com/AlessioPassera)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/vw-beetle-b8d6c9706f0746628cdf184d268c0e56",
+    "title": "VW Beetle",
+    "file": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-142/b8d6c9706f0746628cdf184d268c0e56.glb",
+    "sha256": "dd6022280c7c9d195cca5c91df74ded3e3f4e0bc111a15532cd89b17eb54dd66"
+  }
+}

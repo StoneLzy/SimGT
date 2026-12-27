@@ -1,0 +1,159 @@
+#pragma kernel LightRain
+#pragma kernel Accumulate
+#pragma target 5.0
+
+// Camera-space cells. Radiance in the RGB channels is incremental in-scatter.
+// Air transmission, including the horizon, is already applied in SimLight.
+// Adding a second full-fog pass here would bleach the cars and mountains.
+float4 _Scale;
+float4 _Size;                  // nx, ny, nz, far (optical-axis metres)
+float3 _Camera,_OpticalAxis,_HalfWidth,_HalfHeight;
+float _RaceClock,_LensShelter;
+float4 _RainState,_SkyState,_SkyEnergy,_LensPath,_Mist,_Climate;
+float _EnvPass;
+float lensRange(float d){return d-min(d,_LensPath.x)*(.925*_LensPath.z);}
+#include "Fixtures.cginc"
+
+Texture3D<float4> _Vortex;
+SamplerState sampler_Vortex;
+RWTexture3D<float4> _Output;
+Texture3D<float4> _Input;
+RWTexture3D<float4> _Result;
+#include "MovingLight.cginc"
+#include "RainDepth.cginc"
+
+float3 rayAt(uint2 xy){
+    float2 f=(float2(xy)+.5)*2./_Size.xy-1.;
+    return _OpticalAxis+_HalfWidth*f.x+_HalfHeight*f.y;
+}
+float3 masts(float3 p,float3 dir,float2 at,float4 field){
+    float3 result=0.;
+    [branch]if(_VenuePower>.0001&&all(at>=0.)&&all(at<=1.)){
+    BankSet banks=lampsAt(at);
+    float2 lit=field.rg*field.rg;
+    float3 light=fixtureTone(field)*lit.x+float3(1.2,.89,.63)*lit.y;
+    float bounce=0.;
+    [loop]for(uint j=0u;j<banks.count;j++){
+        float weight;
+        int id=bankAt(banks,j,weight);
+        float4 source=poleSource(id);
+        float3 q=source.xyz-p;
+        float d=dot(q,q);
+        if(d>2410.||q.y< -3.48)continue;
+        float4 shape=_Fittings.Load(int3(id,1,0));
+        if(_EnclosedLamps>.5&&shape.w>.54)continue;
+        float inverse=rsqrt(.402+d);
+        float mu=dot(q,dir)*inverse;
+        // Floor irradiance must not illuminate the whole column above a lamp.
+        float skyFall=smoothstep(-.31,min(5.6,.76+.187*sqrt(d)),q.y);
+        bounce=max(bounce,weight*skyFall*exp2(-.0144*d));
+        float receive=lerp(.24,1.,saturate(41.*lit.x+.051*q.y));
+        // Cover the angular footprint of the arc, including the
+        // penumbra from the lamp visor. A hard cut at mast height
+        // produces a flat horizontal seam in the mist at long range.
+        float horizon=q.y*inverse;
+        float aperture=smoothstep(-.069,.294,horizon);
+        if(_EnclosedLamps>.5){
+            float3 toward=float3(q.x,max(q.y,.34),q.z);
+            aperture*=poleMask(toward,shape)*smoothstep(-.023,.12,horizon);
+        }
+        float illumination=weight*source.w*aperture/(d+6.27);
+        float fall=saturate(1.-d/2410.);
+        result+=poleColour(id)*(fall*fall*receive*phaseWater(mu)*illumination);
+    }
+    result+=light*bounce*(.062+.081*_RainState.x);
+    }
+    return result*_VenuePower*_Ballast.w;
+}
+// Cloud-correlated, slanted precipitation bands at two world scales. Their
+// motion is independent of forward speed and deterministic under seeking.
+float rainSheet(float3 p,float distance){
+    float3 drift=float3(-2.61,8.47,1.24)*_RaceClock;
+    float3 r=p+drift;
+    r.xz+=r.y*float2(.309,-.146);
+    float3 a=float3(r.x,r.z,r.y)*float3(.0079,.0091,.0018);
+    float3 b=float3(r.z,r.x,r.y)*float3(.038,.034,.0093);
+    float4 front=_Vortex.SampleLevel(sampler_Vortex,a,saturate(distance*.018-1.));
+    float4 cloud=_Vortex.SampleLevel(sampler_Vortex,b,1.+saturate(distance*.028));
+    float k=.72*front.r+.33*front.g+.396*cloud.b+.261*cloud.g;
+    return smoothstep(.455,1.09,k);
+}
+
+[numthreads(8,8,4)]
+void LightRain(uint3 id:SV_DispatchThreadID){
+    float3 ray=rayAt(id.xy);
+    float scale=length(ray);
+    float3 dir=ray/scale;
+    float dz=1./_Size.z;
+    float s=(id.z+.5)*dz;
+    float2 sampleExtent=rainDepth(s,dz);
+    float depth=_Size.w*sampleExtent.x;
+    float distance=depth*scale;
+    float3 p=_Camera+depth*ray;
+    float2 at=(p.xz-_LightLayout.xy)*_LightLayout.z;
+    float4 field=0.;
+    if(_VenuePower>.0001||_EnclosedLamps>.5)
+        field=_VenueFlux.SampleLevel(sampler_LinearClamp,at,0.);
+    float cover=serviceCover(p);
+    if(_EnclosedLamps>.5){
+        float above=p.y+12.-field.a*(255./7.9);
+        cover=saturate(field.b)*(1.-smoothstep(7.26,9.15,above));
+    }
+    cover=lerp(_LensShelter,cover,smoothstep(3.,18.,distance));
+    float open=(1.-cover)*smoothstep(.93,2.23,distance);
+    float4 sourceLight=0.;
+    [branch]if(open>.001){
+    float heavy=_RainState.x;
+    float amount=_SkyState.y*(.47+.53*heavy);
+    // Aerosols under city lights continue to scatter without rain.
+    // Reuse the existing air extinction. Do not add any uniform veil.
+    float nightAir=smoothstep(.017,.846,_RainState.z)*saturate(_EnclosedLamps);
+    float ambientDust=nightAir*lerp(.758,.931,saturate(_SkyState.z));
+    float sheet=.5;
+    [branch]if(amount>.0001)sheet=rainSheet(p,distance);
+    float liquid=amount*lerp(.46,1.58,sheet);
+    float dust=ambientDust*(1.-smoothstep(0.,.676,_SkyState.y))*
+        exp2(-distance*.0042);
+    float3 lamp=masts(p,dir,at,field);
+    float3 beam=mobile(p,dir);
+    // The hottest part of a dipped beam occupies only a fraction
+    // of a far cell. Bound the in-scatter there, leaving the actual
+    // bulb and direct illumination in the HDR pass untouched.
+    float peak=max(beam.x,max(beam.y,beam.z));
+    beam*=rcp(1.+.103*peak*smoothstep(.57,3.1,peak));
+    // Only local variations of sky illumination are added here. The
+    // average blue-grey overcast and path loss already exist on the pixel.
+    float3 diffuse=_SkyEnergy.rgb*(.061+.426*heavy)*(.087+sheet*sheet);
+    diffuse*=lerp(1.,.315,_RainState.z)*lerp(1.,.117,smoothstep(.038,.417,dir.y));
+    // Relative to water droplets, dry aerosols have a much
+    // weaker backscatter into the driver's own field of view.
+    float3 rain=diffuse*_Scale.x+lamp*_Scale.y+beam*_Scale.z*lerp(1.,.781,_RainState.z);
+    float3 clear=lamp*_Scale.y*1.56+beam*_Scale.z*.294;
+    float3 flux=lerp(clear,rain,liquid/max(.00001,liquid+dust));
+    float viewRange=max(0.,distance-3.);
+    float path=viewRange-min(viewRange,_LensPath.x)*_LensPath.y;
+    float ds=sampleExtent.y*_Size.w*scale;
+    // The long lens shortens the optical path through near mist. Its
+    // derivative must shorten the local scattering budget as well, or
+    // light from the same lamp appears as a bright band across the car.
+    float span=max(.25,ds*.5);
+    float inZone=1.-smoothstep(_LensPath.x-span,_LensPath.x+span,viewRange);
+    ds*=1.-_RainAxis.w*_LensPath.y*inZone;
+    float trans=exp2(-path*_Mist.w);
+    float optics=.693147*_Mist.w*(liquid+dust)*open;
+    float weight=trans*(1.-exp2(-1.442695*optics*ds));
+    sourceLight=float4(flux,weight);
+    }
+    _Output[id]=sourceLight;
+}
+
+[numthreads(8,8,1)]
+void Accumulate(uint3 id:SV_DispatchThreadID){
+    float3 light=0.;
+    [loop]for(uint z=0;z<(uint)_Size.z;z++){
+        uint3 cell=uint3(id.xy,z);
+        float4 unitLight=_Input.Load(int4(cell,0));
+        light+=unitLight.rgb*unitLight.a;
+        _Result[cell]=float4(light,dot(unitLight.rgb,float3(.235,.652,.113)));
+    }
+}

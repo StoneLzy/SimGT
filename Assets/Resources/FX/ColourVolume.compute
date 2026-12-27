@@ -1,0 +1,104 @@
+// SimGT wide-gamut response, generated once per output mode.
+// Linear D65 BT.709 input. Fit in actual display primaries: 709 for
+// standard range, P3-D65 for extended range. The latter is passed back
+// to Unity in signed linear 709 only after all finishing adjustments.
+// Working colourimetry: BT.2087 and BT.2100 (ICtCp with ST 2084).
+#pragma kernel Response
+#pragma target 5.0
+
+RWTexture3D<float4> _Table;
+float _Headroom,_ReferenceNits;
+#include "FilmResponse.cginc"
+
+static const float3x3 toWide=float3x3(
+    .627404,.329283,.043313, .069097,.919540,.011363, .016391,.088013,.895596);
+static const float3x3 to709=float3x3(
+    1.66049039,-.58764119,-.07284920, -.12454996,1.13290028,-.00835032,
+    -.01815002,-.10057875,1.11872877);
+static const float3x3 toP3=float3x3(
+    1.34357825,-.28217967,-.06139858, -.06529745,1.07578792,-.01049046,
+    .00282179,-.0195985,1.01677671);
+float3 displayPrimaries(float3 bt2020){
+    return _Headroom>1.?mul(toP3,bt2020):mul(to709,bt2020);
+}
+static const float3x3 toCone=float3x3(
+    1688.,2146.,262., 683.,2951.,462., 99.,309.,3688.)/4096.;
+static const float3x3 fromCone=float3x3(
+    3.43660669,-2.50645212,.06984542, -.79132956,1.98360045,-.1922709,
+    -.02594990,-.09891371,1.12486361);
+static const float3x3 toOpponent=float3x3(
+    2048.,2048.,0., 6610.,-13613.,7003., 17933.,-17390.,-543.)/4096.;
+static const float3x3 fromOpponent=float3x3(
+    1.,.00860904,.11102963, 1.,-.00860904,-.11102963, 1.,.56003134,-.32062717);
+static const float m=2610./16384.,n=2523./32.,a=3424./4096.,b=2413./128.,c=2392./128.;
+
+float3 pq(float3 x){
+    float3 p=pow(saturate(x*(_ReferenceNits/10000.)),m);
+    return pow((a+b*p)/(1.+c*p),n);
+}
+float3 inversePQ(float3 v){
+    float3 p=pow(saturate(v),1./n);
+    return (10000./_ReferenceNits)*pow(max(0.,p-a)/(b-c*p),1./m);
+}
+float3 uniformAxes(float3 wide){
+    return mul(toOpponent,pq(mul(toCone,wide)));
+}
+float3 reconstruct(float3 axes){
+    return displayPrimaries(mul(fromCone,inversePQ(mul(fromOpponent,axes))));
+}
+bool fits(float3 rgb){
+    return all(rgb>=0.)&&all(rgb<=_Headroom);
+}
+// Search chroma along a ray of fixed perceptual hue and intensity.
+// Constraining a single channel first would turn orange into pink at
+// the red boundary, or bleach blue reflections to cyan.
+float3 fitChroma(float intensity,float2 axis){
+    float3 colour=reconstruct(float3(intensity,axis));
+    if(!fits(colour)){
+        float lo=0.,hi=1.;
+        [loop]for(int k=0;k<9;k++){
+            float part=(hi+lo)*.5;
+            float3 t=reconstruct(float3(intensity,axis*part));
+            if(fits(t))lo=part;else hi=part;
+        }
+        colour=reconstruct(float3(intensity,axis*lo));
+    }
+    return colour;
+}
+[numthreads(4,4,4)]
+void Response(uint3 id:SV_DispatchThreadID){
+    if(any(id>64))return;
+    float3 rgb=responseSample(id/64.);
+    if(id.x==id.y&&id.y==id.z){
+        float neutral=paper(rgb.x);
+        _Table[id]=float4(neutral.xxx,1.);
+        return;
+    }
+    float3 wide=mul(toWide,rgb);
+    float3 camera=float3(paper(wide.r),paper(wide.g),paper(wide.b));
+    float3 original=uniformAxes(wide);
+    // Allocate some brightness to saturated surfaces before fitting
+    // them into the smaller output gamut. Switch primaries smoothly:
+    // this keeps extra headroom for the red/orange side of the volume.
+    float3 bounded=mul(toWide,float3(paper(rgb.x),paper(rgb.y),paper(rgb.z)));
+    float concentration=smoothstep(.046,.218,length(original.yz));
+    // A narrow spectrum (signal, LED, neon) can remain well outside
+    // the display gamut for several stops. Give it more of the energy
+    // of the bounded primary before fitting at constant perceptual hue.
+    // Use the second-largest channel, invariant under RGB permutations.
+    float primary=max(max(rgb.r,rgb.g),rgb.b);
+    float second=max(min(rgb.r,rgb.g),min(max(rgb.r,rgb.g),rgb.b));
+    float purity=smoothstep(.62,.966,1.-second/max(.00001,primary));
+    float narrow=purity*smoothstep(.238,1.02,primary/_Headroom);
+    float target=lerp(uniformAxes(camera).x,uniformAxes(bounded).x,
+        concentration*(lerp(.603,.414,smoothstep(1.,5.,_Headroom))+.191*narrow));
+    float ceiling=pq(_Headroom.xxx).x;
+    float fade=1.-smoothstep(.856+.122*narrow,1.35+.492*narrow,original.x/ceiling);
+    float chromaGain=min(1.032,target/max(.00001,original.x));
+    float3 dyed=fitChroma(target,original.yz*(fade*chromaGain));
+    // Keep some of the sensor's channel response, particularly for
+    // moderately saturated surfaces. Both operands are linear light.
+    float3 sensor=clamp(displayPrimaries(camera),0.,_Headroom);
+    float mix=.764+.131*smoothstep(.055,.211,length(original.yz));
+    _Table[id]=float4(clamp(lerp(sensor,dyed,mix),0.,_Headroom),1.);
+}

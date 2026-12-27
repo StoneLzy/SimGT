@@ -1,0 +1,20 @@
+#!/bin/zsh
+set -eu
+cd "${0:A:h}/../.."
+api="${UNITY_API:-/Applications/Unity/Hub/Editor/6000.6.0f1/Unity.app/Contents/Resources/PluginAPI}"
+sourceFile=SourceArt/Metal/SimOptics.mm
+output=Assets/Plugins/macOS/libSimOptics.dylib
+opts=(-std=c++17 -O3 -fobjc-arc -arch arm64 -Wall -Wextra -Werror -fvisibility=hidden -mmacosx-version-min=13.0 -framework Metal -framework GameController -framework CoreHaptics -framework QuartzCore -framework Foundation -framework AppKit -framework CoreServices -framework ImageIO -framework CoreGraphics "-I$api")
+if [[ "${1:-}" == test ]]; then
+  mkdir -p .work
+  xcrun clang++ "${opts[@]}" -DSIM_OPTICS_TEST "$sourceFile" -o .work/MetalTest
+  .work/MetalTest
+  xcrun clang++ "${opts[@]}" -DSIM_PAD_TEST SourceArt/Metal/Controller.mm -o .work/padprobe
+  .work/padprobe
+  xcrun clang++ "${opts[@]}" Tests/MusicTransport.mm -o .work/MusicTest
+  .work/MusicTest
+else
+  xcrun clang++ "${opts[@]}" -dynamiclib -install_name @rpath/libSimOptics.dylib "$sourceFile" SourceArt/Metal/Controller.mm SourceArt/Metal/Music.mm -o "$output.tmp"
+  codesign --force --sign - "$output.tmp"
+  mv "$output.tmp" "$output"
+fi

@@ -1,0 +1,87 @@
+// Relight sparse probes baked by SourceArt/Blender/indirect.py.
+// Each site has two words of metadata and six axes of seven transfers.
+#pragma kernel Relight
+#pragma target 5.0
+StructuredBuffer<uint> _Sites;
+RWTexture2DArray<float4> _Radiance;
+int _Count;
+float4 _DayMix,_DomeIncident,_SolarIncident,_Luminaires;
+float4 _SkyShape[6];
+// Project the moving sky onto the points where incident sun is gathered.
+// Projected shadows are tens to hundreds of metres across. The probe height
+// locates the diffuse relay and avoids sliding over steep hills at low sun.
+Texture2D<float4> _DomeMask,_TerrainData;
+SamplerState sampler_LinearClamp;
+float4 _TerrainUV,_HeightCode,_CloudSite,_CloudData;
+float _SolarSlopeX,_SolarSlopeZ;
+
+float projectedSun(uint2 pixel){
+    float transmission=_CloudData.w;
+    [branch]if(_CloudSite.z>0.){
+        float2 address=(float2(pixel)+.5)*_TerrainUV.w;
+        float2 metres=_TerrainUV.xy+address*_TerrainUV.z;
+        float altitude=_HeightCode.x+_HeightCode.y*_TerrainData.SampleLevel(sampler_LinearClamp,address,0.).a+1.23;
+        // The two lower decks use reserved tiles inside their own atlases.
+        if(_HeightCode.z>.5&&all(abs(metres-_TerrainUV.xy-134.4)<46.)){
+            metres=metres-_TerrainUV.xy-134.4-float2(301.1312,159.1025);
+            altitude=32.53;
+        }
+        if(_HeightCode.w>.5&&all(pixel<160u)){
+            metres=(float2(pixel)+.5)*.6+float2(424.,-202.);
+            altitude=-1.58;
+        }
+        float2 slope=float2(_SolarSlopeX,_SolarSlopeZ);
+        float2 uv=.5+(metres-_CloudSite.xy-slope*(altitude-_CloudSite.w))*_CloudSite.z;
+        float2 edge=saturate(min(uv,1.-uv)*11.);
+        float shade=_DomeMask.SampleLevel(sampler_LinearClamp,uv,0.).r;
+        transmission=saturate(1.-lerp(_CloudData.x,shade,edge.x*edge.y)*_CloudData.y);
+    }
+    return transmission;
+}
+
+float3 energy(uint p,float unit){
+    float3 x=float3(p&255u,(p>>8u)&255u,(p>>16u)&255u)*(1./255.);
+    return x*x*unit;
+}
+
+[numthreads(64,1,1)]
+void Relight(uint3 tid:SV_DispatchThreadID){
+    uint j=tid.x;
+    if(j>=(uint)_Count)return;
+    uint first=j*44u;
+    uint uv=_Sites[first];
+    uint2 at=uint2(uv&65535u,uv>>16u);
+    float confidence=asfloat(_Sites[first+1u]);
+    float3 localSun=_SolarIncident.rgb*projectedSun(at);
+    [unroll]for(uint i=0u;i<6u;i++){
+        uint id=first+2u+7u*i;
+        uint packed=_Sites[id];
+        float open=(packed>>24u)/255.;
+        float3 sky=energy(packed,.72);
+        float3 sun=energy(_Sites[id+1u],.92)*_DayMix.x+
+            energy(_Sites[id+2u],.92)*_DayMix.y+
+            energy(_Sites[id+3u],.92)*_DayMix.z+
+            energy(_Sites[id+4u],.92)*_DayMix.w;
+        float3 night=energy(_Sites[id+5u],.38);
+        float3 permanent=energy(_Sites[id+6u],.38);
+        float horizontal=(i==2u||i==3u)?0.:1.;
+        // Transfer from the visible dome and up to three diffuse
+        // interactions. Ground flux is reduced as the wet rough surface turns
+        // to a specular water film, preserving the coloured wall bounce.
+        float ground=i==3u?1.:horizontal*.39;
+        float absorption=1.-_Luminaires.z*ground*.41;
+        float3 reflected=(sky*_DomeIncident.rgb+sun*localSun)*absorption;
+        // The direct sky is integrated over the visible part of each
+        // cosine lobe. Optical depth is entirely outside this irradiance
+        // calculation. Keep lamps and bounce separate from the sky colour.
+        float3 shape=1.-horizontal*_SkyShape[0].w;
+        [unroll]for(uint k=0u;k<6u;k++){
+            float moment=((float)(_Sites[id+1u+k]>>24u)-128.)*(1./127.);
+            shape+=_SkyShape[k].rgb*moment;
+        }
+        float3 incoming=_DomeIncident.rgb*open*max(0.,shape);
+        incoming+=reflected;
+        incoming+=(permanent*(1.-_Luminaires.x)+night*_Luminaires.x)*_Luminaires.y;
+        _Radiance[uint3(at,i)]=float4(incoming*confidence,confidence);
+    }
+}

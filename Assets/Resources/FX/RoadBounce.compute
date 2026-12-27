@@ -1,0 +1,90 @@
+#pragma kernel Illuminate
+#pragma kernel Integrate
+#pragma target 5.0
+// Light reaches a patch on the track before it reaches the vehicle.
+// The camera's exposure, line of sight and current screen image never
+// enter either integral.
+#define SG_GROUND_RETURN 1
+float4 _Ribbon[33],_Gradient[33];
+float4 _GroundOrigin,_WeatherLight;
+#define _RainState float4(0.,0.,_WeatherLight.x,0.)
+SamplerState sampler_LinearClamp;
+#include "MovingLight.cginc"
+RWTexture2D<float4> _GroundSource;
+Texture2D<float4> _PatchData;
+RWTexture2DArray<float4> _Return;
+
+[numthreads(8,8,1)]
+void Illuminate(uint3 id:SV_DispatchThreadID){
+    float2 xz=_GroundOrigin.xy+float2(id.xy)+.5;
+    float distance2=1.e7;
+    float q=0.;
+    int first=0;
+    float4 start=_Ribbon[0];
+    // Walk only the local ribbon. Respect the pit rail instead of reading
+    // the elevation of the upper deck through a shaft or bridge.
+    [loop]for(int i=0;i<32;i++){
+        float4 end=_Ribbon[i+1];
+        float2 span=end.xy-start.xy;
+        float across=saturate(dot(xz-start.xy,span)/max(.0001,dot(span,span)));
+        float2 off=xz-start.xy-span*across;
+        float d=dot(off,off);
+        if(d<distance2){distance2=d;first=i;q=across;}
+        start=end;
+    }
+    float4 axis=lerp(_Ribbon[first],_Ribbon[first+1],q);
+    float4 gradient=lerp(_Gradient[first],_Gradient[first+1],q);
+    float height=axis.z+dot(xz-axis.xy,gradient.xy);
+    float fade=1.-smoothstep(axis.w-.58,axis.w+1.07,sqrt(distance2));
+    float3 source=0.;
+    [branch]if(fade>.001){
+        float3 p=float3(xz.x,height+.015,xz.y);
+        float3 n=normalize(float3(-gradient.x,1.,-gradient.y));
+        float3 irradiance=mobile(p,n);
+        float3 diffuse=float3(.0499,.05,.051);
+        float wet=1.-.507*_WeatherLight.y;
+        float3 outgoing=irradiance*diffuse*wet*fade*_WeatherLight.z;
+        // Integrate a metre-square footprint. Strong near-field samples
+        // cover only part of that square.
+        source=outgoing/(1.+3.24*max(outgoing.x,max(outgoing.y,outgoing.z)));
+    }
+    _GroundSource[id.xy]=float4(source,height);
+}
+
+// Integrate the finite diffuse patches against the five lower hemisphere
+// lobes of an ambient cube. Each workgroup shares the source neighbourhood.
+groupshared float4 illumination[14*14];
+[numthreads(8,8,1)]
+void Integrate(uint3 id:SV_DispatchThreadID,uint3 local:SV_GroupThreadID,uint index:SV_GroupIndex){
+    int2 origin=int2(id.xy)-int2(local.xy)-3;
+    [loop]for(uint j=index;j<196u;j+=64u){
+        int2 loc=origin+int2(j%14u,j/14u);
+        float4 groundCell=_PatchData.Load(int3(clamp(loc,0,79),0));
+        illumination[j]=groundCell;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    int centre=(local.y+3)*14+local.x+3;
+    float h=illumination[centre].w;
+    float3 xp=0.,xn=0.,zp=0.,zn=0.,down=0.;
+    const float height=1.05;
+    [loop]for(int l=-3;l<=3;l++){
+        [loop]for(int k=-3;k<=3;k++){
+            float4 groundCell=illumination[centre+l*14+k];
+            float d2=k*k+l*l;
+            float path2=height*height+d2;
+            // Differential area and the opening cosine of the emitter.
+            // Softly reject energy between vertically separated roadways.
+            float transfer=.318309886*height/(path2*path2);
+            transfer*=1.-smoothstep(.7+.114*d2,1.8+.174*d2,abs(h-groundCell.w));
+            float3 contribution=groundCell.rgb*transfer;
+            down+=contribution*height;
+            xp+=contribution*max(0,k);xn+=contribution*max(0,-k);
+            zp+=contribution*max(0,l);zn+=contribution*max(0,-l);
+        }
+    }
+    _Return[uint3(id.xy,0)]=float4(xp,h);
+    _Return[uint3(id.xy,1)]=float4(xn,h);
+    _Return[uint3(id.xy,2)]=float4(zp,h);
+    _Return[uint3(id.xy,3)]=float4(zn,h);
+    _Return[uint3(id.xy,4)]=float4(down,h);
+}
