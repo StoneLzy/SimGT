@@ -8,7 +8,7 @@
 
 ## 构建入口
 
-- **Windows x64**　安装 Windows Build Support (Mono)，选择 `SimGT → Build Windows x64 player`。命令行入口为 `-batchmode -quit -projectPath <项目目录> -buildTarget StandaloneWindows64 -executeMethod SimGT.Editor.ClubBuild.Windows`。默认输出在 `Builds/Windows`，分发时保留程序、UnityPlayer.dll、MonoBleedingEdge 和 SimGT_Data。
+- **Windows x64**　安装 Windows Build Support (Mono)，选择 `SimGT → Build Windows x64 player`。命令行入口为 `-batchmode -quit -projectPath <项目目录> -buildTarget StandaloneWindows64 -executeMethod SimGT.Editor.ClubBuild.Windows`。默认输出在 `Builds/Windows`，分发时保留完整输出，包括 D3D12、DirectStorage、MonoBleedingEdge、SimGT_Data、可执行文件与运行库。
 - **macOS arm64**　在 Mac 上运行 `Tools/build-macos.sh`，默认输出到 `Builds/Local/SimGT.app`。可设置 `UNITY_EDITOR` 指向 Unity 可执行文件，`SIMGT_BUILD` 指向新的应用路径。原生插件的构建脚本位于 `SourceArt/Metal/build`。
 - **仿真**　`Tests/run engineering` 和 `Tests/run service` 使用 .NET 8，支持独立检查。macOS 的 `Tests/player` 用隔离的车手资料采集实机画面，需有图形桌面。
 
