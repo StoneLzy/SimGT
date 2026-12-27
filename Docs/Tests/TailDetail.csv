@@ -1,0 +1,11 @@
+model,metres,running,braking,reverse_rgb_min,reverse_white_area,window_running_r,window_running_g,window_running_b,window_braking_r,window_braking_g,window_braking_b,window_reverse_r,window_reverse_g,window_reverse_b,brake_delta_inner,brake_delta_outer,brake_delta_amber
+Turbo,4,76,169,173,202,,,,,,,,,,,,
+Trueno,4,116,160,189,408,78.59,76.84,79.33,82.09,76.78,79.26,252.31,251.07,248.46,131.56,136.05,1.96
+Cooper,4,83,151,182,298,,,,,,,,,,,,
+FordGT,4,104,122,189,292,,,,,,,,,,,,
+LeMans,4,88,171,167,43,,,,,,,,,,,,
+City,4,134,155,240,80,,,,,,,,,,,,
+SVJ,4,91,166,243,181,,,,,,,,,,,,
+LMP,4,120,102,189,174,,,,,,,,,,,,
+Hybrid,4,142,175,243,99,,,,,,,,,,,,
+Carrera,4,154,168,236,638,,,,,,,,,,,,

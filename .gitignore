@@ -60,3 +60,19 @@ __pycache__/
 # Local art explorations
 /SourceArt/Brand/Direction/
 /SourceArt/Brand/*.png
+
+# Local comparison galleries and superseded technical notes stay with the author.
+/Docs/*
+!/Docs/Development.md
+!/Docs/Release.md
+!/Docs/Sources.md
+!/Docs/Legal/
+!/Docs/Tests/
+!/Docs/Media/
+/Docs/Media/*
+!/Docs/Media/Light/
+/Docs/Media/Light/*
+!/Docs/Media/Light/ImolaSun.png
+!/Docs/Media/Light/NightPass.png
+!/Docs/Media/Light/TokyoStorm.png
+!/Docs/Media/Light/DaytonaAfter.png

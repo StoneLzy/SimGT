@@ -1,0 +1,34 @@
+#!/bin/zsh
+# Run the built-in isolated player checks with independent logs per invocation.
+set -eu
+cd "${0:A:h}/.."
+suite="${1:?Usage: Tests/player suite [width]}"
+width="${2:-1920}"
+if [[ "$suite" == *[^a-zA-Z0-9_-]* || "$width" != <-> ]] || (( width < 320 || width > 8192 )); then
+    echo "Invalid suite or width" >&2
+    exit 2
+fi
+app="${SIMGT_BUILD:-Builds/Local/SimGT.app}"
+player="$app/Contents/MacOS/SimGT"
+[[ -x "$player" ]] || { echo "Set SIMGT_BUILD to the .app you want to test." >&2; exit 2; }
+mkdir -p .work/checks
+folder=$(mktemp -d "$PWD/.work/checks/$suite-XXXXXXXX")
+log="$folder/player.log"
+echo "Captures and logs: $folder"
+if [[ "$suite" == showreel ]]; then
+    cp Tests/ShowreelCuts.txt "$folder/cuts.txt"
+fi
+"$player" -screen-fullscreen 0 -screen-width "$width" -screen-height "$((width*9/16))" \
+    -logFile "$log" -simCheck "$folder" -simSuite "$suite" >"$folder/console.log" 2>&1 &
+pid=$!
+Tests/load "$pid" >"$folder/load.csv" &
+sampler=$!
+result=0
+wait "$pid" || result=$?
+wait "$sampler" || echo "Performance sampling unavailable." >&2
+[[ -f "$log" ]] || exit 1
+grep -E 'CHECK |SCREEN |Exception|ERROR: Shader' "$log" | tail -20 || true
+if grep -qE 'ERROR: Shader|CHECK FAIL |Unhandled [Ee]xception' "$log" || ! grep -q 'CHECK DRAINED 0' "$log"; then
+    exit 1
+fi
+exit "$result"

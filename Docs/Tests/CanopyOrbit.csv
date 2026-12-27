@@ -1,0 +1,2 @@
+steps,min_covered,max_covered,max_change_px,max_change_pct,mirror_pairs,max_mirror_error_px,max_probe_error_px
+361,5744,6505,55,0.909,25,1,0

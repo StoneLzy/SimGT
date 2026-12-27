@@ -1,0 +1,49 @@
+{
+  "product": "SimGT",
+  "version": "3.4.0",
+  "build": 340,
+  "identifier": "com.meridianworks.simgt",
+  "minimumMacOS": "12.0",
+  "architecture": {
+    "MacOS/SimGT": [
+      "arm64"
+    ],
+    "PlugIns/libSimOptics.dylib": [
+      "arm64"
+    ],
+    "Frameworks/UnityPlayer.dylib": [
+      "arm64"
+    ]
+  },
+  "notices": 54,
+  "contents": {
+    "MacOS/SimGT": {
+      "bytes": 33984,
+      "sha256": "52f95bfaf09bbba2bf8ebab6eda6cb93c17b12c7f978d47d334e11bc680f9329"
+    },
+    "PlugIns/libSimOptics.dylib": {
+      "bytes": 102496,
+      "sha256": "0af9f6494e726cbd66f1abde7aebb54e6cdfe9f4d93db76679617683c01f29d3"
+    },
+    "Frameworks/UnityPlayer.dylib": {
+      "bytes": 30395152,
+      "sha256": "f38328449c849c25b0e78aa489d1f1fff0f61e0d618fdd611208db93b1472e3b"
+    },
+    "Info.plist": {
+      "bytes": 1572,
+      "sha256": "b2b5f9345ec99a775d134dab6edc2359eb5a4e951c79cc14196eb066aed28087"
+    },
+    "Resources/Data/boot.config": {
+      "bytes": 134,
+      "sha256": "7a549eb2b417ca4f02af22d8d8b13e59fe42e4c2b030c08c5ba4f52bfbce64c7"
+    },
+    "Resources/Data/Managed/Assembly-CSharp.dll": {
+      "bytes": 1309184,
+      "sha256": "1891074a6ccd3f5233ce6d02dd3954757e15efeb099f0fd4354dc6e87808fa01"
+    },
+    "Resources/Data/data.unity3d": {
+      "bytes": 3214760257,
+      "sha256": "a6c1a9dbdc9a9c01a044836f54d03d7551e8afe780923c3e12df0134269d8006"
+    }
+  }
+}

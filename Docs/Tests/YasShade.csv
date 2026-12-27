@@ -1,0 +1,5 @@
+region,floor_samples,direct_rays,open_pct,miss_pct,extra_pct,atlas_height_bias_m,atlas_block,actual_block,max_block_error
+entry,80,4800,6.1875,0.66667,0.20833,2.7817,0.7106,0.9442,0.9025
+interior,1050,63000,0.0,0.02063,0.0,6.3736,0.0024,0.9749,0.9817
+crossing,180,10800,0.0,0.0,0.0,5.8352,0.0014,0.974,0.9799
+exit,150,9000,4.38889,0.33333,0.01111,0.0175,0.9441,0.9652,0.7704

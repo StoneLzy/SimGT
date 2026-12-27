@@ -53,17 +53,30 @@ namespace SimGT.Editor
         }
         [MenuItem("SimGT/Build macOS player")]
         public static void Player(){
-            Prepare();
-            Directory.CreateDirectory("Builds");
             string path=Environment.GetEnvironmentVariable("SIMGT_BUILD")??"Builds/SimGT.app";
+            Build(BuildTarget.StandaloneOSX,path,BuildOptions.CompressWithLz4);
+            ConfigureTransport(Path.GetFullPath(path));
+        }
+        [MenuItem("SimGT/Build Windows x64 player")]
+        public static void Windows(){
+            string path=Environment.GetEnvironmentVariable("SIMGT_BUILD")??"Builds/Windows/SimGT.exe";
+            if(!path.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))
+                throw new BuildFailedException("SIMGT_BUILD must name a Windows .exe file.");
+            // The shader fallback runs on D3D11 without the macOS Metal plug-in.
+            Build(BuildTarget.StandaloneWindows64,path,BuildOptions.None);
+        }
+        static void Build(BuildTarget target,string path,BuildOptions compression){
+            if(!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone,target))
+                throw new BuildFailedException("Missing Unity build support for "+target);
+            Prepare();
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
             var options=new BuildPlayerOptions{
-                scenes=new[]{ScenePath},locationPathName=path,target=BuildTarget.StandaloneOSX,
-                options=BuildOptions.CompressWithLz4
+                scenes=new[]{ScenePath},locationPathName=path,target=target,
+                options=compression
             };
             BuildReport result=BuildPipeline.BuildPlayer(options);
             Debug.Log($"PLAYER {result.summary.result} {result.summary.totalSize/1048576} MiB {result.summary.totalTime.TotalSeconds:F1} s");
             if(result.summary.result!=BuildResult.Succeeded)throw new BuildFailedException("See build log");
-            ConfigureTransport(Path.GetFullPath(path));
         }
         // The local standalone player is ad-hoc signed. Include Apple's
         // consent text in that signature, without a shell or wildcard grants.

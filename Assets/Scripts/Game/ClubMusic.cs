@@ -12,10 +12,12 @@ namespace SimGT
         public enum Mode { Closed,Consent,Denied,Idle,Paused,Playing,Busy,Unavailable }
         public const int Poll=0,Connect=1,Previous=2,Toggle=3,Next=4,Pause=5;
         const string LocalTrack="Harbour Run";
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
         [DllImport("SimOptics")]static extern int SGMusicRequest(int command);
         [DllImport("SimOptics")]static extern int SGMusicRead(out int state,out int command,out int volume,
             out double position,out double duration,[Out] byte[] title,[Out] byte[] artist,int size);
         [DllImport("SimOptics")]static extern int SGMusicCover([Out] byte[] buffer,int capacity);
+#endif
         Texture2D album;
         bool showCover;
 #if UNITY_STANDALONE_OSX && !UNITY_EDITOR
@@ -71,6 +73,10 @@ namespace SimGT
         public float Fraction=>Duration>0?Mathf.Clamp01(Seconds/Duration):0;
         public ClubMusic(Transform parent,AudioPreferences prefs,bool testing){
             this.prefs=prefs;sandbox=testing;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            // Profiles copied from macOS must still play the built-in soundtrack.
+            if(!testing)prefs.external=false;
+#endif
             var host=VFX.Group("Club radio",parent);
             source=host.AddComponent<AudioSource>();
             source.loop=true;source.playOnAwake=false;source.spatialBlend=0;
@@ -116,6 +122,9 @@ namespace SimGT
             AnnouncedAt=now;starts++;announced=true;
         }
         public void UseMusic(){
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if(!sandbox)return;
+#endif
             if(Waiting)return;
             prefs.external=true;
             AnnouncedAt=-30;

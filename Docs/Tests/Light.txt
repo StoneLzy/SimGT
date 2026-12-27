@@ -1,0 +1,159 @@
+SimGT   /   Metal · Apple M5 · 6000.6.0f1
+Retained baseline from the first lighting pass. Field coverage and runtime checks.
+TC     9301 probes   100.0000% centreline covered    0.843 MiB
+LS    17866 probes   100.0000% centreline covered    1.432 MiB
+SZ    27651 probes   100.0000% centreline covered    2.376 MiB
+FJ    24222 probes   100.0000% centreline covered    1.971 MiB
+BH    19685 probes   100.0000% centreline covered    1.612 MiB
+MN    28882 probes   100.0000% centreline covered    2.304 MiB
+IM    24628 probes   100.0000% centreline covered    2.085 MiB
+RB    21534 probes   100.0000% centreline covered    1.750 MiB
+DY    21217 probes   100.0000% centreline covered    1.859 MiB
+PI    22310 probes   100.0000% centreline covered    1.720 MiB
+TK    18071 probes   100.0000% centreline covered    1.411 MiB
+YM    26808 probes   100.0000% centreline covered    2.524 MiB
+SP    34748 probes   100.0000% centreline covered    2.903 MiB
+13 venues 296923 probes 24.788 MiB
+Ardennes-Full mean 0.14747 codes   p95 1.0   repeat peak 0.0
+Bank-Full mean 2.01474 codes   p95 9.0   repeat peak 0.0
+Express-Full mean 4.40423 codes   p95 19.0   repeat peak 0.0
+Shiba-Full mean 1.68856 codes   p95 8.0   repeat peak 0.0
+Yas-Full mean 1.88093 codes   p95 10.0   repeat peak 0.0
+period camera    frames max dt   EV range     peak EV step  WB step   outside / inside EV
+Noon   Chase    1640   0.0167   -0.361 +0.455     0.0148      0.0014    -0.208 / +0.401
+Noon   Cockpit  1640   0.0167   -0.283 +0.381     0.0120      0.0014    -0.223 / +0.333
+Night  Chase    1640   0.0167   +1.721 +1.991     0.0084      0.0012    +1.865 / +1.760
+Night  Cockpit  1640   0.0167   +1.759 +1.984     0.0066      0.0012    +1.839 / +1.863
+Harbour px per side 512
+area            Y50       Y95      Y99    Y99.9     Ymax  pixels over 0.1    over 1
++X             0.0047   0.0556   0.1420   0.4130   1.4644       1.720%   0.0072%
+-X             0.0036   0.0263   0.0896   0.2776   1.4727       0.827%   0.0038%
++Y             0.0021   0.0421   0.1505   0.5661   1.5261       2.172%   0.0237%
+-Y             0.0052   0.0074   0.0087   0.0108   0.0174       0.000%   0.0000%
++Z             0.0036   0.0083   0.0393   0.1138   0.1966       0.137%   0.0000%
+-Z             0.0048   0.0101   0.0685  16.4978  32.5997       0.581%   0.1133%
+horizon        0.0039   0.0324   0.0964   0.2300   5.5800       0.861%   0.0025%
+15-130m        0.0025   0.0653   0.1677   0.4093   5.5800       2.393%   0.0099%
+Shiba px per side 512
+area            Y50       Y95      Y99    Y99.9     Ymax  pixels over 0.1    over 1
++X             0.0101   0.0698   0.1544   0.5733   2.4322       2.414%   0.0011%
+-X             0.0105   0.0354   0.1211   0.5825   1.1871       2.144%   0.0206%
++Y             0.0041   0.1198   0.2618   1.4604   2.2716       5.823%   0.2125%
+-Y             0.0139   0.0196   0.0233   0.0288   0.0438       0.000%   0.0000%
++Z             0.0116   0.0644   0.1776   0.9206  28.1206       2.907%   0.0942%
+-Z             0.0128   0.0916   0.3047   0.4627  21.8446       4.673%   0.0240%
+horizon        0.0103   0.0628   0.1530   0.3995  17.4972       2.831%   0.0071%
+15-130m        0.0074   0.1439   0.3900   0.8468  21.8446       8.127%   0.0638%
+Yas px per side 512
+area            Y50       Y95      Y99    Y99.9     Ymax  pixels over 0.1    over 1
++X             0.0104   0.0195   0.0391   0.1043   0.1164       0.213%   0.0000%
+-X             0.0128   0.1248   0.2553   0.2822  11.4566       8.552%   0.0065%
++Y             0.0040   0.0055   0.0078  13.5464  29.1920       0.235%   0.2354%
+-Y             0.0148   0.0220   0.0265   0.0329   0.0464       0.000%   0.0000%
++Z             0.0116   0.0207   0.0661   0.1204   1.0862       0.416%   0.0015%
+-Z             0.0113   0.1004   0.2700   0.3003   5.5143       5.008%   0.0134%
+horizon        0.0119   0.1166   0.2572   0.2958  11.4566       6.717%   0.0099%
+15-130m        0.0097   0.0465   0.1007   0.1215  11.4566       1.077%   0.0281%
+Fuji-02           mean 1.922 p95 8.0  repeat 0.00000 peak 0.0
+Fuji-07           mean 1.779 p95 7.0  repeat 0.00000 peak 0.0
+Fuji-08           mean 1.318 p95 6.0  repeat 0.00000 peak 0.0
+Harbour-02        mean 0.708 p95 3.0  repeat 0.00000 peak 0.0
+Harbour-07        mean 2.406 p95 12.0  repeat 0.00000 peak 0.0
+Harbour-08        mean 0.892 p95 4.0  repeat 0.00000 peak 0.0
+Rivazza-02        mean 1.461 p95 7.0  repeat 0.00000 peak 0.0
+Rivazza-07        mean 1.482 p95 6.0  repeat 0.00000 peak 0.0
+Rivazza-08        mean 1.785 p95 8.0  repeat 0.00000 peak 0.0
+Shiba-02          mean 1.068 p95 4.0  repeat 0.00000 peak 0.0
+Shiba-07          mean 4.536 p95 24.0  repeat 0.00000 peak 0.0
+Shiba-08          mean 0.860 p95 3.0  repeat 0.00000 peak 0.0
+FJ switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 19453
+Rain switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 9664
+SP switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 15931
+TK switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 14785
+YM switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 11081
+Rain-Chase road     composite 0.1202 noBeams 0.1033 noFixtures 0.0138 skyOnly 0.0004
+Rain-Chase body     composite 0.0217 noBeams 0.0175 noFixtures 0.0091 skyOnly 0.0043
+Rain-Chase distant  composite 0.0415 noBeams 0.0368 noFixtures 0.0171 skyOnly 0.0108
+Rain-Chase facade   composite 0.0963 noBeams 0.1007 noFixtures 0.0042 skyOnly 0.0042
+TK-Chase road     composite 0.0994 noBeams 0.0621 noFixtures 0.0345 skyOnly 0.0023
+TK-Chase body     composite 0.0193 noBeams 0.0209 noFixtures 0.0050 skyOnly 0.0048
+TK-Chase distant  composite 0.0342 noBeams 0.0332 noFixtures 0.0207 skyOnly 0.0164
+TK-Chase facade   composite 0.1568 noBeams 0.1667 noFixtures 0.0027 skyOnly 0.0026
+YM-Chase road     composite 0.1012 noBeams 0.0701 noFixtures 0.0261 skyOnly 0.0015
+YM-Chase body     composite 0.0110 noBeams 0.0102 noFixtures 0.0069 skyOnly 0.0050
+YM-Chase distant  composite 0.0422 noBeams 0.0406 noFixtures 0.0172 skyOnly 0.0121
+YM-Chase facade   composite 0.0575 noBeams 0.0615 noFixtures 0.0076 skyOnly 0.0076
+Fuji mean code diffs 5.159 11.634 34.833 0.53 7.333 0.0 0.0 14.028 31.695 78.5
+Squall mean code diffs 5.977 16.59 36.833 0.81 17.333 0.0 0.0 11.198 28.353 60.333
+City mean code diffs 4.564 8.025 39.833 4.385 62.833 0.0 0.0 3.802 6.585 29.833
+Marina mean code diffs 1.628 1.55 16.167 1.366 27.833 0.0 0.0 2.058 2.056 17.0
+24 sets, largest repeat diff 0
+limit 1.0   worst grey spread 0.001465   worst curve error 0.000918
+  0.18 orange [0.163 0.027 0.002]   signal [0.181 0.001 0.001]   sky [0.032 0.081 0.167]
+  0.50 orange [0.575 0.093 0.005]   signal [0.609 0.002 0.001]   sky [0.131 0.322 0.626]
+  1.00 orange [0.972 0.178 0.011]   signal [0.862 0.008 0.003]   sky [0.332 0.606 0.965]
+  2.00 orange [0.999 0.461 0.201]   signal [0.984 0.032 0.008]   sky [0.678 0.833 0.988]
+  4.00 orange [1.    0.695 0.464]   signal [0.999 0.092 0.024]   sky [0.871 0.937 0.996]
+limit 3.35   worst grey spread 0.004949   worst curve error 0.002424
+  0.18 orange [0.16  0.027 0.002]   signal [0.175 0.    0.   ]   sky [0.032 0.081 0.167]
+  0.50 orange [0.6   0.096 0.004]   signal [0.627 0.    0.001]   sky [0.132 0.325 0.643]
+  1.00 orange [1.231 0.207 0.009]   signal [ 1.209e+00 -1.000e-03  2.000e-03]   sky [0.289 0.673 1.291]
+  2.00 orange [2.32  0.406 0.017]   signal [2.093 0.01  0.004]   sky [0.562 1.251 2.348]
+  4.00 orange [3.59  0.686 0.045]   signal [2.871 0.057 0.014]   sky [0.996 1.931 3.313]
+limit 5.45   worst grey spread 0.004949   worst curve error 0.004090
+  0.18 orange [0.159 0.026 0.002]   signal [0.171 0.001 0.   ]   sky [0.032 0.081 0.167]
+  0.50 orange [0.602 0.097 0.004]   signal [0.624 0.    0.001]   sky [0.132 0.325 0.645]
+  1.00 orange [1.268 0.213 0.01 ]   signal [ 1.249 -0.     0.002]   sky [0.291 0.684 1.325]
+  2.00 orange [2.535 0.436 0.019]   signal [2.406e+00 2.000e-03 2.000e-03]   sky [0.591 1.343 2.557]
+  4.00 orange [4.261 0.766 0.041]   signal [3.763 0.037 0.01 ]   sky [1.036 2.251 4.182]
+HDR False   channel codes 192   mean 0.1207   peak 0.5571
+HDR True   channel codes 192   mean 0.2991   peak 0.8548
+Display P3 extended   mean 0.2887   peak 0.8194
+Display P3 preclipped   mean 4.4939   peak 30.1798
+METER TK-Chase mode 1 headroom 1.000 peak 1.0000 mean 0.06058 extended 0 black 2 bad 0 outside709 0
+METER TK-Chase mode 0 headroom 2.825 peak 2.8141 mean 0.06261 extended 5579 black 3 bad 0 outside709 17
+METER TK-Chase mode 2 headroom 3.894 peak 3.8750 mean 0.06308 extended 6033 black 4 bad 0 outside709 19
+METER Rain-Chase mode 1 headroom 1.000 peak 1.0000 mean 0.05416 extended 0 black 0 bad 0 outside709 0
+METER Rain-Chase mode 0 headroom 2.825 peak 2.8164 mean 0.05775 extended 13012 black 0 bad 0 outside709 21
+METER Rain-Chase mode 2 headroom 3.894 peak 3.8750 mean 0.05845 extended 13720 black 0 bad 0 outside709 28
+METER YM-Chase mode 1 headroom 1.000 peak 1.0000 mean 0.06723 extended 0 black 24 bad 0 outside709 0
+METER YM-Chase mode 0 headroom 2.825 peak 2.7830 mean 0.07068 extended 4196 black 27 bad 0 outside709 2
+METER YM-Chase mode 2 headroom 3.894 peak 3.7864 mean 0.07194 extended 4965 black 28 bad 0 outside709 4
+METER DY-Chase mode 1 headroom 1.000 peak 0.9995 mean 0.23897 extended 0 black 0 bad 0 outside709 0
+METER DY-Chase mode 0 headroom 2.825 peak 2.6689 mean 0.34805 extended 288281 black 0 bad 0 outside709 1
+METER DY-Chase mode 2 headroom 3.894 peak 3.3343 mean 0.37373 extended 289366 black 0 bad 0 outside709 0
+METER SP-Chase mode 1 headroom 1.000 peak 1.0000 mean 0.26885 extended 0 black 0 bad 0 outside709 0
+METER SP-Chase mode 0 headroom 2.825 peak 2.8184 mean 0.30187 extended 218929 black 0 bad 0 outside709 1
+METER SP-Chase mode 2 headroom 3.894 peak 3.8770 mean 0.30764 extended 225991 black 0 bad 0 outside709 0
+METER FJ-Chase mode 1 headroom 1.000 peak 0.9966 mean 0.23735 extended 0 black 0 bad 0 outside709 0
+METER FJ-Chase mode 0 headroom 2.825 peak 2.5544 mean 0.24873 extended 38 black 0 bad 0 outside709 0
+METER FJ-Chase mode 2 headroom 3.894 peak 3.2292 mean 0.25016 extended 44 black 0 bad 0 outside709 0
+CLEARANCE fixed 0.3559m
+CLEARANCE pass 0 raised 122 peak 0.3672 step 0.0418 contacts 0
+CLEARANCE pass 1 raised 275 peak 0.4364 step 0.0101 contacts 0
+
+CIE 1976 u-prime v-prime / D65 illuminants. Double-precision CAT reference against Metal.
+illumination 175 max neutral spread, UV reading (x16), surface RGB, lamp RGB 0.00000190 0.00000135 0.00000096 0.00001864
+D65 point [7.6e-07 2.4e-07 7.0e-07 2.9e-07] rejected RGB primaries 0.0
+period camera    frames max dt   EV range     peak EV step  WB step   outside / inside EV
+Noon   Chase    1640   0.0167   -0.346 +0.507     0.0157      0.0014    -0.197 / +0.461
+Noon   Cockpit  1640   0.0167   -0.267 +0.438     0.0128      0.0014    -0.205 / +0.393
+Night  Chase    1640   0.0167   +1.721 +1.991     0.0084      0.0012    +1.865 / +1.760
+Night  Cockpit  1640   0.0167   +1.759 +1.984     0.0066      0.0012    +1.839 / +1.863
+FJ switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 19461
+Rain switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 9418
+SP switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 15798
+TK switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 14702
+YM switch mean 0.0000 p99.9 0.0 peak 0 changed>2 0 native>2 11193
+Rain-Chase road     composite 0.1198 noBeams 0.1030 noFixtures 0.0137 skyOnly 0.0004
+Rain-Chase body     composite 0.0211 noBeams 0.0169 noFixtures 0.0091 skyOnly 0.0042
+Rain-Chase distant  composite 0.0413 noBeams 0.0366 noFixtures 0.0170 skyOnly 0.0108
+Rain-Chase facade   composite 0.0960 noBeams 0.1004 noFixtures 0.0042 skyOnly 0.0042
+TK-Chase road     composite 0.0993 noBeams 0.0620 noFixtures 0.0342 skyOnly 0.0023
+TK-Chase body     composite 0.0191 noBeams 0.0207 noFixtures 0.0049 skyOnly 0.0047
+TK-Chase distant  composite 0.0341 noBeams 0.0331 noFixtures 0.0205 skyOnly 0.0163
+TK-Chase facade   composite 0.1566 noBeams 0.1665 noFixtures 0.0026 skyOnly 0.0026
+YM-Chase road     composite 0.1009 noBeams 0.0700 noFixtures 0.0260 skyOnly 0.0015
+YM-Chase body     composite 0.0109 noBeams 0.0101 noFixtures 0.0068 skyOnly 0.0049
+YM-Chase distant  composite 0.0421 noBeams 0.0405 noFixtures 0.0171 skyOnly 0.0120
+YM-Chase facade   composite 0.0574 noBeams 0.0613 noFixtures 0.0076 skyOnly 0.0076

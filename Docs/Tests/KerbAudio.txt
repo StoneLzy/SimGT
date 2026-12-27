@@ -1,0 +1,27 @@
+TC 2 total 1.242s longest 0.692s at 607 m speed 53 km/h, peak 0.122
+TC 5 total 1.983s longest 0.738s at 605 m speed 53 km/h, peak 0.184
+LS 2 total 2.242s longest 0.883s at 2733 m speed 85 km/h, peak 0.263
+LS 5 total 2.296s longest 0.971s at 2729 m speed 88 km/h, peak 0.267
+SZ 2 total 0.367s longest 0.367s at 3782 m speed 104 km/h, peak 0.078
+SZ 5 total 2.367s longest 0.637s at 2761 m speed 130 km/h, peak 0.341
+FJ 2 total 0.617s longest 0.617s at 3673 m speed 61 km/h, peak 0.102
+FJ 5 total 0.646s longest 0.646s at 3672 m speed 62 km/h, peak 0.110
+BH 2 total 4.804s longest 1.350s at 2011 m speed 107 km/h, peak 0.306
+BH 5 total 3.558s longest 0.712s at 255 m speed 103 km/h, peak 0.231
+MN 2 total 1.775s longest 1.129s at 2522 m speed 95 km/h, peak 0.235
+MN 5 total 1.233s longest 0.850s at 2516 m speed 100 km/h, peak 0.290
+SP 2 total 2.342s longest 0.696s at 3296 m speed 85 km/h, peak 0.224
+SP 5 total 2.133s longest 0.721s at 3295 m speed 89 km/h, peak 0.251
+RB 2 total 0.958s longest 0.521s at 2689 m speed 106 km/h, peak 0.125
+RB 5 total 1.071s longest 0.608s at 2681 m speed 107 km/h, peak 0.220
+IM 2 total 1.163s longest 0.608s at 2310 m speed 91 km/h, peak 0.278
+IM 5 total 0.950s longest 0.642s at 2311 m speed 93 km/h, peak 0.259
+YM 2 total 0.512s longest 0.250s at 2667 m speed 36 km/h, peak 0.043
+YM 5 total 1.033s longest 0.450s at 4482 m speed 69 km/h, peak 0.071
+TK 2 total 0.796s longest 0.483s at 3523 m speed 130 km/h, peak 0.204
+TK 5 total 1.942s longest 0.904s at 1121 m speed 123 km/h, peak 0.420
+PI 2 total 1.246s longest 1.246s at 2163 m speed 75 km/h, peak 0.271
+PI 5 total 1.446s longest 1.446s at 2156 m speed 77 km/h, peak 0.267
+DY 2 total 0.000s longest 0.000s at 0 m speed 0 km/h, peak 0.000
+DY 5 total 0.000s longest 0.000s at 0 m speed 0 km/h, peak 0.000
+Verified 14512 conditions, 0 failures

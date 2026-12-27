@@ -1,0 +1,3 @@
+run,frames,ev_min,ev_max,ev_max_delta,when_s,wb_max_delta,lamp_power_delta,peak_rain,peak_film
+solar1280,8665,-0.45284,2.0485,0.0863,213.0625,0.00318,0.00296,0.0,0.0
+solarstorm1280,8665,-0.41622,2.29889,0.03996,665.4792,0.00141,0.0188,1.8352,1.0

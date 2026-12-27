@@ -1,0 +1,4 @@
+take,frames,minEdgeCorrelation,medianEdgeCorrelation,windowFirst,windowLast,oldY50,newY50,oldPeak,newPeak,oldStep,newStep
+FJ-472-3,180,0.99751,0.99889,96,158,86.0,41.0,103.0,46.0,3.0,1.0
+FJ-1540-5,180,0.93822,0.98311,60,119,56.5,37.0,78.0,41.0,1.0,1.0
+FJ-3501-0,180,0.99681,0.99858,74,170,32.0,24.0,36.0,26.0,4.0,1.0

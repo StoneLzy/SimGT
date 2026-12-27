@@ -1,0 +1,5 @@
+period camera    frames max dt   EV range     peak EV step  WB step   outside / inside EV
+Noon   Chase    1640   0.0167   -0.403 +0.268     0.0129      0.0014    -0.365 / +0.220
+Noon   Cockpit  1640   0.0167   -0.474 +0.196     0.0096      0.0014    -0.391 / +0.153
+Night  Chase    1640   0.0167   +0.805 +1.004     0.0094      0.0014    +0.923 / +0.921
+Night  Cockpit  1640   0.0167   +0.707 +0.955     0.0109      0.0014    +0.825 / +0.857

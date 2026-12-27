@@ -131,9 +131,13 @@ namespace SimGT
             Range(x,y,w,h,"对手车辆",ref a.traffic,0,100,"%",5);y+=h;
             Range(x,y,w,h,"界面与比赛提示",ref a.cues,0,100,"%",5);y+=h;
             Range(x,y,w,h,"原创音乐",ref a.music,0,100,"%",5);y+=h;
+#if !UNITY_STANDALONE_WIN
             Range(x,y,w,h,"听歌时的行车音量",ref a.blend,35,100,"%",5);y+=h;
+#endif
             Toggle(x,y,w,h,"切歌时显示曲名",ref a.titles);y+=h;
+#if !UNITY_STANDALONE_WIN
             Toggle(x,y,w,h,"退出游戏时暂停 Apple Music",ref a.pauseOnExit);y+=h;
+#endif
             if(Button(x+14,y+8,w-28,53,"恢复标准混音",false,true,20)){
                 pilot.volume=70;a.Restore();Notice("已恢复游戏音量与混音");
             }
@@ -154,6 +158,11 @@ namespace SimGT
             if(PlayerKey(1325,541,ClubMusic.Previous,active&&apple,1.19f))MusicCommand(ClubMusic.Previous);
             if(PlayerKey(1420,541,ClubMusic.Toggle,active,1.32f))MusicCommand(ClubMusic.Toggle);
             if(PlayerKey(1515,541,ClubMusic.Next,active&&apple,1.19f))MusicCommand(ClubMusic.Next);
+#if UNITY_STANDALONE_WIN
+            Word("原创音乐在主页、车库与展厅播放，进入赛道时淡出。",left,600,21,pearl,span);
+            Word("在「原创音乐」中调整音量，不影响比赛音效。",left,647,19,cloud,span);
+            if(Button(left,717,span,62,"从头播放",false,active,21))MusicCommand(ClubMusic.Previous);
+#else
             if(apple&&music.Ready){
                 int v=Mathf.Max(0,music.Volume);
                 if(Range(left-14,593,span+28,61,"音乐 App 音量",ref v,0,100,"%",5,music.Volume==-2?"已静音":null,music.Volume>=0))music.VolumeRequest(v);
@@ -168,6 +177,7 @@ namespace SimGT
                 if(Button(left,717,apple?367:span,62,music.Waiting?"正在连接…":apple?"重新连接":"连接 Apple Music",true,!music.Waiting,21))music.UseMusic();
                 if(apple&&Button(left+389,717,367,62,"使用原创音乐",false,!music.Waiting,21))music.UseLocal();
             }
+#endif
             Box(left,809,span,1,Snow(.21f));
             Word(controls.withPad?"按住右摇杆键 + 方向键左、上、右    上一首、播放或暂停、下一首":"U   上一首           I   播放或暂停           O   下一首",left,845,20,cloud,span);
         }
