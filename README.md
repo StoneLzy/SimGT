@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.1.0"><strong>单机版 v2.1.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Trailer-1080p60.mp4">宣传片 1080p60</a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Preview-480p.mp4">手机预览</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>
+  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.1.0"><strong>单机版 v2.1.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/tag/online-v0.1.0"><strong>联机预览 v0.1.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Trailer-1080p60.mp4">宣传片 1080p60</a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Preview-480p.mp4">手机预览</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>
 </p>
 
 SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在富士练漂移，跟随幽灵车找出一圈里丢掉的半秒，也可以坐上指挥席，为一场天气多变的 GT 比赛安排进站。
@@ -19,9 +19,7 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 
 要和远方的朋友同场比赛，请另下 **[SimGT Online v0.1.0 联机预览](https://github.com/StoneLzy/SimGT/releases/tag/online-v0.1.0)**。最多 4 名玩家，可另加 0 到 4 名 AI 车手。大家使用同一版联机包，在「联机大厅」输入房间码即可加入。详见[联机指南](Docs/Online.md)。
 
-以下链接为 **单机版 v2.1.0**。
-
-**下载对应平台的两份文件即可。** 运行游戏无需安装 Unity 或 Blender。想核对下载是否完整，可以查看 [SHA-256 校验值](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SHA256SUMS.txt)。
+**单机版 v2.1.0** 请下载下方对应平台的两份文件。 运行游戏无需安装 Unity 或 Blender。想核对下载是否完整，可以查看 [SHA-256 校验值](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SHA256SUMS.txt)。
 
 ### Windows x64
 
@@ -79,6 +77,12 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 在伊莫拉试一圈黄昏时段的干地。下坡前提早收油，入弯时留意内侧高路肩。换到东京高速路·汐留，借车道线判断车宽，给出弯时的车尾留出余地。
 
 再把东京调成[雨夜](Docs/Media/Light/TokyoStorm.png)。右下角的天气预报告诉你未来 30、60、120 秒的雨势，「路面积水」显示车轮下的实际水量。雨停后路面还要一段时间才会干，可以结合积水和「建议用胎」决定哪一圈进站换回干胎。
+
+## 联机预览
+
+在「车手资料」改好昵称后，打开「联机大厅 → 房间码」。房主创建房间并分享房间码，朋友加入后即可发车。每个人都能在本机立即操作自己的车，房主负责 AI、碰撞与比赛结果。
+
+发车后，视野内的近车上方会显示车手名。可在「设置 → 视角与赛道」分别调整单机和联机名牌。房间码连接依赖 Unity 中继，玩家无需注册 Unity 账号，也可以使用[局域网或 Tailscale](Docs/DirectNetworks.md)。
 
 ## 操作速查
 
