@@ -10,29 +10,34 @@ namespace SimGT
     public sealed class CourseRecord
     {
         public int key;
-        public float best,split1,split2,split3;
+        public float best,split1,split2,split3,markedBest;
+        public string markedDate="";
+        public int markedTyre;
+        public Invalid markedReason;
         public int laps,victories,tyre;
         public string date="";
     }
     [Serializable]
     public sealed class WeekendPlan
     {
-        public int course=0, laps=3, grid=8, level=2;
-        public bool directing;
+        public int course=0, laps=3, grid=8, level=2,startMode;
+        public bool directing,freeFly,freeConsumption;
+        public bool OpenLaps=>mode==Discipline.TimeTrial||mode==Discipline.Free;
         public Sky sky=Sky.Day;
         public DayPart period=DayPart.Noon;
         public DayPart TimeOfDay=>Weather.ClockFor(sky,period);
         public Discipline mode=Discipline.Sprint;
         public WeekendPlan Copy()=>(WeekendPlan)MemberwiseClone();
-        public int Count=>mode==Discipline.TimeTrial?1:grid;
+        public int Count=>OpenLaps?1:grid;
         public int Length=>mode==Discipline.Endurance?Math.Max(laps,4):laps;
     }
     [Serializable]
     public sealed class Series
     {
-        public int round,car,slot,level=2,vin,cup;
+        public int round,car,slot,level=2,vin,cup,startMode;
         public Championship Group=>Championship.Get(cup);
-        public int Count=>Group.Count;
+        public int registered;
+        public int Count=>Group.RegisteredCount(car,round>0?registered:0);
         public bool legacy,directing;
         public int[] points=new int[8];
         public int[] history=new int[4];
@@ -48,15 +53,17 @@ namespace SimGT
             int k=Math.Min(3,index);
             if(legacy){
                 int venue=k%2;
-                return new WeekendPlan{course=venue,grid=8,mode=Discipline.Cup,laps=k==0?2:3,level=level,
+                return new WeekendPlan{course=venue,grid=8,mode=Discipline.Cup,laps=k==0?2:3,level=level,startMode=startMode,
                     sky=k==1||k==3?Sky.Sunset:k==2?Sky.Rain:Sky.Day};
             }
-            return new WeekendPlan{course=Group.tracks[k],grid=Count,mode=Discipline.Cup,laps=Group.laps[k],level=level,
+            return new WeekendPlan{course=Group.tracks[k],grid=Count,mode=Discipline.Cup,laps=Group.laps[k],level=level,startMode=startMode,
                 sky=Group.weather[k],period=Group.hours[k]};
         }
         public void Score(Session race){
             if(round>=4)return;
+            if(round==0&&Group.Invitation)registered=race.field.Length;
             directing=race.directing;
+            startMode=race.StartMode;
             foreach(var e in race.field)points[e.id]+=e.done?Table[e.rank-1]:0;
             history[round++]=race.player.rank;
         }
@@ -65,13 +72,22 @@ namespace SimGT
     [Serializable]
     public sealed partial class Pilot
     {
+        public TeamBook team=new TeamBook();
         internal const int CurrentVersion=9;
         public int version=CurrentVersion,car=2,mapView;
+        public int raceSerial;
+        // Optional browser bookmarks. Missing fields in older profiles resume
+        // from the current car without touching ownership or tuning slots.
+        public string dealerModel,dealerFilter,salonModel,salonGroup;
+        public int dealerPaint=-1;
         public AudioPreferences audio=new AudioPreferences();
         public DriverCard card=new DriverCard();
         public int[] slots=new int[Model.All.Length];
         public Setup[] garage=new Setup[Model.All.Length*3];
         public Assists aids=new Assists();
+        public Assists driftAids;
+        public Assists DriverSettings(Setup car)=>car!=null&&car.driftControls&&car.CanAngleKit?
+            (driftAids??=Setup.Sideways(aids.automatic)):aids;
         public WeekendPlan plan=new WeekendPlan();
         // Keep the previous active slot readable for pre-2.6 saves. Each
         // championship can now be paused without resetting another trophy.
@@ -102,8 +118,9 @@ namespace SimGT
                 if(entry.points==null||entry.points.Length!=8||entry.history==null||entry.history.Length!=4||
                     entry.round>0&&!entry.Group.Allows(entry.car))entry=new Series{cup=i};
                 Restrict(ref entry.round,0,4);Restrict(ref entry.car,0,Model.All.Length-1);
-                Restrict(ref entry.slot,0,2);Restrict(ref entry.level,0,Session.Levels-1);
+                Restrict(ref entry.slot,0,2);Restrict(ref entry.level,0,Session.Levels-1);Restrict(ref entry.startMode);
                 if(i!=0)entry.legacy=false;
+                entry.registered=entry.round>0&&entry.Group.Invitation?entry.Count:0;
                 entry.vin=Serial(Row(entry.car,entry.vin));
                 if(entry.round==4&&finishes[i]==0)finishes[i]=entry.Position(0);
                 seasons[i]=entry;
@@ -116,12 +133,18 @@ namespace SimGT
         public float kilometres;
         public PadTuning pad=new PadTuning();
         public int starts,wins,titles,cleanLaps,quality=3,resolution=2,frameCap=0,volume=70,view,padStrength=60;
-        public bool guide=true,ghost=true,mirror=true,rivals=true,showInputs=true,braking=true,automaticWet=true;
+        public int guideStyle;
+        public bool goldGuide;
+        public bool brakeArea=true;
+        public bool guide=true,brakeLine,ghost=true,mirror=true,rivals=true,showInputs=true,braking=true,automaticWet=true;
         public bool speedBlur=true,feedback=true,showFrames=false,fullscreen=false;
         public int exposure=100,fov=0,rainMist=2,art,displayRange,antialiasing;
+        public int mouseLook=100,showcaseZoom=100;
         public int hdrPaper,hdrMeter,hdrAutoPeak,hdrHighPeak;
         public Setup Tune=>garage[SlotIndex];
-        public static string DirectoryPath=>Path.Combine(Application.persistentDataPath,Trial?"Inspection":"Club");
+        // The beta can contain cars, tuning and records an older player cannot
+        // round-trip. Never write into the stable release's profile directory.
+        public static string DirectoryPath=>Path.Combine(Application.persistentDataPath,Trial?"Inspection":"Club-4-beta");
         public static bool Trial;
         static string PathName=>Path.Combine(DirectoryPath,"Driver.json");
         public static int RecordID(int car,int venue,Sky sky,DayPart time=DayPart.Noon)=>Tracks.RecordIndex(car,venue,sky,time);
@@ -157,12 +180,15 @@ namespace SimGT
             if(Trial){
                 var p=new Pilot();p.Validate();return p;
             }
-            store=new ProfileStore(PathName);
+            store=new ProfileStore(PathName,Path.Combine(Application.persistentDataPath,"Club"));
             return store.Read();
         }
         static void Restrict(ref int n,int lo=0,int hi=3)=>n=Limit(n,lo,hi);
         public void Validate(){
             (card??=new DriverCard()).Validate();
+            RestoreDesigns();
+            (school??=new SchoolBook()).Validate();
+            (team??=new TeamBook()).Validate();
             Restrict(ref car,0,Model.All.Length-1);
             RestoreCollection();
             if(history==null||history.Length!=Tracks.RecordCount)Array.Resize(ref history,Tracks.RecordCount);
@@ -175,12 +201,13 @@ namespace SimGT
                 a.car=chassis;
                 Restrict(ref a.ecu);Restrict(ref a.turbo);Restrict(ref a.intake);Restrict(ref a.exhaust);Restrict(ref a.cooling);
                 Restrict(ref a.flywheel);Restrict(ref a.weight);Restrict(ref a.brakes);Restrict(ref a.finish,0,4);Restrict(ref a.tyre,0,Compound.All.Length-1);
-                Restrict(ref a.splitter,0,1);Restrict(ref a.wing,0,2);Restrict(ref a.rims,0,4);
+                Restrict(ref a.splitter,0,2);Restrict(ref a.skirts,0,2);Restrict(ref a.diffuser,0,2);
+                Restrict(ref a.wing,0,2);Restrict(ref a.rims,0,WheelDesign.All.Length-1);
                 Restrict(ref a.roof,0,2);
                 Restrict(ref a.paint,0,23);Restrict(ref a.accent,0,23);Restrict(ref a.stripes,0,6);Restrict(ref a.number,0,99);
                 Restrict(ref a.rimPaint,0,7);Restrict(ref a.pressureF,160,285);Restrict(ref a.pressureR,160,285);
                 Restrict(ref a.springF,60,165);Restrict(ref a.springR,60,165);Restrict(ref a.damping,60,165);
-                Restrict(ref a.arb,10,90);Restrict(ref a.ride,-38,22);Restrict(ref a.camberF,0,45);Restrict(ref a.camberR,0,45);
+                Restrict(ref a.arb,10,90);a.NormaliseBody();
                 Restrict(ref a.toeF,-30,30);Restrict(ref a.toeR,-30,30);Restrict(ref a.bias,48,78);Restrict(ref a.lsd,0,100);
                 Restrict(ref a.finalDrive,74,132);Restrict(ref a.driveSplit,5,75);Restrict(ref a.downforce,0,100);
                 if(version<4){
@@ -193,7 +220,10 @@ namespace SimGT
                 Restrict(ref a.gear1,80,120);Restrict(ref a.gear2,80,120);Restrict(ref a.gear3,80,120);Restrict(ref a.gear4,80,120);
                 Restrict(ref a.gear5,80,120);Restrict(ref a.gear6,80,120);Restrict(ref a.gear7,80,120);
                 if(a.gear8==0)a.gear8=100;
-                Restrict(ref a.gear8,80,120);a.NormaliseGears();a.NormaliseEngineering();
+                if(a.gear9==0)a.gear9=100;
+                if(a.gear10==0)a.gear10=100;
+                Restrict(ref a.gear9,80,120);Restrict(ref a.gear10,80,120);
+                Restrict(ref a.gear8,80,120);a.NormaliseGears();a.NormaliseEngineering();a.NormaliseDesign();
             }
             RestoreTyres();
             if(version<5){if(tour!=null&&tour.round>0)tour.legacy=true;version=5;}
@@ -215,8 +245,18 @@ namespace SimGT
             }
             RestoreSeasons();
             Restrict(ref aids.steer);Restrict(ref aids.tc);Restrict(ref aids.stability);
+            Restrict(ref aids.corner);Restrict(ref aids.slowing);
+            if(driftAids!=null){
+                Restrict(ref driftAids.tc);Restrict(ref driftAids.stability);Restrict(ref driftAids.steer);
+                Restrict(ref driftAids.corner);Restrict(ref driftAids.slowing);
+            }
+            if(mouseLook==0)mouseLook=100;
+            if(showcaseZoom==0)showcaseZoom=100;
+            Restrict(ref mouseLook,25,200);Restrict(ref showcaseZoom,25,200);
             Restrict(ref plan.course,0,Tracks.Count-1);Restrict(ref plan.laps,1,12);Restrict(ref plan.grid,2,8);Restrict(ref plan.level,0,Session.Levels-1);
-            plan.mode=(Discipline)Limit((int)plan.mode,0,3);plan.sky=(Sky)Limit((int)plan.sky,0,Weather.Count-1);
+            guideStyle=Limit(guideStyle,0,2);
+            plan.mode=(Discipline)Limit((int)plan.mode,0,(int)Discipline.Free);plan.sky=(Sky)Limit((int)plan.sky,0,Weather.Count-1);
+            Restrict(ref plan.startMode);
             Restrict(ref mapView,0,3);Restrict(ref resolution,0,4);Restrict(ref frameCap);
             (pad??=new PadTuning()).Validate();
             (audio??=new AudioPreferences()).Validate();

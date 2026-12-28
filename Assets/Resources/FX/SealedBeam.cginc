@@ -72,8 +72,12 @@ float3 sealedBeam(float3 localPoint,float3 world,float3 V,float3 L,float3 sky,fl
     float cover=fd?.95:ns?.28:roundUnit?.74:_Model==6.?.55:.68;
     if(fixedLens)cover=outerPane?.47:id==14.?.837:circular?.77:.63;
     float groove=mould(row);
-    float split=1.-smoothstep(.012,.039+spread,min(lane,1.-lane));
-    float slope=(frac(row)-.5)*(1.-smoothstep(.017,.087,spread));
+    float ribAA=1.-smoothstep(.18,.55,fwidth(row));
+    float split=(1.-smoothstep(.009,.026+spread*horizontal,min(lane,1.-lane)))*
+        (1.-smoothstep(.024,.117,spread));
+    // A pressed flute has a smoothly rounded lip. Keep the polished front
+    // almost continuous. Refract the surface behind it, never the bulb itself.
+    float slope=sin(row*6.2831853)*.45*ribAA;
     float arc=mould(row*.489+.067*p.y)+.16*mould(p.y*9.16+.31*level);
     if(fixedLens){
         arc+=facet*.49*mould(length(p)*7.8+.62*p.y);
@@ -81,13 +85,13 @@ float3 sealedBeam(float3 localPoint,float3 world,float3 V,float3 L,float3 sky,fl
         if(outerPane)slope*=.66;
     }
     float rib=saturate(.69+cover*(.268*groove+.117*arc));
-    float3 tangent=across*(p.x*(roundUnit?.216:.107)+slope*.044)
-                 +up*(p.y*(roundUnit?.201:.129)+.009*arc);
-    if(outerPane)tangent=across*(.22*sign(xy.x)+.057*p.x+slope*.016)+up*(p.y*.038);
+    float3 tangent=across*(p.x*(roundUnit?.216:.107)+slope*.009)
+                 +up*(p.y*(roundUnit?.201:.129)+.0027*arc);
+    if(outerPane)tangent=across*(.22*sign(xy.x)+.057*p.x+slope*.007)+up*(p.y*.038);
     float3 pane=normalize(forward+tangent);
     // Light reflected at the first glass/air surface, kept separate from
     // light passing twice through the prism to the concave silver bowl.
-    float fres=.047+.78*pow(1.-saturate(dot(pane,V)),5.);
+    float fres=.042+.854*pow(1.-saturate(dot(pane,V)),5.);
     float3 returnRay=reflect(-V,pane);
     float3 outer=simReflect(world,returnRay,clamp(lod+.41,.58,5.4));
     float sun=pow(saturate(dot(returnRay,L)),246.);
@@ -95,8 +99,8 @@ float3 sealedBeam(float3 localPoint,float3 world,float3 V,float3 L,float3 sky,fl
     float3 glint=outer*(fres+.14*bead+windowEdge*.219)+key*sun*(.87+2.6*fres);
     float2 phi=eye.xy/max(.65,eye.z);
     float2 v=p-phi*float2(.245,.284);
-    v.x+=slope*.084;
-    v.y+=.017*arc;
+    v.x+=slope*.026*cover;
+    v.y+=.0039*arc*cover;
     float2 q=ns?float2((v.x-.478*sign(v.x))/.472,v.y/.858):v;
     float r=length(q);
     float rim=lensBand(r-.797,.034,spread);
@@ -104,7 +108,7 @@ float3 sealedBeam(float3 localPoint,float3 world,float3 V,float3 L,float3 sky,fl
     float3 bowlNormal=normalize(forward-across*q.x*.718-up*q.y*.678);
     float3 chrome=simReflect(world,reflect(-V,bowlNormal),clamp(lod+.97,1.14,5.73));
     float3 fieldLight=sky+.364*key*saturate(dot(L,forward));
-    float cup=.245+.633*abs(q.y)+.112*arc+.147*mould(r*6.);
+    float cup=.237+.582*abs(q.y)+.064*arc+.082*mould(r*6.);
     float3 silver=chrome*(.378+.394*rib)+fieldLight*(max(.061,cup)*.51+.228*rim+.39*bead);
     silver*=lerp(.27,1.,housing)*(.763+.266*rib-.182*split);
     float3 surround=fieldLight*(.048+.192*bead)+outer*(.039+.213*bead);
@@ -122,17 +126,29 @@ float3 sealedBeam(float3 localPoint,float3 world,float3 V,float3 L,float3 sky,fl
     float socket=lensBand(r-.17,.024,spread)*smoothstep(.35,.8,facing);
     body=body*(1.-.21*socket)+outer*(.12*rim+.064*socket);
     float fade=saturate(1.-lip*.64);
+    float2 h=q+phi*float2(.168,.197);
+    float detail=1.-smoothstep(.023,.138,spread);
+    float2 bulbSpace=float2(h.x*1.16,h.y+.036);
+    float tube=length(bulbSpace);
+    float cap=(1.-smoothstep(.133,.162+spread,tube))*detail;
+    float collar=lensBand(tube-.176,.013,spread);
+    float quartz=lensBand(tube-.117,.007,spread);
+    float wire=lensBand(abs(h.x)-.081,.005,spread)*lensBand(h.y+.113,.084,spread);
+    float3 socketMetal=chrome*(.19+.36*saturate(-h.y*6.))+fieldLight*(.036+.127*quartz);
+    body=lerp(body,socketMetal,cap*edge*.84);
+    body+=edge*detail*(.21*collar*chrome+fieldLight*(.23*quartz+.113*wire));
     float3 light=0.;
     if(_Head>.001){
         float lit=ns?smoothstep(-.041,.05,p.x):lampPower;
-        float2 h=q+phi*float2(.216,.176);
         // A horizontal tungsten filament, its folded reflection, and
         // the cutoff in the silver cup. No radial sprite over the lens.
         float width=.022+min(.34,spread)*.517;
-        float coil=lensBand(h.y+.036-.022*h.x,.031,width)*lensBand(h.x,.254,width);
+        float coil=lensBand(h.y+.036-.022*h.x,.020,width)*lensBand(h.x,.123,width);
+        float quartzGlow=exp2(-41.*dot(bulbSpace,bulbSpace));
+        coil=coil*(.92+.08*mould(33.*h.x))+.409*quartzGlow+.145*quartz;
         float fold=lensBand(abs(q.y+.042)-(.22+.139*q.x*q.x),.032,width)*lensBand(q.x,.745,width);
-        float fan=.053+.207*rib+.041*field+.063*arc;
-        float striation=max(.16,.63+.32*groove+.197*arc+.149*mould(7.47*q.x+q.y*1.71));
+        float fan=.043+.187*rib+.036*field+.042*arc;
+        float striation=max(.29,.65+.214*groove+.116*arc+.078*mould(7.47*q.x+q.y*1.71));
         float cut=1.-.63*smoothstep(.123,.56,q.y-.093*q.x);
         float silverBand=exp2(-21.*abs(abs(q.y-.143*q.x)-.498))*striation;
         float parabolic=1.-smoothstep(.122,.306+spread,abs(q.y+.068+.131*q.x*q.x));
@@ -140,7 +156,7 @@ float3 sealedBeam(float3 localPoint,float3 world,float3 V,float3 L,float3 sky,fl
         float axis=exp2(-12.*eye.x*eye.x-72.*(eye.y+.034)*(eye.y+.034));
         float power=.056+.88*axis+.029*facing;
         float output=max(.024,fan+.113*rim-.131*split)*cut+.4*silverBand;
-        output+=(hotStrip*.94+fold*.42)*striation*fade*cut+coil*4.9;
+        output+=(hotStrip*.94+fold*.42)*striation*fade*cut+coil*4.12;
         if(fixedLens){
             // Different filament shields and flute pitch break up the
             // reflection in older sealed units and later ellipsoidal lamps.

@@ -22,7 +22,7 @@ partial class Probe
                     if(locked)s.bias=74;
                 },speed:start);
                 if(burnout)Grid(v);
-                float abs=0,min=0,front=0,back=0,dust=0,first=-1,old=0,work=0,mark=0,energy=0;
+                float abs=0,min=0,front=0,back=0,dust=0,first=-1,old=0,work=0,mark=0,energy=0,singing=0;
                 for(int k=0;k<240*6;k++){
                     var command=new Command{brake=1};
                     if(rear)command=new Command{handbrake=k<255?1:0};
@@ -35,6 +35,7 @@ partial class Probe
                     if(v.absActive)abs+=Step;
                     for(int i=0;i<4;i++){
                         var w=v.wheels[i];var t=w.tread;
+                        singing=Max(singing,t.PoweredScrub);
                         if(i<2)front=Max(front,t.smoke);else back=Max(back,t.smoke);
                         if(first<0&&t.smoke>.01)first=k*Step;
                         if(v.Speed>2.7f&&w.load>270&&water<.16f)old+=Sat((w.skid-.37f)*1.8f)*27*Step;
@@ -47,6 +48,7 @@ partial class Probe
                 string label=v.spec.model.code+" "+mode+" "+start+" "+compound;
                 csv.WriteLine(FormattableString.Invariant($"{v.spec.model.code},{mode},{start},{compound},{water},{abs:F3},{min:F3},{old:F2},{front:F4},{back:F4},{first:F4},{dust:F3},{mark:F3},{work:F3}"));
                 Check(dust==0,label+" asphalt supplies no dust");
+                if(!burnout)Check(singing==0,label+" no powered sound on service brake, coast or trail");
                 if(mode=="ABS"||mode=="Gentle"||mode=="Cruise"||mode=="Pulse"||mode=="Trail"){
                     rejected+=old;
                     Check(front==0&&back==0&&mark==0,label+" rolling tyres stay clean");
@@ -90,14 +92,34 @@ partial class Probe
         w0.tread=default;w0.omega=20/w0.radius;
         Sample(Surface.Road,0,127,0,0,65000);
         Check(w0.tread.smoke>.92f,"standing burnout");
-        w0.tread=default;w0.omega=0;
+        // A light car sustaining a 25 degree power slide is below the
+        // locked-tyre threshold. Check energy, load, temperature and film
+        // independently at the same contact kinematics.
+        w0.staticLoad=3200;w0.drive=420;w0.omega=18.4f/w0.radius;w0.temperature=91;
+        w0.tread=default;Sample(Surface.Road,0,10,15,7,23800);
+        Check(w0.tread.Residue==0,"brief driven pulse has no flash");
+        Sample(Surface.Road,0,230,15,7,23800);
+        float hot=w0.tread.Residue;
+        Check(hot>1.2f&&w0.tread.PoweredScrub>.68f,"loaded power slide visible and audible");
+        Sample(Surface.Road,.9f,1,15,7,23800);
+        Check(w0.tread.Residue==0&&w0.tread.PoweredScrub==0,"standing water stops fresh emission and dry scrub");
+        w0.tread=default;w0.temperature=35;
+        Sample(Surface.Road,0,240,15,7,23800);
+        Check(w0.tread.Residue>0&&w0.tread.Residue<hot,"cool rubber leaves less haze");
+        w0.tread=default;w0.drive=0;
+        Sample(Surface.Road,0,240,15,7,23800);
+        Check(w0.tread.Residue==0,"coast below lock-up threshold");
+        w0.tread=default;w0.drive=420;w0.braking=600;
+        Sample(Surface.Road,0,240,15,7,23800);
+        Check(w0.tread.Residue==0&&w0.tread.PoweredScrub==0,"service brake suppresses powered wake and voice");
+        w0.tread=default;w0.drive=0;w0.braking=0;w0.omega=0;
         Sample(Surface.Gravel,0,8,25,0,50000);
         Check(w0.tread.dust>.5f&&w0.tread.smoke==0,"loose gravel raises dust");
         Sample(Surface.Grass,1,8,25,0,40000);
         Check(w0.tread.dust==0&&w0.tread.smoke==0,"wet verge suppresses dust");
         w0.load=0;
         Sample(Surface.Road,0,250,25,16,90000);
-        Check(w0.tread.dust==0&&w0.tread.smoke==0&&w0.tread.print==0,"airborne");
+        Check(w0.tread.dust==0&&w0.tread.smoke==0&&w0.tread.print==0&&w0.tread.PoweredScrub==0,"airborne");
         Console.WriteLine($"Previous estimated rolling puffs {rejected:F1}, dry lock smoke wheel-seconds {smoking:F2}");
         ResidueLaps();
         Complete();

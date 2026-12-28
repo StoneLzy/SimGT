@@ -36,6 +36,7 @@ def measure(model,level,folder=None,old=False):
     for ob,mat,pivot,v,f in detail.load(model+('' if old else level),folder):
         if not ob.startswith(b'OEM'):continue
         label=mat.split(b'@')[0]
+        if model=='Ferrari' and label==b'Metal':label=b'Disc'
         if label not in (b'Rubber',b'Rim',b'Disc',b'Rotor') and not ob.endswith(b' Rotor'):continue
         k=0 if label==b'Rubber' else 1 if label==b'Rim' else 2
         i=int(ob[3:4])

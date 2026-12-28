@@ -1,0 +1,25 @@
+#!/bin/zsh
+set -eu
+cd "${0:A:h}/../.."
+mkdir -p .work/SCHOOL
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_PROCESSOR_COUNT=2 DOTNET_NOLOGO=1
+projectVersion="$(awk '/^m_EditorVersion:/{print $2}' ProjectSettings/ProjectVersion.txt)"
+scripts="${SIMGT_SCRIPTING:-/Applications/Unity/Hub/Editor/$projectVersion/Unity.app/Contents/Resources/Scripting}"
+# Rebuild and check the shipped data with the standalone JIT and the
+# floating-point mode of the macOS player. No editor or player is started.
+# The much larger sweeps can also use CoreCLR as an independent cross-check.
+if [[ "${1:-verify}" != verify && "${1:-verify}" != atlas && "${1:-verify}" != legacy && "${SCHOOL_PLAYER_MATH:-0}" != 1 ]]; then
+  sdk="$(command -v dotnet || true)"
+  if [[ -z "$sdk" ]]; then sdk="$scripts/DotNetSdk/dotnet"; fi
+  tmp="$PWD/.work/SCHOOL"
+  nice -n 16 "$sdk" build Tests/School/School.csproj -c Release -nologo -v:q \
+      -p:BaseIntermediateOutputPath="$tmp/test-obj/" -p:BaseOutputPath="$tmp/test-bin/" \
+      -p:UseSharedCompilation=false
+  exec nice -n 16 "$sdk" "$tmp/test-bin/Release/net8.0/School.dll" "$@"
+fi
+bcl="$scripts/MonoBleedingEdge/lib/mono/4.5"
+csc=("$scripts"/DotNetSdk/sdk/*/Roslyn/bincore/csc.dll)
+nice -n 16 "$scripts/DotNetSdk/dotnet" "$csc[1]" -nologo -target:exe -out:.work/SCHOOL/School.exe -optimize+ -langversion:9.0 \
+    -nostdlib -r:"$bcl/mscorlib.dll" -r:"$bcl/System.dll" -r:"$bcl/System.Core.dll" \
+    Assets/Scripts/Simulation/**/*.cs Tests/School/*.cs
+nice -n 16 "$scripts/MonoBleedingEdge/bin/mono" --optimize=-float32 .work/SCHOOL/School.exe "$@"

@@ -5,16 +5,20 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
-        static readonly string[] Parts={"动力","轮胎","悬挂","传动","空力","轮圈","车漆","涂装","精调"};
+        static readonly string[] Parts={"动力","轮胎","悬挂","传动","空力","轮圈","车漆","涂装","精调","车身","推荐"};
         static readonly string[] Phases={"原装","一级","二级","三级"};
         static readonly string[] Wings={"原装","街道尾翼","碳纤维 GT 尾翼"};
-        static readonly string[] Lips={"原装","碳纤维前铲"};
+        static readonly string[] Lips={"原装","街道前唇","赛道前铲"};
+        static readonly string[] Skirts={"原装","贴合侧裙","赛道侧翼"};
+        static readonly string[] Valances={"原装","后唇包角","底部扩散器"};
         static readonly string[] Roofs={"湿地自动闭合","硬顶闭合","敞篷"};
         static readonly string[] Deployment={"智能释放","限制占比"};
+        static readonly string[] SteeringRacks={"原装  34°","快转  44°","大转角  52°"};
+        static readonly string[] LockPlates={"原装","1.5 Way","2 Way"};
         static readonly string[] Centres={"动态分配","固定比例"};
         static readonly string[] PaintFinishes={"亮光","金属","哑光","双色珠光","电镀"};
         static readonly string[] Graphics={"纯色","双中线","肩线","偏心条纹","斜切竞速","三重折线","复古耐力"};
-        static readonly string[] Wheels={"原装","分叉五辐","轻量六辐","涡轮十辐","双星五辐"};
+        static readonly string[] Wheels=Array.ConvertAll(WheelDesign.All,w=>w.name);
         static readonly string[] Presets={"原厂","抓地","极速","湿地"};
         static readonly string[] Colours={"亮红","赛道红","冰白","海湾蓝","日光黄","冠军白","玄黑","钛银","松绿","青瓷","紫罗兰","午夜蓝",
             "熔橙","湖蓝","深海","雾灰","荧光绿","酒红","钢蓝","樱花粉","沙金","墨绿","矢车菊","珊瑚橙"};
@@ -38,7 +42,7 @@ namespace SimGT
             "增大制动力矩。湿地仍需控制轮胎滑移。",
             "加快制动散热，代价是额外的重量和风阻。"};
         static readonly string[] Grades={"原装","街道","运动","竞赛"};
-        static readonly string[] TabHead={"POWERTRAIN","TYRES","SUSPENSION","GEARING","AERODYNAMICS","WHEELS","BODY COLOUR","LIVERY","ENGINEERING"};
+        static readonly string[] TabHead={"POWERTRAIN","TYRES","SUSPENSION","GEARING","AERODYNAMICS","WHEELS","BODY COLOUR","LIVERY","ENGINEERING","BODYWORK","CLUB BUILDS"};
         int previewCopy,workSlot=-1,motorItem=3;
         WorkshopSession bench;
         Page workFrom;
@@ -58,7 +62,7 @@ namespace SimGT
             }
         }
         void ChangePart(int id){
-            int was=partTab;
+            int was=partTab;desk=Desk.None;flatSheet=false;
             partTab=Roll(id,0,Parts.Length);
             workDirection=partTab==Roll(was,-1,Parts.Length)?-1:1;
             workClock=hardwareClock=interfaceClock;lastPreview=suggestion=null;
@@ -73,8 +77,8 @@ namespace SimGT
             director.feature=wheel?new Vector3(.457f,Current.radiusF-.579f,Current.wheelbase*.5f-d-.087f):
                 wing?new Vector3(0,.133f,-Current.length*.356f):
                 partZoom?new Vector3(.122f,.119f,Current.length*.223f):Vector3.zero;
-            director.azimuth=wheel?72.2f:wing?153.2f:partTab switch{2=>80,4=>134,5=>58,7=>77.5f,3=>139,_=>41.5f};
-            director.elevation=wheel?6.7f:wing?14.7f:partTab==7?8.3f:partTab==2?4.8f:10.24f;
+            director.azimuth=wheel?72.2f:wing?153.2f:partTab switch{2=>80,4=>134,5=>58,7=>77.5f,9=>68.6f,10=>49,3=>139,_=>41.5f};
+            director.elevation=wheel?6.7f:wing?14.7f:partTab==7?8.3f:partTab==2||partTab==9?4.8f:10.24f;
             director.radius=wheel?3.417f:wing?4.84f:partZoom?4.958f:partTab==7?8.16f:7.669f;
             moveClock=interfaceClock;
         }
@@ -130,7 +134,7 @@ namespace SimGT
             if(workFrom==Page.Cup&&pilot.tour.Active){
                 pilot.tour.slot=bench.active;Save();
             }
-            sound.Cue(833);Notice("方案 "+Slots[bench.active]+" 已保存至车库",1.94f);
+            sound.Cue(ClubCue.Save);Notice("方案 "+Slots[bench.active]+" 已保存至车库",1.94f);
             return true;
         }
         void LeavePanel(){
@@ -151,7 +155,7 @@ namespace SimGT
                 float z=Held(i==bench.active),f=Hover(focus,ok);
                 Panel(x,110,47,44,20,Snow(.079f+z*.886f+f*.134f));
                 Title(Slots[i],x,109,46,44,20,Color.Lerp(frost,ink,z),Align.C);
-                if(ok){bench.Switch(i);lastPreview=null;workClock=interfaceClock;workSlot=-1;}
+                if(ok){bench.Switch(i);lastPreview=null;workClock=interfaceClock;workSlot=-1;SelectMark(bench.Edit,0);desk=Desk.None;flatSheet=false;}
             }
             if(Button(386,110,143,44,"复制到 "+Slots[(bench.active+1)%3],false,true,18)){
                 previewCopy=(bench.active+1)%3;
@@ -220,7 +224,7 @@ namespace SimGT
                 bool choose=PartTile(i,labels[i],Hardware[i],Bed-4+(i%4)*152.5f,244+(i/4)*135,152.5f,133,i==motorItem,out var hot,level);
                 if((choose||hot)&&motorItem!=i){
                     motorItem=i;hardwareClock=interfaceClock;
-                    if(!keyboard)sound.Cue(485);
+                    if(!keyboard)sound.Cue(ClubCue.Adjust);
                 }
             }
             float entrance=EaseOut((interfaceClock-hardwareClock)/.224f);
@@ -258,14 +262,14 @@ namespace SimGT
         // updates both its PP and the graph without committing the setup.
         void Footprint(Setup edit){
             SectionTitle("轮胎配方","COMPOUNDS",239);
-            int group=Compound.All[edit.tyre].family;
+            int group=Compound.All[edit.tyre].DisplayRow;
             int tab=Choices(Bed-4,288,SpaceWork+8,45,Compound.Families,group,out int over);
             if(tab>=0&&tab!=group){
                 int preferred=group<3?Array.IndexOf(Compound.Order,edit.tyre)%3:1;
                 edit.tyre=Compound.Order[tab*3+(tab==3?0:preferred)];
                 group=tab;hardwareClock=interfaceClock;
             }
-            int count=group==3?2:3;
+            const int count=3;
             float stride=(SpaceWork+8)/count;
             for(int j=0;j<count;j++){
                 int i=Compound.Order[3*group+j];
@@ -276,7 +280,7 @@ namespace SimGT
                 if(take)edit.tyre=i;
                 else if(preview&&i!=edit.tyre){suggestion=edit.Copy();suggestion.tyre=i;}
                 float k=EaseOut((interfaceClock-workClock-.033f*j)/.38f);
-                var tint=group==3?(j==0?mint:ice):j==2?ruby:j==1?honey:porcelain;
+                var tint=group==3?(j==0?mint:j==1?ice:honey):j==2?ruby:j==1?honey:porcelain;
                 Box(x+12,379,20*k,2.7f,A(tint,k));
             }
             var part=suggestion??edit;
@@ -327,19 +331,19 @@ namespace SimGT
         void Suspension(Setup edit){
             SectionTitle("车高与定位","SUSPENSION GEOMETRY",239);
             float y=286;
-            Dial(ref edit.ride,"车身高度",y,-38,22," mm");y+=55;
+            Dial(ref edit.ride,"车身高度",y,edit.MinRide,edit.MaxRide," mm");y+=55;
             Dial(ref edit.springF,"前弹簧刚度",y,60,165,"%");y+=55;
             Dial(ref edit.springR,"后弹簧刚度",y,60,165,"%");y+=55;
             Dial(ref edit.damping,"减震阻尼",y,60,165,"%");y+=55;
             Dial(ref edit.arb,"前防倾分配",y,10,90,"%");y+=55;
-            Dial(ref edit.camberF,"前外倾角",y,0,45,"",(-edit.camberF*.1f).ToString("0.0")+"°");y+=55;
-            Dial(ref edit.camberR,"后外倾角",y,0,45,"",(-edit.camberR*.1f).ToString("0.0")+"°");y+=55;
+            Dial(ref edit.camberF,"前外倾角",y,0,edit.MaxCamber,"",(-edit.camberF*.1f).ToString("0.0")+"°");y+=55;
+            Dial(ref edit.camberR,"后外倾角",y,0,edit.MaxCamber,"",(-edit.camberR*.1f).ToString("0.0")+"°");y+=55;
             Dial(ref edit.toeF,"前束角",y,-30,30,"",(edit.toeF*.01f).ToString("+0.00;-0.00;0.00")+"°");y+=55;
             Dial(ref edit.toeR,"后束角",y,-30,30,"",(edit.toeR*.01f).ToString("+0.00;-0.00;0.00")+"°");
         }
         void GearPanel(Setup t){
             bool four=Current.drive==Drive.AWD;
-            float y=246,h=Mathf.Min(58,537f/(Current.Gears+(four?4:2)));
+            float y=246,h=Mathf.Min(58,537f/(Current.Gears+(four?4:t.CanAngleKit?5:2)));
             Dial(ref t.finalDrive,"终传比",y,74,132,"",(t.finalDrive*Current.gearbox*.01f).ToString("0.000"),true,h);y+=h;
             for(int j=1;j<=Current.Gears;j++){
                 int value=t.Gear(j);float mult=Current.ratios[j-1];
@@ -354,6 +358,11 @@ namespace SimGT
                 Dial(ref t.response,"松电门回收力度",y,0,100,"%",null,true,h);
                 Word("电池接近满电时会减小回收力度，制动踏板仍可正常制动。",Bed+2,y+h+25,17.5f,mistGrey);
             }
+            if(t.CanAngleKit){
+                Select(Bed-9,y,SpaceWork+17,h,"差速器离合片",ref t.clutchLsd,LockPlates);y+=h;
+                Select(Bed-9,y,SpaceWork+17,h,"转向套件",ref t.rack,SteeringRacks);y+=h;
+                Toggle(Bed-9,y,SpaceWork+17,h,"独立漂移驾驶辅助",ref t.driftControls);
+            }
             if(four){
                 Select(Bed-9,y,SpaceWork+17,h,Current.hasKers?"混动前轴":"四驱控制",ref t.centre,Current.hasKers?Deployment:Centres);y+=h;
                 if(t.centre==0)Dial(ref t.response,"前轴介入强度",y,0,100,"%",null,true,h);
@@ -361,22 +370,29 @@ namespace SimGT
             }
         }
         void AeroPanel(Setup edit){
-            SectionTitle("空气动力套件","AERO PACKAGE",248);
-            Select(Bed-8,305,SpaceWork+15,60,"前部套件",ref edit.splitter,Lips);
-            Select(Bed-8,365,SpaceWork+15,60,"后部套件",ref edit.wing,Wings);
-            Dial(ref edit.downforce,"尾翼下压力",425,0,100,"%",null,edit.wing!=0,60);
-            if(edit.car==3)Select(Bed-8,485,SpaceWork+15,60,"折叠硬顶",ref edit.roof,Roofs);
-            CardIcon("Spoiler",544,643,192);
-            Word("时速 200 km/h 时的估算值",Bed+2,574,20,mistGrey);
-            GalleryDatum(Bed+2,626,"下压力",(.5f*1.2f*55.56f*55.56f*spec.clA).ToString("F0"),"N",1);
-            GalleryDatum(Bed+187,626,"风阻",(.5f*1.2f*55.56f*55.56f*spec.cdA).ToString("F0"),"N",1);
-            Word("下压力能提高高速弯的稳定性，风阻会限制极速。",Bed+2,754,18.6f,pearl);
+            SectionTitle("空气动力套件","AERO PACKAGE",238);
+            const float step=53;
+            Select(Bed-8,286,SpaceWork+15,step,"前铲",ref edit.splitter,Lips);
+            Select(Bed-8,339,SpaceWork+15,step,"侧裙",ref edit.skirts,Skirts);
+            Select(Bed-8,392,SpaceWork+15,step,"后裙",ref edit.diffuser,Valances);
+            Select(Bed-8,445,SpaceWork+15,step,"尾翼",ref edit.wing,Wings);
+            Dial(ref edit.downforce,"尾翼下压力",498,0,100,"%",null,edit.wing!=0,step);
+            if(edit.car==3)Select(Bed-8,551,SpaceWork+15,step,"折叠硬顶",ref edit.roof,Roofs);
+            Word("时速 200 km/h 时的估算值",Bed+2,609,18,cloud);
+            const float dynamicPressure=.5f*1.2f*55.56f*55.56f;
+            GalleryDatum(Bed+2,643,"下压力",(dynamicPressure*spec.clA).ToString("F0"),"N",1);
+            GalleryDatum(Bed+205,643,"风阻",(dynamicPressure*spec.cdA).ToString("F0"),"N",1);
+            float balance=spec.clA>0?Mathf.Clamp01((spec.aeroZ+spec.rear)/Current.wheelbase):0;
+            GalleryDatum(Bed+410,643,"前轴下压力占比",spec.clA>0?(100*balance).ToString("F1"):"—","%",1);
+            Word("前铲增加前轴负荷。侧裙和扩散器能改善车底气流，过低则会失效。",Bed+2,751,17,pearl);
         }
         void FinishingPanel(Setup t,float y,int part,bool enabled=true){
             int n=part==0?8:24;
             int active=part==0?t.rimPaint:part==1?t.paint:t.accent;
+            bool custom=(part==0?t.alloy:part==1?t.enamel:t.pearl)!=0;
             string title=part==0?"轮圈颜色":part==1?"车身颜色":"辅助色";
             string code=part==0?Rims[active]:Colours[active];
+            if(custom){code="#"+Finishes.RGB(t,part==0?2:part-1).ToString("X6");active=-1;}
             float step=SpaceWork/8;
             Word(title,Bed+3,y,20,frost);
             Word(enabled?code:"原装材质",Bed+235,y,19,mistGrey,353,Align.R);
@@ -390,22 +406,25 @@ namespace SimGT
                 Swatch(j,x,cy+19*(1-show),21.65f,k,z,part==0?Finishes.Rim(j):Finishes.Get(j));
                 if(press||focus&&j!=active){
                     var to=press?t:(suggestion=t.Copy());
-                    if(part==0)to.rimPaint=j;else if(part==1)to.paint=j;else to.accent=j;
+                    if(part==0){to.rimPaint=j;to.alloy=0;}
+                    else if(part==1){to.paint=j;to.enamel=0;to.flake=0;}
+                    else{to.accent=j;to.pearl=0;}
                 }
             }
             opacity=keep;
         }
         void WheelsPanel(Setup edit){
-            SectionTitle("锻造轮圈","WHEEL DESIGN",257);
+            SectionTitle("轮圈样式","WHEEL DESIGN",235);
             for(int i=0;i<Wheels.Length;i++){
-                bool take=PartTile(i,Wheels[i],"Rim"+i,Bed-4+122*i,321,122,151,edit.rims==i,out bool preview);
+                bool take=PartTile(i,Wheels[i],"Rim"+i,Bed-4+122*(i%5),277+111*(i/5),122,111,edit.rims==i,out bool preview);
                 if(take)edit.rims=i;
                 else if(preview&&i!=edit.rims){suggestion=edit.Copy();suggestion.rims=i;}
             }
-            FinishingPanel(edit,513,0,edit.rims!=0);
-            GalleryDatum(Bed+2,650,"前轮宽度",(Current.widthF*1000).ToString("F0"),"mm",1);
-            GalleryDatum(Bed+203,650,"后轮宽度",(Current.widthR*1000).ToString("F0"),"mm",1);
-            Word(edit.rims==0?"更换原装轮圈后可选择表面颜色。":"轮圈会改变簧下质量和转动惯量。",Bed+2,750,18,cloud);
+            FinishingPanel(edit,618,0);
+            var a=suggestion??edit;
+            string tyre=$"胎宽   {Mathf.RoundToInt(Current.widthF*1000)+a.sectionF} / {Mathf.RoundToInt(Current.widthR*1000)+a.sectionR} mm";
+            Word(tyre,Bed+3,750,18,cloud);
+            Word("单轮簧下质量   "+a.Wheel.kg.ToString("+0.00;-0.00;±0.00")+" kg",Bed+222,750,18,a.Wheel.kg<0?frost:mistGrey,366,Align.R);
         }
         void PaintPanel(Setup edit){
             SectionTitle("漆面工艺","PAINT FINISH",244);
@@ -514,19 +533,28 @@ namespace SimGT
             var m=GUI.matrix;Push(0,off);
             StudioPane(742,775,1154,201,32,1,.882f);
             Box(1235,814,1,119,Snow(.15f));
-            if(partTab==8)EngineeringReadout(spec,prior);
+            if(partTab==9)BodyData(spec,prior);
+            else if(partTab==8)EngineeringReadout(spec,prior);
             else if(partTab==1)ThermalPlot(spec,prior);
             else if(partTab==0||partTab==3)Plot(partTab==3,782,831,402,95);
             else{
                 var snippet=partTab switch{
                     1=>Tyres[spec.setup.tyre],2=>"车身高度  "+spec.setup.ride.ToString("+0;-0;0")+" mm",
-                    4=>Wings[spec.setup.wing],5=>Wheels[spec.setup.rims],
-                    6=>PaintFinishes[spec.setup.finish]+"    "+Colours[spec.setup.paint],_=>Graphics[spec.setup.stripes]};
+                    4=>Valances[spec.setup.diffuser]+"  /  "+Wings[spec.setup.wing],5=>Wheels[spec.setup.rims],
+                    6=>PaintFinishes[spec.setup.finish]+"   "+(spec.setup.enamel!=0?"#"+Finishes.RGB(spec.setup,0).ToString("X6"):Colours[spec.setup.paint]),
+                    7=>Graphics[spec.setup.stripes]+"   /   "+spec.setup.Layers+" 层",
+                    10=>BodyStages[spec.setup.arches]+"   /   "+RideStages[spec.setup.strut],_=>Graphics[spec.setup.stripes]};
                 Letter(TabHead[partTab],779,825,397,33,15.7f,honey);
                 Type(snippet,778,865,404,54,25,porcelain);
                 string plate=partTab switch{
                     1=>"Tyre"+Compound.All[spec.setup.tyre].icon,2=>"Coilovers",4=>"Spoiler",5=>"Rim"+spec.setup.rims,6=>"Coat"+spec.setup.finish,_=>null};
-                if(plate!=null)CardIcon(plate,1137,875,117);
+                if(partTab==10){
+                    var t=spec.setup;
+                    Dot(1168,878,24,VFX.Hex(Finishes.RGB(t,0)));
+                    Rim(1144,854,48,48,24,Snow(.57f));
+                    Dot(1188,901,11,VFX.Hex(Finishes.RGB(t,1)));
+                }
+                else if(plate!=null)CardIcon(plate,1137,875,117);
                 else Stamp("Stripes"+spec.setup.stripes,1137,875,89,pearl);
             }
             PartMetric(1296,"最大功率",prior.hp,spec.hp,dispHP,"PS");
@@ -541,6 +569,8 @@ namespace SimGT
             Panel(left,135,221,49,24,A(nightInk,.737f*label));
             Stamp(compareSetup?"Repeat":preview?"Frame":changed?"Works":"Tick",left+25,159,21,A(compareSetup?ice:honey,label));
             Type(state,left+47,135,178,48,19,Snow(label));
+            if(MarkEdition){MarkBar();return;}
+            if(partTab!=10&&desk==Desk.None&&Button(1412,135,201,49,"建议改装",false,true,19))ChangePart(10);
             if(Button(1631,135,212,49,partZoom?"查看整车":"查看细节",false,true,19)){
                 partZoom=!partZoom;FramePart();
             }
@@ -563,25 +593,10 @@ namespace SimGT
             var m=GUI.matrix;
             float a=opacity,u=EaseOut((interfaceClock-workClock)/.247f);
             opacity*=u;Push((1-u)*38*workDirection);
-            switch(partTab){
-                case 0:PowerPanel(edit);break;
-                case 1:Footprint(edit);break;
-                case 2:Suspension(edit);break;
-                case 3:GearPanel(edit);break;
-                case 4:AeroPanel(edit);break;
-                case 5:WheelsPanel(edit);break;
-                case 6:PaintPanel(edit);break;
-                case 7:StripesPanel(edit);break;
-                case 8:EngineeringPanel(edit);break;
-            }
+            WorkshopDesk(ref edit);
             GUI.matrix=m;opacity=a;
+            if(page!=Page.Parts)return;
             Box(Bed,802,SpaceWork,1,Snow(.17f));
-            Word("底盘预设",Bed+1,833,19,mistGrey);
-            for(int j=0;j<4;j++){
-                if(Button(191+122*j,819,116,51,Presets[j],false,true,19)){
-                    edit.Preset(j);suggestion=null;Notice("已试装"+Presets[j]+"底盘",1.46f);
-                }
-            }
             if(!WorkshopSession.Same(bench.Edit,edit)){
                 bench.Set(edit,controls.drag&&dragging>=0&&!controls.press);
                 suggestion=null;valuesTime=interfaceClock;
@@ -591,7 +606,7 @@ namespace SimGT
                 bench.Undo();lastPreview=null;workSlot=-1;
             }
             bool active=bench.Dirty;
-            if(Button(238,899,162,59,"返回",false,true,20))LeaveWorkshop();
+            if(Button(238,899,162,59,"返回",false,true,20)){if(desk==Desk.None)LeaveWorkshop();else BackDesk();}
             if(page!=Page.Parts)return;
             if(Button(414,899,258,59,active?bench.Price>0?"保存    "+bench.Price.ToString("N0")+" Cr.":"保存方案":"已保存",true,active,21))OfferWork();
             PartReadout();

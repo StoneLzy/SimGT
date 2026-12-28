@@ -9,7 +9,7 @@ namespace SimGT
         public bool BoxAvailable=>CanCall&&player.completed+1<laps;
         public bool Order(DriverOrder instruction){
             if(!CanCall||(uint)instruction>(uint)DriverOrder.Save)return false;
-            player.ai.Radio(instruction);
+            BeginCall(instruction);
             return true;
         }
         public float RaceRemaining=>Max(0,laps*road.length-player.car.s);

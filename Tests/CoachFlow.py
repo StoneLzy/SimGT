@@ -1,12 +1,12 @@
 """Summarise the two-axis 205 km/h sweep and 8-car 60 Hz replay."""
 from argparse import ArgumentParser
-from Rolling import records,write
+from Rolling import records,write,fleet
 from pathlib import Path
 
 
 def validate(rows):
     models={r['model'] for r in rows}
-    assert len(models)==38 and len(rows)==76
+    assert models==set(fleet()) and len(rows)==len(models)*2
     assert {(r['model'],r['axis']) for r in rows}=={(m,a) for m in models for a in ('side','rear')}
     for r in rows:
         assert r['pass']=='True' and float(r['bounds_mm'])<.05,r

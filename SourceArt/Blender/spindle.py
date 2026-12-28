@@ -18,8 +18,18 @@ from scipy.optimize import linear_sum_assignment
 # Audit each set separately. For example a static valve on an otherwise
 # circular rim can give a false eccentricity from a simple outline gauge.
 affected=('FD','E36','E30','Mustang','Golf','EcoGT','LMS','LMP','MR2','R35',
-          'SVJ','Cooper','Civic','Hybrid','GT1','NSX','Swift','R8','Hako','Uno')
-joint=('FD','E36','Golf','EcoGT','LMP','MR2','SVJ')
+          'SVJ','Cooper','Civic','Hybrid','GT1','NSX','Swift','R8','Hako','Uno',
+          'Yaris','Supra','Altezza','AMGGT','LC500','GRYaris')
+joint=('FD','E36','Golf','EcoGT','LMP','MR2','SVJ','Supra','Altezza','AMGGT','LC500','GRYaris')
+local_rigs=('MustangGT3', 'M4GT3', 'MaseratiGT3', 'SLS')
+affected+=local_rigs
+joint+=local_rigs
+local_rigs=('AMGGT3', 'SupraGT300', 'CorvetteGT3', 'FerrariGT3')
+affected+=local_rigs
+joint+=local_rigs
+local_rigs=('GT3RS', 'M3Comp')
+affected+=local_rigs
+joint+=local_rigs
 
 
 def plane(p,ix):
@@ -113,6 +123,25 @@ def frame(p,data):
     return np.c_[x,yz]
 
 
+def rotor_axis(p,ix):
+    # The Supra GT300 has a separate 4.3 degree steering pose on the
+    # front discs. Use the two complete circular end plates, never the
+    # barrel, bolt heads or the diagonal slots between the annuli.
+    ids,ctr,ext=pieces(p,ix)
+    faces=np.bincount(ids)
+    caps=np.flatnonzero((faces==18)&(ext[:,1:].min(1)>280))
+    assert len(caps)==2
+    sides=[p[np.unique(ix[ids==j])] for j in caps]
+    assert all(len(face)==20 for face in sides)
+    mean=np.array([q.mean(0) for q in sides])
+    edges=np.vstack([q-c for q,c in zip(sides,mean)])
+    normal=np.linalg.lstsq(edges[:,1:],edges[:,0],rcond=None)[0]
+    x=mean[:,0]-mean[:,1:]@normal
+    center,slope=np.linalg.solve(np.c_[np.ones(2),x],mean[:,1:])
+    b,m=np.mean([ellipse(q[:,1:])[3:5] for q in sides],axis=0)
+    return normal,center,slope,np.linalg.cholesky([[1,b],[b,m]])
+
+
 def correct_contact(p):
     # The E30 contains a deformed flat patch complete with tread, wear
     # edges and lateral bulge. Recover smooth envelopes while preserving
@@ -166,6 +195,113 @@ def outer(p):
     c=h@plane/64
     x,y=h@dirs/(64*h.mean())
     return np.zeros(2),c,np.zeros(2),np.array([[1-x,-y],[-y,1+x]])
+
+
+def shoulders(p):
+    # A cast or densely tessellated surface seldom supplies complete
+    # planar loops. Use opposed contact planes to measure its axial skew,
+    # independently of the width, then centre and round the envelope.
+    a=np.arange(288)*np.pi/144
+    dirs=np.c_[np.cos(a),np.sin(a)]
+    h=.59*p[:,1:]@dirs.T
+    plus=h+p[:,:1];minus=h-p[:,:1]
+    sample=.5*(plus.max(0)-minus.max(0))
+    q=.5*(p[plus.argmax(0)]+p[minus.argmax(0)])
+    tilt=np.linalg.solve(dirs.T@q[:,1:],dirs.T@sample)
+    return (tilt,*outer(p)[1:])
+
+
+def unloaded_section(p,n,uv,f,tint,count=24,rows=14):
+    # The SXE10 and 296 have a baked flat contact patch and a large
+    # sidewall bulge. A rotating tyre needs the unloaded section. Walk
+    # the original bead-to-bead contours (not just a bounding cylinder)
+    # so the tread, shoulders, sidewall folds and UV seams stay intact.
+    step=2*np.pi/count
+    q,rev=np.unique(np.round(p,2),axis=0,return_inverse=True)
+    rev=rev.ravel()
+    a=np.arctan2(q[:,2],q[:,1])
+    offset=np.angle(np.mean(np.exp(1j*a*count)))/count if count!=24 else 0.
+    sector=np.rint((a-offset)/step).astype(int)%count
+    edges=rev[f[:,[0,1,1,2,2,0]].reshape(-1,2)]
+    g=np.zeros((len(q),len(q)),bool)
+    g[edges[:,0],edges[:,1]]=True
+    g=g|g.T
+    row=np.full(len(q),-1)
+    for j in range(count):
+        ids=np.flatnonzero(sector==j)
+        ends=ids[g[ids][:,ids].sum(1)==1]
+        assert len(ends)==2 and len(ids)==rows,(count,j,len(ids),len(ends))
+        k=ends[np.argmin(q[ends,0])]
+        for r in range(len(ids)):
+            row[k]=r
+            nxt=ids[g[k,ids]&(row[ids]<0)]
+            if r+1<len(ids):
+                assert len(nxt)==1
+                k=nxt[0]
+    assert row.min()==0
+    row=row[rev];sector=sector[rev]
+    theta=np.arctan2(p[:,2],p[:,1])
+    phase=np.median(np.angle(np.exp(1j*(theta-step*sector))))
+    contour=np.c_[p[:,0],np.linalg.norm(p[:,1:],axis=1)]
+    profile=np.array([np.median(contour[row==i],axis=0) for i in range(rows)])
+    if count==70:
+        # Preserve the loaded assembly's nominal exterior radius. A few
+        # raised vertices next to the deformed footprint otherwise bias it.
+        profile[:,1]*=np.max(contour[:,1])/np.max(profile[:,1])
+    # Keep the lips seated as supplied. The width nominal on the
+    # sidewall applies to the section, not to the rim channel.
+    lateral=profile[:,0];mx=np.where(lateral<0,-lateral.min(),lateral.max())
+    k=np.clip((profile[:,1]-256.)/25,0,1)
+    lateral*=1+k*k*(3-2*k)*(np.ptp(p[:,0])*.5/mx-1)
+    # The original normal at the former footprint also reflects this
+    # flattening. Match the undistorted cross-section at each split.
+    def rotate(v,b):
+        c=np.cos(b);s=np.sin(b)
+        return np.c_[v[:,0],c*v[:,1]-s*v[:,2],s*v[:,1]+c*v[:,2]]
+    normals=rotate(n,-theta)
+    good=abs(theta)<1.9
+    for r in range(rows):
+        a0=np.flatnonzero((row==r)&good)
+        a1=np.flatnonzero((row==r)&~good)
+        normals[a1]=normals[a0[(normals[a1]@normals[a0].T).argmax(1)]]
+    if count==70:
+        # Every 296 sector already has 35 vertices around the section.
+        # Only remove the pose, with no new geometry or texture seams.
+        az=step*sector+phase
+        return rotate(np.c_[profile[row],theta*0],az),rotate(normals,az),uv,f,tint
+    # Insert exactly three intermediate angular sections per source
+    # strip. Linear chord error at the crown drops from 2.68 to 0.17 mm.
+    source=np.c_[profile[row],theta*0,step*sector+phase,normals,uv,tint]
+    data=list(source);tri=[];shared={}
+    for pair in f.reshape(-1,2,3):
+        quad=np.unique(pair)
+        assert len(quad)==4 and len(np.unique(row[quad]))==2
+        first=sector[quad[0]]
+        if np.any(sector[quad]==(first-1)%count):first=(first-1)%count
+        side=((sector[quad]-first)%count).astype(int)
+        assert side.max()==1 and side.sum()==2
+        edge=quad[np.argsort(2*(row[quad]-row[quad].min())+side)].reshape(2,2)
+        strips=[edge[:,0]]
+        for j in range(1,4):
+            middle=[]
+            for u,v in edge:
+                key=u,v,j
+                if key not in shared:
+                    shared[key]=len(data)
+                    t=(source[u]*(4-j)+source[v]*j)*.25
+                    t[3]=source[u,3]+j*.25*step
+                    data.append(t)
+                middle.append(shared[key])
+            strips.append(middle)
+        strips.append(edge[:,1])
+        # Original triangle winding and diagonal, including mirrored wheels.
+        for lo,hi in zip(strips,strips[1:]):
+            lookup=dict(zip(edge.ravel(),np.c_[lo,hi].ravel()))
+            tri.extend([[lookup[k] for k in face] for face in pair])
+    data=np.asarray(data)
+    p=rotate(data[:,:3],data[:,3]);n=rotate(data[:,4:7],data[:,3])
+    n/=np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-8)
+    return p,n,data[:,7:9],np.asarray(tri,'i4'),data[:,9:]
 
 
 def centre(p):
@@ -253,7 +389,9 @@ def adjust(name,index,data,radius,width):
     if name not in ('Swift','NSX'):
         rim=fit(hub,hf)
         if rim is None:raise ValueError((name,index,'rim'))
-    if base and name in joint:
+    # On this M4 the tyre is square to the axle, but the wheel and disc
+    # have their own toe and inclination. Fit their annular edges separately.
+    if base and name in joint and name!='M4GT3':
         # Keep the same cross-section and spindle for the front and rear
         # rim edges, with the independently measured centre of the rim.
         a,c,k,m=base
@@ -265,9 +403,14 @@ def adjust(name,index,data,radius,width):
         if name in ('E30','Mustang','LMP','Civic'):
             a,c,k,m=base
             disc=rim if name=='Civic' else (a,rim[1] if name=='E30' else disc[1],k,m)
+        elif name=='Yaris':
+            disc=shoulders(p)
+        elif name=='SupraGT300':
+            disc=rotor_axis(p,ix)
         elif name in ('Cooper','Swift','R8','LMS','Hybrid'):
             disc=np.zeros(2),centre(p),np.zeros(2),np.eye(2)
         elif not disc:disc=base
+    if name=='Yaris':base=shoulders(tyre)
     if name=='Mustang':
         a,c,k,m=base
         if index>=2:
@@ -325,7 +468,7 @@ def adjust(name,index,data,radius,width):
                 p[sel,1:]-=centre(p[sel])
 
 
-def register(name,dimensions):
+def _register(name,dimensions):
     import bpy
     from production import make_mesh
     if name not in affected:return
@@ -373,6 +516,10 @@ def register(name,dimensions):
             bpy.data.objects.remove(ob,do_unlink=True)
             if not mesh.users:bpy.data.meshes.remove(mesh)
         for material,parts in target.items():
+            if name=='Altezza' and material.split('@')[0]=='Rubber':
+                parts=[unloaded_section(*part) for part in parts]
+            if name=='FerrariGT3' and material.split('@')[0]=='Rubber':
+                parts=[unloaded_section(*part,count=70,rows=35) for part in parts]
             rows=[(q[:,[0,2,1]]*.001+np.array(loc),sn[:,[0,2,1]],uv,f,c) for q,sn,uv,f,c in parts]
             item=make_mesh('OEM'+str(i)+' '+material,material,rows,loc,'Road wheels')
             # A second float sRGB round trip can shift a baked AO channel
@@ -380,3 +527,161 @@ def register(name,dimensions):
             linear=np.ascontiguousarray(np.vstack([row[-1] for row in rows]),'f')
             item.data.color_attributes['Tint'].data.foreach_set('color',linear.ravel())
     scene['spindle_aligned']=True
+
+
+# Measured on the actual bead, barrel and brake annulus. Do not try to
+# centre a valve stem, tyre lettering, a keyed cap or caliper by AABB.
+# The lists below intentionally exclude asymmetric components such as
+# the R8 lip and the race prototypes' off-centre cooling hardware.
+balance_parts={
+    'Ferrari':('Rim','Rubber'),'R35':('Rubber',),'NSX':('Rubber',),
+    'Cooper':('Rim',),'Elise':('Rim',),'LeMans':('Disc',),
+    'Fit':('Rim','Rubber'),'Swift':('Rubber',),'City':('Rubber','Rim'),
+    'Hako':('Rubber','Rim','Disc'),'SVJ':('Rubber',),'E30':('Rubber',),
+    'Carrera':('Disc','Rim'),'Supra':('Rim',),'LC500':('Disc',),
+    'GRYaris':('Rim',),
+}
+
+
+def brake_458(scene):
+    # This older source uses "Metal" for the vented rotor AND one
+    # centre-cap layer. Two surfaces share a draw but not their centre.
+    # The neighbouring "Interior" material carries the emblem and nuts.
+    # Correct the logo and nuts around the same centre as the bright cap.
+    if scene.get('disc_register_458'):return
+    for i in range(4):
+        parts={}
+        for ob in scene.objects:
+            if ob.type!='MESH' or not ob.get('sgName','').startswith('OEM'+str(i)):continue
+            key=ob['surface']
+            if key not in ('Metal','Interior'):continue
+            me=ob.data
+            p=np.empty((len(me.vertices),3),'f');n=np.empty_like(p)
+            me.vertices.foreach_get('co',p.ravel())
+            me.attributes['Shading'].data.foreach_get('vector',n.ravel())
+            parts[key]=(me,p[:,[0,2,1]].astype(float)*1000,n[:,[0,2,1]].astype(float))
+        me,p,n=parts['Metal']
+        cap=np.abs(p[:,0])>60.
+        assert cap.any() and np.linalg.norm(p[cap,1:],axis=1).max()<42.
+        data=outer(p[~cap])
+        ring=ellipse(p[~cap,1:])
+        assert ring and ring[-1]<.06 and np.linalg.norm(np.array(ring[1:3])-data[1])<.08
+        circle=outer(p[cap])
+        for key,(me,p,n) in parts.items():
+            close=np.abs(p[:,0])>60.
+            for selection,fitting in ((close,circle),(~close,data)):
+                if not selection.any():continue
+                q=p[selection];sn=n[selection]
+                apply(q,sn,lambda x:frame(x,fitting))
+                assert np.max(np.linalg.norm(q-p[selection],axis=1))<1.86
+                p[selection],n[selection]=q,sn
+            me.vertices.foreach_set('co',np.ascontiguousarray(p[:,[0,2,1]]*.001,'f').ravel())
+            me.attributes['Shading'].data.foreach_set('vector',np.ascontiguousarray(n[:,[0,2,1]],'f').ravel())
+            me.update()
+    scene['disc_register_458']=True
+
+
+def balance(name):
+    """Remove verified residual eccentricity without moving any hub.
+
+    The first fit uses section planes. A final radial measurement at the
+    outer lip catches wheels whose barrel, spoke and lip were authored
+    around slightly different axes. Apply one common affine correction
+    per moving assembly to keep seams and per-material parts together.
+    Discard axial slope unless the actual bead planes confirm it.
+    """
+    import bpy
+    scene=bpy.context.scene
+    if name=='Ferrari':brake_458(scene)
+    if name not in balance_parts or scene.get('rolling_balance_2'):return
+    groups=defaultdict(list)
+    for ob in scene.objects:
+        node=ob.get('sgName','')
+        if ob.type!='MESH' or not node.startswith('OEM'):continue
+        key=ob['surface'].partition('@')[0]
+        if key not in balance_parts[name]:continue
+        me=ob.data
+        p=np.empty((len(me.vertices),3),'f');n=np.empty_like(p)
+        me.vertices.foreach_get('co',p.ravel())
+        me.attributes['Shading'].data.foreach_get('vector',n.ravel())
+        groups[node[:4],key].append((me,p[:,[0,2,1]].astype(float)*1000,n[:,[0,2,1]].astype(float)))
+    assert len(groups)==4*len(balance_parts[name]),(name,groups.keys())
+    for (node,key),parts in groups.items():
+        p=np.vstack([v for me,v,n in parts])
+        radial=p[:,1:]
+        hull=p[ConvexHull(radial).vertices]
+        _,offset,_,metric=outer(hull)
+        # On the NSX the embossed bead carries the only remaining axial
+        # inclination. Keep other already square mounting faces untouched.
+        slope=shoulders(p)[0] if name=='NSX' else np.zeros(2)
+        # Compare the fixed support gauge against an independent ellipse
+        # on the outer contour before correcting the rolling centre.
+        ring=ellipse(radial)
+        if ring is not None and ring[-1]<.1:
+            if np.linalg.norm(np.array(ring[1:3])-offset)>.135:
+                raise ValueError((name,node,key,'ambiguous axis'))
+        if key=='Rubber':
+            before=np.linalg.norm(radial,axis=1).max()
+            after=np.linalg.norm((radial-offset)@metric,axis=1).max()
+            metric*=before/after
+        transform=slope,offset,np.zeros(2),metric
+        for me,v,n in parts:
+            old=v.copy()
+            apply(v,n,lambda q:frame(q,transform))
+            if np.linalg.norm(old-v,axis=1).max()>1.35:
+                raise ValueError((name,node,key,'excess movement'))
+            me.vertices.foreach_set('co',np.ascontiguousarray(v[:,[0,2,1]]*.001,'f').ravel())
+            me.attributes['Shading'].data.foreach_set('vector',np.ascontiguousarray(n[:,[0,2,1]],'f').ravel())
+            me.update()
+    scene['rolling_balance_2']=True
+
+
+def calibrated_tread(name,dimensions):
+    """Set the unloaded rolling radius without moving the bead or hub.
+
+    On these two sources, a footprint scaled to a standing bounding box
+    left 0.66-0.82 mm of excess throughout a full turn. Keep every groove
+    and the local axis, blending the correction out above the rim.
+    """
+    if name not in ('Ferrari','Fit'):return
+    import bpy
+    seen=set()
+    for ob in bpy.context.scene.objects:
+        node=ob.get('sgName','')
+        if not node.startswith('OEM') or ob.get('surface','').partition('@')[0]!='Rubber':continue
+        index=int(node[3])
+        assert index not in seen
+        seen.add(index)
+        radius=dimensions[6+index//2]*1000
+        mesh=ob.data
+        p=np.empty((len(mesh.vertices),3),'f')
+        normal=np.empty_like(p)
+        mesh.vertices.foreach_get('co',p.ravel())
+        shading=mesh.attributes['Shading'].data
+        shading.foreach_get('vector',normal.ravel())
+        # X is the axle in both DCC and game coordinates.
+        r=np.linalg.norm(p[:,1:].astype(float),axis=1)*1000
+        excess=r.max()-radius
+        if abs(excess)<.001:continue
+        if not 0 < excess < 1:raise ValueError((name,index,'unexpected tread radius',excess))
+        def contour(q):
+            length=np.linalg.norm(q[:,1:],axis=1)
+            t=np.clip((length/radius-.90)/.09,0,1)
+            blend=t*t*(3-2*t)
+            return np.c_[q[:,0],q[:,1:]*(1-excess*blend/length)[:,None]]
+        moving=r>.90*radius
+        q=p[moving].astype(float)*1000
+        n=normal[moving].astype(float)
+        apply(q,n,contour)
+        p[moving]=q*.001
+        normal[moving]=n
+        mesh.vertices.foreach_set('co',p.ravel())
+        shading.foreach_set('vector',normal.ravel())
+        mesh.update()
+    assert seen==set(range(4)),(name,seen)
+
+
+def register(name,dimensions):
+    _register(name,dimensions)
+    balance(name)
+    calibrated_tread(name,dimensions)

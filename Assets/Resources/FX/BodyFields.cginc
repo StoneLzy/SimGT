@@ -5,7 +5,7 @@ Texture3D<float> _BodyFields;
 SamplerState sampler_BodyFields;
 #endif
 float4 bodyPage(uint model,float option){
-    uint3 offset=uint3(model%4u,(model/4u)%5u,model/20u);
+    uint3 offset=uint3(model%7u,(model/7u)%4u,model/28u);
     return float4(offset*uint3(48,36,168),option);
 }
 float bodyRange(float3 p,float4 page){
@@ -15,7 +15,7 @@ float bodyRange(float3 p,float4 page){
     // Both aero variants extend into the factory page by a margin,
     // leaving a continuous surface where the tail meets the roof.
     u.z+=(u.z<32.&&page.w>.5?60.+36.*page.w:0.);
-    float3 coord=(u+page.xyz)/float3(192,180,336);
+    float3 coord=(u+page.xyz)/float3(336,144,336);
     #if defined(SG_FIXTURES)
     float distance=_BodyFields.SampleLevel(sampler_LinearClamp,coord,0)-.16;
     #else

@@ -9,12 +9,23 @@ contains the original 180-frame FD and E36 fast takes at the recorded 60 Hz.
 import argparse
 import csv
 import json
+import re
 from pathlib import Path
 import subprocess
 import numpy as np
 
 GAUGE=("tire_radial_mm","tire_side_mm","tire_oval_mm","rim_radial_mm","rim_side_mm","rim_oval_mm")
 INTEGRITY=("hub_shift_mm","axis_error_deg","bottom_error")
+
+
+def fleet():
+    """The six launch identifiers followed by the append-only MotorPool."""
+    root=Path(__file__).resolve().parents[1]/'Assets/Scripts/Simulation'
+    result=[name for file in ('Garage.cs','MotorPool.cs')
+            for name in re.findall(r'new Model\("([^"]+)"',(root/file).read_text())]
+    assert result[:6]==['FD','Civic','R34','Ferrari','Turbo','R35']
+    assert len(result)>=38 and len(result)==len(set(result))
+    return result
 
 
 def records(folder,filename):
@@ -33,9 +44,13 @@ def write(path,rows):
 def summary(before,after):
     old=records(before,'gauge.csv');new=records(after,'gauge.csv')
     names=list(dict.fromkeys(row['car'] for row in new))
-    assert len(names)==38
-    keys={(name,fit,slot) for name in names for fit in range(5) for slot in range(4)}
+    assert set(names)==set(fleet())
     for data in (old,new):
+        # Old stock measurements predate the new models. Only legitimate
+        # earlier catalogue prefixes can serve as a baseline.
+        count=len({r['car'] for r in data})
+        assert count>=38
+        keys={(name,fit,slot) for name in fleet()[:count] for fit in range(5) for slot in range(4)}
         assert len(data)==len(keys)
         assert {(r['car'],int(r['fit']),int(r['index'])) for r in data}==keys
         for r in data:

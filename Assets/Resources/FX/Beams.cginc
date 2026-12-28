@@ -16,6 +16,7 @@ float2 openBeam(float4 block,float z,float x,float2 source){
 sampler2D _LightCells,_BeamPhotometry;
 float4 _LightGrid;
 float3 _LightEye;
+float _ProjectorReach;
 
 // Evaluate two independently attenuated finite light sources as a pair.
 // Only frames with actual head, reverse or stop lights upload emitters.
@@ -23,7 +24,7 @@ struct BeamSample {float3 diffuse,specular,flakes,coat;};
 BeamSample gatherLamps(float3 p,float3 n,float3 v,float polish,float d,float film,float3 micro) {
     BeamSample value=(BeamSample)0;
     float viewDistance=lensRange(d);
-    float reachLimit=75.+78.*_RainState.z;
+    float reachLimit=75.+78.*_ProjectorReach;
     if(_LightCount<.5 || viewDistance>reachLimit || _EnvPass>.5 || _ReflectPass>.5)return value;
     uint mask=(uint)_LightGrid.w;
     float3 delta=p-_LightEye;
@@ -62,7 +63,7 @@ BeamSample gatherLamps(float3 p,float3 n,float3 v,float polish,float d,float fil
         float f=dot(pos,along.xyz);
         bool facing=f>0.;
         float z=facing?f:dot(lamp.xyz-p,along.xyz);
-        if(z<.036 || z>(facing?33.+73.*_RainState.z:6.95))continue;
+        if(z<.036 || z>(facing?33.+73.*_ProjectorReach:6.95))continue;
         float4 across=_LightAcross[i];
         float3 to=facing?pos:p-lamp.xyz;
         float horizontal=dot(to,across.xyz);
@@ -95,9 +96,9 @@ BeamSample gatherLamps(float3 p,float3 n,float3 v,float polish,float d,float fil
             float2 right=tex2Dlod(_BeamPhotometry,float4(x.y,y,0,0)).rg;
             pattern=lerp(float2(left.x,right.x),float2(left.y,right.y),type.y);
             pattern*=pattern;
-            float rolloff=1.-smoothstep(17.+43.*_RainState.z,33.+73.*_RainState.z,z);
+            float rolloff=1.-smoothstep(17.+43.*_ProjectorReach,33.+73.*_ProjectorReach,z);
             float3 white=float3(abs(type.x),1.,type.z);
-            lampRGB=white*(beam.w*rolloff*lerp(634.,996.,_RainState.z));
+            lampRGB=white*(beam.w*rolloff*lerp(634.,996.,_ProjectorReach));
         }else{
             float cover=smoothstep(.024,.478,z)*(1.-smoothstep(1.31,5.03,z));
             lampRGB=(float3(1,.009,.0017)*lamp.w*1.51+float3(1,.91,.68)*_BeamColour[i].w)*cover;
@@ -194,7 +195,7 @@ BeamSample gatherLamps(float3 p,float3 n,float3 v,float polish,float d,float fil
     return value;
 }
 float3 reflectLamps(BeamSample value,float3 albedo,float metallic,float d,float water){
-    float reachLimit=75.+78.*_RainState.z;
+    float reachLimit=75.+78.*_ProjectorReach;
     float viewDistance=lensRange(d);
     #ifdef AUTO_SURFACE
         float3 particulate=metallic*lerp(albedo,sqrt(max(0.,albedo)),.274);
@@ -235,5 +236,29 @@ float3 reflectLamps(BeamSample value,float3 albedo,float metallic,float d,float 
 float3 roadLamps(float3 p,float3 n,float3 v,float3 albedo,float polish,float d,float film,float3 micro){
     return reflectLamps(gatherLamps(p,n,v,polish,d,film,micro),albedo,0.,d,smoothstep(.63,.95,n.y)*film);
 }
+#ifdef SG_INSPECTION
+// The road cookie is clipped at 26 degrees below the projector. Close
+// to the bumper the floor also catches diffuse light from each lens.
+// Evaluate this wider, much weaker distribution at the surveyed lamps.
+float3 inspectionLamps(float3 p,float3 n,float3 v,float3 albedo,float rough){
+    if(_LightCount<.5||_EnvPass>.5||_ReflectPass>.5)return 0.;
+    float3 direct=roadLamps(p,n,v,albedo,1.-rough,length(p-_WorldSpaceCameraPos),0.,n);
+    float4 axis=_LightAxis[0],side=_LightAcross[0],head=_RoadLights[0],stop=_RoadStops[0];
+    bool front=dot(p-head.xyz,axis.xyz)>0.;
+    float3 offset=p-(front?head.xyz:stop.xyz);
+    float z=dot(offset,axis.xyz)*(front?1.:-1.);
+    if(z<=0.||z>3.9)return direct;
+    float h=max(.23,-dot(offset,cross(axis.xyz,side.xyz)));
+    float2 across=dot(offset,side.xyz)-float2(-1,1)*(front?axis.w:side.w);
+    float2 inv=rsqrt(h*h+z*z+across*across);
+    float2 spread=across/((front?.31:.43)*h+(front?.37:.68)*z);
+    float2 distribution=exp2(-spread*spread)*inv*inv*inv*h;
+    float skirt=smoothstep(.05,.44,z/h)*(1.-smoothstep(1.9,3.9,z));
+    float4 bulb=_BeamColour[0];
+    float3 source=front?float3(abs(bulb.x),1.,bulb.z)*head.w:float3(1.,.015,.002)*stop.w*2.65;
+    float3 spill=source*skirt*(distribution.x+distribution.y);
+    return direct+spill*(albedo*.62+.017)*(1.-.44*rough);
+}
+#endif
 #endif
 #endif

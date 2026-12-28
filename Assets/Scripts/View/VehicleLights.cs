@@ -11,9 +11,21 @@ namespace SimGT
             new(.581f,.626f,2.048f),new(.677f,.597f,2.029f),
             new(.607f,.660f,1.792f),new(.682f,.679f,2.016f)
         };
+        // Outer glass at the left/right optical axes, in millimetres from
+        // the chassis datum. An enclosed projector may be 14 cm inside.
+        // The external light path starts at the cover, not the inner cup.
+        // Tests/LampPorts.py checks these against the full geometry.
+        static readonly ushort[] exitZ={
+            1795,1952,2056,2120,1766,2005,1947,1711,1901,1914,1971,1900,1456,
+            1812,1995,1619,1846,2069,1776,1955,1856,1798,1678,1842,1882,1776,
+            1858,1997,1936,2165,1989,2069,1986,2362,1864,1770,1871,1662,1952,
+            2043,1879,1876,1955,1868,2031,2082,1976,1934,2040,1957,2020,1783,1922,1939,1879
+        };
         internal static Vector3 Projector(int id){
             int j=id-MotorPool.First;
-            return j<0?low[id]:new Vector3(MotorPool.BeamX[j],MotorPool.BeamY[j],MotorPool.BeamZ[j]);
+            var centre=j<0?low[id]:new Vector3(MotorPool.BeamX[j],MotorPool.BeamY[j],MotorPool.BeamZ[j]);
+            if(id<exitZ.Length)centre.z=exitZ[id]*.001f;
+            return centre;
         }
         static readonly Vector3[] stop={
             new(.524f,.724f,-2.035f),new(.653f,.874f,-1.812f),
@@ -26,6 +38,10 @@ namespace SimGT
         }
         readonly Vector4[] front=new Vector4[8],tail=new Vector4[8],heading=new Vector4[8],side=new Vector4[8],colour=new Vector4[8];
         readonly RoadCar[] owners=new RoadCar[8];
+        // Two extra rows hold the small left/right fore-aft differences of
+        // the moulded glass. The paired road pattern uses the centre plane.
+        readonly Vector4[] ports=new Vector4[10];
+        static readonly int portID=Shader.PropertyToID("_BeamPort");
         readonly Vector4[] shutters=new Vector4[16];
         static readonly int maskID=Shader.PropertyToID("_BeamObstacles");
         static readonly int headID=Shader.PropertyToID("_RoadLights");
@@ -144,8 +160,10 @@ namespace SimGT
 
         int count;
         float throwDistance=33;
+        float dippedGain=1;
+        internal bool HasLowBeam{get;private set;}
         bool broadcast;
-        void Include(RoadCar car,Vector3 eye,bool daytime,int quality){
+        void Include(RoadCar car,Vector3 eye,int quality){
             if(car==null||count==8||!car.root||!car.root.activeInHierarchy||car.ghost)return;
             var pose=car.pose;
             bool reversing=pose.gear==0&&car.model.HasReversingLamp;
@@ -159,13 +177,25 @@ namespace SimGT
             var head=Projector(id);
             var brake=BrakeCentre(id);
             var tr=car.hull;
-            head=car.HeadlampCenter(head);
+            var raised=head;
+            head=car.HeadlampCenter(raised);
+            float pitch=0;
+            if(car.Beam>.001f&&car.Beam<.999f&&(id==0||j>=0&&MotorPool.Raise[j]>0)){
+                Vector3 direction=car.HeadlampCenter(raised+Vector3.forward)-head;
+                pitch=Mathf.Clamp(-direction.y/Mathf.Max(.1f,direction.z),0,.17f);
+            }
+            float aperture=j<0?id==0?.38f:.315f:
+                Mathf.Clamp((MotorPool.BeamW[j]+MotorPool.BeamH[j])*2.55f,.228f,.491f);
+            ports[count]=new Vector4(aperture,pitch,0,0);
+            ports[8+(count>>2)][count&3]=id switch {32=>-.004f,39=>-.00176f,50=>.00712f,_=>0};
             var radiance=tr.TransformPoint(0,head.y,head.z);
             var backing=tr.TransformPoint(0,brake.y,brake.z);
             Vector4 f=tr.forward,s=tr.right;
             f.w=head.x;s.w=brake.x;
             heading[count]=f;side[count]=s;
-            var light=new Vector4(radiance.x,radiance.y,radiance.z,power*car.Beam*(j>=0?(MotorPool.Bulb[j]==0?.752f:1.061f):id switch{0=>.753f,1=>.782f,4=>.717f,5=>1.109f,3=>1.072f,_=>1}));
+            float bulb=j>=0?(MotorPool.Bulb[j]==0?.752f:1.061f):id switch{0=>.753f,1=>.782f,4=>.717f,5=>1.109f,3=>1.072f,_=>1};
+            var light=new Vector4(radiance.x,radiance.y,radiance.z,power*car.Beam*bulb*dippedGain);
+            HasLowBeam|=light.w>.001f;
             var rear=new Vector4(backing.x,backing.y,backing.z,power*(car.Beam*.062f+pose.stopLight*.76f));
             front[count]=light;tail[count]=rear;owners[count]=car;
             bool filament=j>=0?MotorPool.Bulb[j]==0:id==0||id==1||id==4;
@@ -196,24 +226,42 @@ namespace SimGT
                     float span=.485f*(Mathf.Abs(Vector3.Dot(right,pose.Forward))*size.length+
                         Mathf.Abs(Vector3.Dot(right,pose.Right))*size.width);
                     float score=along+5.1f*Mathf.Max(0,Mathf.Abs(across)-span);
+                    float near=Mathf.Max(.041f,along-.475f*(Mathf.Abs(Vector3.Dot(axis,pose.Forward))*size.length+
+                        Mathf.Abs(Vector3.Dot(axis,pose.Right))*size.width));
                     var obstacle=new Vector4(along,across,span,1/along);
                     if(score<first){
                         shutters[j+1]=shutters[j];second=first;
+                        ports[i].w=ports[i].z;ports[i].z=near;
                         shutters[j]=obstacle;first=score;
-                    }else if(score<second){shutters[j+1]=obstacle;second=score;}
+                    }else if(score<second){shutters[j+1]=obstacle;second=score;ports[i].w=near;}
                 }
             }
             Shader.SetGlobalVectorArray(maskID,shutters);
+            Shader.SetGlobalVectorArray(portID,ports);
         }
-        public void Upload(RoadCar subject,RoadCar[] field,Vector3 eye,Sky sky,bool workshop,int quality,int method,float night=0,bool longLens=false){
+        internal float ProjectorReach{get;private set;}
+        static readonly int projectorId=Shader.PropertyToID("_ProjectorReach");
+        public void Upload(RoadCar subject,RoadCar[] field,Vector3 eye,Sky sky,bool workshop,int quality,int method,float night=0,bool longLens=false,float shower=-1,float evening=0){
             broadcast=longLens;
-            throwDistance=33+73*Mathf.Clamp01(night);
+            // Keep sunset projection independent of the night sky and
+            // street light controls. The light grid must cover the same
+            // distance as the receiving surfaces, also during time lapse.
+            float twilight=Mathf.Clamp01((evening-.34f*(1-night))/.66f);
+            ProjectorReach=Mathf.Clamp01(night+.81f*twilight);
+            Shader.SetGlobalFloat(projectorId,ProjectorReach);
+            throwDistance=33+73*ProjectorReach;
+            // Convert only the forward projector into the night exposure.
+            // The covered lens, tail and stop lights keep their own outputs.
+            // Water already returns a strong specular image at grazing angles.
+            float dark=Mathf.SmoothStep(0,1,ProjectorReach);
+            dippedGain=shower<0?1:1+dark*Mathf.Lerp(1.28f,.18f,Mathf.SmoothStep(0,1,shower));
+            HasLowBeam=false;
             count=0;
-            if((quality>0||night>.001f)&&!workshop){
-                Include(subject,eye,sky==Sky.Day,quality);
+            if((quality>0||ProjectorReach>.001f)&&!workshop){
+                Include(subject,eye,quality);
                 if(field!=null)
                     for(int j=0;j<field.Length;j++)
-                        if(subject!=field[j])Include(field[j],eye,sky==Sky.Day,quality);
+                        if(subject!=field[j])Include(field[j],eye,quality);
             }
             Shader.SetGlobalInt(countID,count);
             if(count==0)return;

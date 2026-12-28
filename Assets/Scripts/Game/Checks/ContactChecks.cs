@@ -7,7 +7,54 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
+        // Reproduce the fixed Tokyo chase at the same 1600x900 framing as
+        // footprint. Keep the volume, the road film and the actual contact
+        // receiver live. Only the named control changes within each pair.
+        IEnumerator ContactPhase(){
+            var air=effects.spray;
+            var drops=effects.rain;
+            var lens=rig.camera;
+            bool falling=drops.enabled,ambient=air.noLighting,proxy=air.proxy;
+            int samples=air.integration;
+            float stamp=reelTime;
+            var view=default(Matrix4x4);
+            var clip=default(Matrix4x4);
+            Motion[] frozen=null;
+            using var report=new StreamWriter(Path.Combine(inspectionOutput,"phase.csv"));
+            report.WriteLine("image,seconds,clock,view,projection,poses,wakes,samples");
+            try{
+                foreach(string layer in new[]{"Full","NoDrops","Dense","Ambient","Proxy","FullEnd"}){
+                    drops.enabled=falling&&layer!="NoDrops";
+                    air.noLighting=ambient||layer=="Ambient";
+                    air.integration=layer=="Dense"?48:samples;
+                    air.proxy=proxy||layer=="Proxy";
+                    foreach(string iteration in new[]{"A","B"}){
+                        string key=layer+"-"+iteration;
+                        director.Cut();
+                        yield return Expose(key,8);
+                        if(frozen==null){
+                            frozen=(Motion[])frame.Clone();
+                            view=lens.worldToCameraMatrix;
+                            clip=lens.projectionMatrix;
+                        }
+                        bool sameView=view.Equals(lens.worldToCameraMatrix);
+                        bool sameClip=clip.Equals(lens.projectionMatrix);
+                        bool samePose=frozen.Length==frame.Length;
+                        for(int j=0;j<frame.Length&&samePose;j++)samePose=frozen[j].Equals(frame[j]);
+                        float clock=Shader.GetGlobalFloat("_RaceClock");
+                        report.WriteLine(FormattableString.Invariant($"{key},{reelTime:R},{clock:R},{sameView},{sameClip},{samePose},{air.wakes},{air.integration}"));
+                        report.Flush();
+                        Verify(!play&&clock==stamp&&reelTime==stamp&&sameView&&sameClip&&samePose&&air.wakes>0,
+                            "held camera, replay clock, weather and all vehicle poses "+key);
+                    }
+                }
+            }finally{
+                drops.enabled=falling;air.noLighting=ambient;air.integration=samples;air.proxy=proxy;
+            }
+        }
+
         IEnumerator ContactChecks(){
+            bool phase=suite=="contactphase";
             pilot.quality=3;rig.SetQuality(3);FramePacer.Set(-1);
             pilot.guide=false;pilot.mirror=false;pilot.speedBlur=false;
             pilot.braking=false;pilot.art=0;pilot.view=0;pilot.exposure=100;
@@ -25,6 +72,7 @@ namespace SimGT
                 (3,5,7,DayPart.Morning,Sky.Day,50.5f,Viewpoint.Free),
                 (2,2,3,DayPart.Noon,Sky.Day,-2418f,Viewpoint.Chase)
             }){
+                if(phase&&sky!=Sky.Storm)continue;
                 ChangeCar(car);pilot.garage[pilot.SlotIndex]=Setup.Factory(car);
                 pilot.garage[pilot.SlotIndex].paint=paint;
                 pilot.plan=new WeekendPlan{laps=3,course=venue,mode=Discipline.Sprint,level=3,grid=8,sky=sky,period=time};
@@ -50,6 +98,10 @@ namespace SimGT
                     // Settle all six probe faces at this station before
                     // comparing the normal road receiver to its repeat.
                     yield return WaitFrames(6);
+                    if(phase){
+                        if(slot++==2){yield return ContactPhase();break;}
+                        continue;
+                    }
                     foreach(string tag in new[]{"Wheel","Pads","NoGrip","Repeat"}){
                         rig.passTest=tag=="Pads"||tag=="NoGrip"?tag:null;
                         director.Cut();yield return Expose(key+"-"+slot+"-"+tag,8);

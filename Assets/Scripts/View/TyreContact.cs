@@ -10,13 +10,13 @@ namespace SimGT
     {
         const int Count=8,Stride=8;
         internal bool nominalEnvelope;
-        readonly Vector4[] mask=new Vector4[86],entries=new Vector4[Count*Stride];
+        readonly Vector4[] mask=new Vector4[86],entries=new Vector4[Count*Stride],clearance=new Vector4[Count];
         static readonly int tiles=Shader.PropertyToID("_GripTiles"),
-            shapes=Shader.PropertyToID("_GripShapes"),active=Shader.PropertyToID("_GripEnabled");
+            shapes=Shader.PropertyToID("_GripShapes"),belly=Shader.PropertyToID("_BellyPlane"),active=Shader.PropertyToID("_GripEnabled");
         internal void Bind(ComputeShader test){
             test.SetFloat(active,1);
             test.SetVectorArray(tiles,mask);
-            test.SetVectorArray(shapes,entries);
+            test.SetVectorArray(shapes,entries);test.SetVectorArray(belly,clearance);
         }
         public void Upload(RoadCar[] field,bool studio,string test){
             bool use=!studio&&field!=null&&test!="Pads";
@@ -33,7 +33,7 @@ namespace SimGT
                 var m=car.model;
                 var f=p.Forward;
                 float sx=car.groundGrade.x,sz=car.groundGrade.y;
-                float bias=m.BumperBias,halfWidth=m.width*.49f,halfLength=m.length*.48f;
+                float bias=m.BumperBias,halfWidth=car.fit.width*.49f,halfLength=m.length*.48f;
                 if(!nominalEnvelope){
                     // Locate the shadow in the tangent frame of the actual
                     // floor. The kit projects forward and outboard but does
@@ -41,7 +41,7 @@ namespace SimGT
                     bool fitted=car.setup.splitter>0&&car.lipReach.y>0;
                     float front=fitted?Mathf.Max(m.bumper,car.lipReach.y):m.bumper;
                     float rear=m.bumper-m.length;
-                    float lateral=fitted?Mathf.Max(.5f*m.width,car.lipReach.x):.5f*m.width;
+                    float lateral=fitted?Mathf.Max(.5f*car.fit.width,car.lipReach.x):.5f*car.fit.width;
                     float sill=fitted||m.Competition?.012f:.036f;
                     front-=sill;
                     rear+=.054f;
@@ -54,8 +54,17 @@ namespace SimGT
                 entries[first]=new Vector4(center.x,center.z,f.x,f.z);
                 entries[first+1]=new Vector4(halfWidth,halfLength,
                     car.groundGrade.z+sz*bias,p.lift);
-                entries[first+2]=new Vector4(sx,sz,m.widthF*.5f,m.widthR*.5f);
+                entries[first+2]=new Vector4(sx,sz,car.fit.widthF*.5f,car.fit.widthR*.5f);
                 entries[first+3]=new Vector4(m.radiusF,m.radiusR,bias,car.setup.MeanRide*.001f);
+                // Height of the sprung body above the wheel support plane.
+                // Use the actual pose so brake dive, heave, roll and the rake
+                // selected in the workshop are not mistaken for road grade.
+                var normal=car.hull.up;
+                float reciprocal=1/Mathf.Max(.35f,normal.y);
+                float across=-Vector3.Dot(normal,p.Right)*reciprocal-sx;
+                float along=-Vector3.Dot(normal,f)*reciprocal-sz;
+                float gap=car.hull.position.y-car.groundGrade.z+bias*along;
+                clearance[i]=new Vector4(gap,across,along,m.Competition?.093f:.147f);
                 for(int j=0;j<4;j++)entries[first+4+j]=car.sole[j];
                 // The box is a conservative bound including tyre penumbrae,
                 // steering angle and changes in body clearance.
@@ -73,7 +82,7 @@ namespace SimGT
             }
             if(visible){
                 Shader.SetGlobalVectorArray(tiles,mask);
-                Shader.SetGlobalVectorArray(shapes,entries);
+                Shader.SetGlobalVectorArray(shapes,entries);Shader.SetGlobalVectorArray(belly,clearance);
             }
         }
     }

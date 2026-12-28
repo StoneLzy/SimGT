@@ -23,6 +23,24 @@ float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 am
     float2 aim=_Reflector.xy,size=max(_Reflector.zw,.001);
     float2 port=uv;
     float extrusion=.003;
+    // Individual LC projectors sit behind one continuous outer lens.
+    // Resolve them from their real fore-aft seats, including the top unit.
+    if(_Blades.y==36.){
+        bool upper=pt.z<1.85;
+        aim=upper?float2(.715,.675):uv.x>.679?float2(.709,.631):float2(.649,.643);
+        size=float2(.034,.0228);
+        power=upper?.57:.83;
+    }
+    // The RZ has three independent mirror bowls at different depths. Use
+    // each source centre and its elliptical aperture in the vehicle frame.
+    if(_Blades.y==37.){
+        bool inner=uv.x<.543;
+        bool outer=uv.x>.619;
+        aim=inner?float2(.5081,.7151):outer?float2(.6569,.7642):float2(.5811,.7387);
+        size=inner?float2(.0342,.0447):outer?float2(.0401,.052):float2(.0372,.049);
+        extrusion=.012;
+        power=inner?.45:outer?.79:.87;
+    }
     // A single source mesh also carries the unlit secondary lamp.
     if(id==30.&&uv.x>.801){
         aim=float2(.879,.441);size=float2(.056,.055);power=0.;
@@ -56,8 +74,51 @@ float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 am
         aim=float2(.611+.098*k,.602+.009*k);
         size=float2(.045,.043);power=.45+.35*k;extrusion=.016;
     }
+    if(_Blades.y==38.){
+        // Three two-by-two LED banks plus inboard auxiliary lights.
+        float row=clamp(floor((uv.x-.562)/.0915),0.,2.);
+        aim=float2(.607+.0915*row,.576+.005*row);
+        aim+=float2(uv.x<aim.x?-.015:.015,uv.y<aim.y?-.013:.013);
+        size=float2(.0148,.0135);power=.59;extrusion=.005;
+        if(uv.x<.488){aim=float2(.418,.555);size=float2(.033,.027);power=.49;}
+    }
+    if(_Blades.y==39.){
+        bool second=uv.x>.61;
+        aim=second?float2(.708,.574):float2(.497,.551);
+        size=float2(.047,.025);power=second?.97:.73;extrusion=.008;
+    }
+    if(_Blades.y==41.){
+        // Staggered row of three independent AMG main beams.
+        float bank=clamp(floor((uv.x-.629)/.062),0.,2.);
+        aim=float2(.660+.062*bank,.575+.0145*bank);
+        size=float2(.030,.024+.006*bank);power=.715;extrusion=.009;
+    }
+    if(_Blades.y==42.){
+        // The six GR modules are mounted in two offset rows.
+        float bank=clamp(floor((uv.x-.493)/.073),0.,2.);
+        bool upper=uv.y>.508+.006*bank;
+        aim=upper?float2(.539+.0645*bank,.525+.0075*bank):
+                  float2(.525+.075*bank,.490+.0065*bank);
+        size=float2(upper?.031:.035,.0186);power=upper?.482:.63;extrusion=.006;
+    }
+    if(_Blades.y==43.){
+        bool outer=uv.x>.730;
+        aim=outer?float2(.757,.612):float2(.704,.594);
+        size=float2(.0265,.026);power=outer?.788:.989;extrusion=.0075;
+    }
+    if(_Blades.y==45.){
+        // The four guide inserts of the 992 surround one recessed lens.
+        aim=float2(.688,.706);size=float2(.036,.027);
+        power=.967;extrusion=.008;
+    }
+    if(_Blades.y==46.){
+        // G80 lamp cartridges have distinct heights and fore-aft seats.
+        bool outer=uv.x>.566;
+        aim=outer?float2(.640,.672):float2(.492,.650);
+        size=float2(outer?.033:.031,.012);power=outer?.995:.759;extrusion=.006;
+    }
     float3 directOptic=0.;
-    if(id==29.){
+    if(id==29.||_Blades.y==44.){
         // These are small real diode surfaces. Let their own silhouette
         // determine coverage rather than projecting a second circular mask.
         float facets=.84+.12*mould(uv.x*252.)+.061*mould(uv.y*321.);
@@ -102,15 +163,29 @@ float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 am
               lensBand(inner.x,.286,.041+aa);
     float glint=lensBand(iris-.422,.02,aa)*saturate(-inner.y*2.);
     float group=.0;
+    // The return from the front coating slides across the stationary
+    // emitter. Filter out the retaining lip below its pixel footprint.
+    float micro=1.-smoothstep(.024,.139,aa);
+    float lensR=length(p-reach*.054);
+    float rimLight=lensBand(lensR-.417,.009,aa);
+    float glassCut=lensBand(p.y-.206+.28*p.x*p.x-.12*reach.y,.018,aa)*focus;
+    meniscus+=glass*float3(.68,.889,1.03)*(rimLight*.116+glassCut*.139)*micro;
+    relief*=1.-.205*micro*focus;
     if(modules){
         float2 cell=abs(inner);
         float facet=.69+.22*mould(2.9*inner.y)+.074*mould(4.*inner.x);
         float bar=lensBand(cell.y-.283,.082,aa)*lensBand(cell.x,.539,aa);
         float die=lensBand(cell.x,.351,aa)*lensBand(cell.y,.117,aa);
-        group=(die*4.47+bar*.58+facet*(.23+.338*hood+.15*rim))*saturate(1.17-.32*r);
+        float kerf=lensBand(cell.x-.13,.007,aa)*die*micro;
+        float phosphor=lensBand(cell.x-.316,.012,aa)*lensBand(cell.y,.111,aa);
+        relief=relief*(1.-.41*die*micro)+env*(.065*die+.17*phosphor)*micro;
+        group=(die*4.47-.81*kerf+bar*.58+facet*(.23+.338*hood+.15*rim))*saturate(1.17-.32*r);
         relief*=float3(.891,.932,1.)*(.68+.31*facet);
     }else{
-        group=focus*(.19+.833*hood+.288*stepRing)+arc*5.45+.493*glint+.108*ring+.068;
+        float shield=lensBand(inner.y+.053-inner.x*.096,.011,aa)*focus;
+        float barrel=lensBand(iris-.35,.021,aa);
+        relief+=micro*(env*(.145*shield+.078*barrel)+silver*barrel*.124);
+        group=focus*(.19+.833*hood+.288*stepRing)+arc*4.92+.493*glint+.108*ring+.068;
         if(id==18.||id==22.){
             // Segmented reflector behind a curved clear road-car cover.
             float hy=inner.y+.134*inner.x*inner.x;
@@ -181,6 +256,6 @@ float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 am
     }
     float clear=enclosed?1.:.37;
     float3 hoodLight=mount+edge*(meniscus+energy)+casing*clear;
-    return max(0.,id==23.||id==29.?directOptic:hoodLight);
+    return max(0.,id==23.||id==29.||_Blades.y==44.?directOptic:hoodLight);
 }
 #endif

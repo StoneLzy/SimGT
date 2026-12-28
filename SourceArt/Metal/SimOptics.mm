@@ -18,9 +18,14 @@
 
 namespace {
 IUnityGraphicsMetalV2* gpu=nullptr;
-constexpr unsigned Options=6,MaxCars=8,Spider=3;
+// Three boot/wing assemblies share the original shell. Lower extensions
+// are independent tiny BLASes, avoiding 3 x 3 x 3 copies of each body.
+constexpr unsigned Options=3,MaxCars=8,Spider=3,Panels=6,MaxInstances=MaxCars*4;
 static unsigned bodyIndex(unsigned car,unsigned kit,unsigned models){
     return (car==Spider&&kit>=Options?models:car)*Options+(kit%Options);
+}
+static unsigned accessory(unsigned car,unsigned part,unsigned models){
+    return (models+1)*Options+car*Panels+part;
 }
 constexpr const char *program = R"msl(
 #include <metal_stdlib>
@@ -29,7 +34,7 @@ using namespace metal;
 using namespace raytracing;
 struct Constants {
     float4 eye;
-    uint first[8];
+    uint first[32];
 };
 kernel void reflectVehicles(
         texture2d<float,access::read> glass [[texture(0)]],
@@ -58,8 +63,9 @@ kernel void reflectVehicles(
         query.force_opacity(forced_opacity::opaque);
         auto h=query.intersect(r,vehicles,0xffu);
         if(h.type==intersection_type::triangle) {
-            uint source=faceIds[frame.first[h.instance_id]+h.primitive_id];
-            result=float4(h.distance,float((source<<3u) | h.instance_id),0.f,1.f);
+            uint owner=frame.first[h.instance_id];
+            uint source=faceIds[(owner>>3u)+h.primitive_id];
+            result=float4(h.distance,float((source<<3u) | (owner&7u)),0.f,1.f);
         }
     }
     hit.write(result,at);
@@ -72,8 +78,8 @@ struct Instance{
     float matrix[12]; // Four contiguous columns of a packed affine transform.
     uint32_t model, wing, splitter, mask;
 };
-struct Constants{float eye[4];uint32_t first[8];};
-static_assert(sizeof(Instance)==64&&sizeof(Face)==48&&sizeof(Node)==32&&sizeof(Constants)==48);
+struct Constants{float eye[4];uint32_t first[MaxInstances];};
+static_assert(sizeof(Instance)==64&&sizeof(Face)==48&&sizeof(Node)==32&&sizeof(Constants)==144);
 struct Scene{
     id<MTLDevice> device;
     id<MTLComputePipelineState> ray;
@@ -104,7 +110,7 @@ struct Scene{
         models=header[1];
         size_t offset=(models+4)*sizeof(int32_t);
         if(offset>bytes)return false;
-        library.resize((models+1)*Options);
+        library.resize((models+1)*Options+models*Panels);
         auto roots=reinterpret_cast<const int32_t*>(blob+8);
         int n=roots[models],m=roots[models+1];
         if(n<=0||m<=0||m>2000000||offset+sizeof(Node)*n+sizeof(Face)*m!=bytes)return false;
@@ -119,8 +125,10 @@ struct Scene{
         for(unsigned car=0;car<models;++car) {
             int first=roots[car],end=roots[car+1];
             if(first<0||end<=first||end>n)return false;
-            for(unsigned kit=0;kit<(car==Spider?2*Options:Options);++kit){
-                auto& dst=library[bodyIndex(car,kit,models)];
+            const unsigned bodies=car==Spider?2*Options:Options;
+            for(unsigned kit=0;kit<bodies+Panels;++kit){
+                bool attachment=kit>=bodies;
+                auto& dst=library[attachment?accessory(car,kit-bodies,models):bodyIndex(car,kit,models)];
                 dst.first=uint32_t(mapping.size());
                 v.clear();
                 for(int j=first;j<end;++j){
@@ -131,14 +139,22 @@ struct Scene{
                     for(int f=begin;f<stop;++f) {
                         const auto& t=faces[f];
                         unsigned slot=unsigned(t.b[3]);
-                        if(slot && (slot<4?slot!=(kit%3)+1:(slot==4?kit%Options<3:kit<Options)))continue;
+                        // Slots 4 and 5 remain the legacy front lip and
+                        // removable roof. New pairs are nose, sill, tail.
+                        if(attachment){
+                            unsigned part=kit-bodies;
+                            if(slot!=6+part&&!(slot==4&&part<2))continue;
+                        }else if(slot && (slot<4?slot!=(kit%3)+1:(slot!=5||kit<Options)))continue;
                         mapping.push_back(f);
                         v.push_back({t.a[0],t.a[1],t.a[2]});
                         v.push_back({t.a[0]+t.b[0],t.a[1]+t.b[1],t.a[2]+t.b[2]});
                         v.push_back({t.a[0]+t.c[0],t.a[1]+t.c[1],t.a[2]+t.c[2]});
                     }
                 }
-                if(v.empty())return false;
+                if(v.empty()){
+                    if(attachment)continue;
+                    return false;
+                }
                 auto geo=[MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
                 geo.vertexBuffer=[d newBufferWithBytes:v.data() length:v.size()*sizeof(Vertex) options:MTLResourceStorageModeShared];
                 geo.vertexStride=sizeof(Vertex);
@@ -174,24 +190,34 @@ struct Work {
     bool encode(id<MTLCommandBuffer> cb) {
         auto& group=*scene;
         auto dev=group.device;
-        MTLAccelerationStructureInstanceDescriptor list[MaxCars]{};
-        auto refs=[NSMutableArray<id<MTLAccelerationStructure>> arrayWithCapacity:count];
+        MTLAccelerationStructureInstanceDescriptor list[MaxInstances]{};
+        auto refs=[NSMutableArray<id<MTLAccelerationStructure>> arrayWithCapacity:count*4];
+        unsigned instances=0;
         for(unsigned i=0;i<count;i++) {
             Instance& v=data[i];
-            auto& record=group.library[bodyIndex(v.model,v.wing+3*(v.splitter&3),group.models)];
-            [refs addObject:record.accel];
-            params.first[i]=record.first;
-            auto& item=list[i];
-            memcpy(&item.transformationMatrix,v.matrix,sizeof(v.matrix));
-            item.mask=v.mask;
-            item.options=MTLAccelerationStructureInstanceOptionOpaque;
-            item.accelerationStructureIndex=i;
+            auto add=[&](unsigned index){
+                auto& record=group.library[index];
+                if(!record.accel)return;
+                [refs addObject:record.accel];
+                params.first[instances]=(record.first<<3u)|i;
+                auto& item=list[instances];
+                memcpy(&item.transformationMatrix,v.matrix,sizeof(v.matrix));
+                item.mask=v.mask;
+                item.options=MTLAccelerationStructureInstanceOptionOpaque;
+                item.accelerationStructureIndex=instances++;
+            };
+            add(bodyIndex(v.model,v.wing+((v.splitter&2u)?Options:0),group.models));
+            for(unsigned j=0;j<3;j++){
+                unsigned style=(v.splitter>>(2+2*j))&3u;
+                if(j==0&&style==0)style=v.splitter&1u;
+                if(style==1||style==2)add(accessory(v.model,j*2+style-1,group.models));
+            }
         }
-        transforms=[dev newBufferWithBytes:list length:sizeof(list[0])*count options:MTLResourceStorageModeShared];
+        transforms=[dev newBufferWithBytes:list length:sizeof(list[0])*instances options:MTLResourceStorageModeShared];
         auto inst=[MTLInstanceAccelerationStructureDescriptor descriptor];
         inst.instancedAccelerationStructures=refs;
         inst.instanceDescriptorBuffer=transforms;
-        inst.instanceCount=count;
+        inst.instanceCount=instances;
         auto sizes=[dev accelerationStructureSizesWithDescriptor:inst];
         if(!group.top||group.top.size<sizes.accelerationStructureSize)
             group.top=[dev newAccelerationStructureWithSize:sizes.accelerationStructureSize];
@@ -331,6 +357,14 @@ int main(){
         auto queue=[d newCommandQueue];
         for(unsigned k=0;k<h->models;++k){
             job.data[1].model=k;
+            // Include lower parts on both cars. The second body can have
+            // a nontrivial instance ID but must still return vehicle 1.
+            unsigned variant=1+(k&1u);
+            for(unsigned i=0;i<2;i++){
+                job.data[i].wing=(k+i)%3;
+                job.data[i].splitter=1u|(variant<<2u)|((3u-variant)<<4u)|(variant<<6u);
+                if(k==Spider&&i==1)job.data[i].splitter|=2u;
+            }
             auto cb=[queue commandBuffer];
             if(!job.encode(cb))return 3;
             [cb commit];[cb waitUntilCompleted];

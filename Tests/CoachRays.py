@@ -35,7 +35,7 @@ def decode(path):
         assert not f.read(1)
         assert np.isfinite(tri).all()
         assert np.all(np.isin(tri[:,3],np.arange(1,13)))
-        assert np.all(np.isin(tri[:,7],np.arange(6)))
+        assert np.all(np.isin(tri[:,7],np.arange(12)))
         assert (tri[:,-1]==0).all()
         assert start[0]==0 and np.all(np.diff(start)>0)
     p=np.stack([tri[:,:3],tri[:,:3]+tri[:,4:7],tri[:,:3]+tri[:,8:11]],axis=1)
@@ -65,11 +65,12 @@ def source(name):
     # Compare to visible, unmodified Blender geometry. Omit optional parts
     # from the silhouette, but include them in the nearest-surface check.
     v=[];idx=[];ref=[];offset=0
-    for obj in (name,'Wheelhouses'):
+    for obj in (name,'Wheelhouses','RoadKits'):
         for label,s,p,ix in chunks(obj):
             if obj=='Wheelhouses' and label!=name:continue
+            if obj=='RoadKits' and not label.startswith(name+'-'):continue
             if label=='Roundel' or s in ('Dials','SweepA','SweepB','Telemetry'):continue
-            static=not(label in ('Spoiler','Blade','Splitter') or label.startswith('Hardtop '))
+            static=obj!='RoadKits' and not(label in ('Spoiler','Blade','Splitter') or label.startswith('Hardtop '))
             if static:ref.append(p[ix])
             if label.startswith(('Steer','Cabin','Mirror','Dial')):continue
             v.append(p);idx.append(ix+offset)

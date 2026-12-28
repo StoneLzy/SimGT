@@ -6,14 +6,14 @@ namespace SimGT
     public sealed partial class ClubGame
     {
         void Brand(float x,float y,float scale=1){
-            Image(Motif("Logotype"),x,y+7*scale,151*scale,26.05f*scale,porcelain);
+            Image(Motif("SimGT"),x,y+scale,151*scale,38.14737f*scale,Color.white);
         }
         void Chrome(string title=null,string section=null,bool close=true){
             bool shop=page==Page.World||page==Page.Region||page==Page.Profile||page==Page.Grid||page==Page.Dealer||page==Page.Garage||page==Page.Parts||page==Page.Races||page==Page.Archive||page==Page.Cup||page==Page.Setup||page==Page.Credits;
+            shop|=page==Page.Academy||page==Page.Guides;
             float left=-edgeX,top=-edgeY,width=1920+edgeX*2;
-            Image(fadeDown,left,top,width,169+edgeY,Shade(.664f));
-            Image(fadeUp,left,938,width,142+edgeY,Shade(.663f));
-            if(shop)Image(fadeDown,left,top,width,132+edgeY,A(carbon,.848f));
+            Image(fadeDown,left,top,width,shop?153+edgeY:174+edgeY,A(carbon,shop?.89f:.76f));
+            Image(fadeUp,left,938,width,142+edgeY,A(carbon,.805f));
             float v=shop?43:57;
             Brand(71,v-20,.93f);
             if(title!=null){
@@ -26,7 +26,7 @@ namespace SimGT
 
                 bool tap=Hit(new Rect(64,997,166,64),out bool hot);
                 float k=Hover(hot,tap);
-                if(k>0)Panel(64,1006,130,47,23,Snow(.126f*k));
+                if(k>0)Panel(64,1006,130,47,11,Snow(.126f*k));
                 KeyHint(76,1013,controls.withPad?"B":"ESC","返回",53);
                 if(tap)Back();
             }
@@ -84,11 +84,25 @@ namespace SimGT
                 Dot(x+19*s,y+18*s,4.87f*s,c);
             }
         }
+        bool darkRoom,priorLampState;
+        void SetDarkRoom(bool dark){
+            if(darkRoom==dark)return;
+            darkRoom=dark;
+            if(dark)priorLampState=display.LowBeam;
+            if(display.LowBeam!=(dark||priorLampState))display.ToggleLights();
+            if(!dark)rig.RoomLights(false);
+        }
+        void ToggleDisplayLamps(){
+            display.ToggleLights();sound.Cue(ClubCue.Relay);
+        }
         void StudioScreen(){
             if(hidden)return;
             Chrome("全景赏车",Current.make+"     "+Current.name.ToUpperInvariant()+"    /    "+Current.year);
             KeyHint(295,1013,controls.withPad?"↓":"H","隐藏界面",50);
-            if(Button(1242,893,198,58,display.LowBeam?"关闭近光灯":"开启近光灯"))display.ToggleLights();
+            KeyHint(508,1013,controls.withPad?"X":"R","展厅照明",49);
+            KeyHint(726,1013,controls.withPad?"LS + Y":"L","近光灯",controls.withPad?88:49);
+            if(Button(1024,893,198,58,darkRoom?"恢复展厅灯":"关灯赏车",darkRoom))SetDarkRoom(!darkRoom);
+            if(Button(1242,893,198,58,display.LowBeam?"关闭近光灯":"开启近光灯"))ToggleDisplayLamps();
             if(Button(1460,893,173,58,"前方视角")){
                 director.azimuth=37;director.elevation=9.5f;director.radius=7.46f;rotate=false;
             }

@@ -20,7 +20,7 @@ Shader "SimGT/Atmosphere"
                 return o;
             }
             half4 frag(skyV i):SV_Target {
-                if(_InStudio>.5)return half4(.241,.26,.293,1);
+                if(_InStudio>.5)return half4(lerp(float3(.241,.26,.293),float3(.003,.004,.007),_StudioDark),1);
                 float3 c=skyColour(normalize(i.d));
                 return half4(lerp(c,float3(.241,.26,.293),_InStudio),1);
             }

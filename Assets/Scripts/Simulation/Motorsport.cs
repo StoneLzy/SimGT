@@ -6,7 +6,7 @@ namespace SimGT
 {
     // These IDs are saved in season progress. Rosters use the same immutable
     // model numbers as the garage. The open series keeps the original route.
-    public sealed class Championship
+    public sealed partial class Championship
     {
         public readonly string title,category;
         public readonly int target;
@@ -21,7 +21,7 @@ namespace SimGT
             this.title=title;this.category=category;target=pp;models=list;tracks=track;
             this.laps=laps;this.weather=weather;this.hours=hours;
         }
-        public static readonly Championship[] All={
+        public static readonly Championship[] All=WithInvitations(new Championship[]{
             new Championship("俱乐部巡回杯","CLUB SERIES",0,Array.Empty<int>(),
                 new[]{0,1,3,2},new[]{2,3,2,2},
                 new[]{Sky.Day,Sky.Day,Sky.Rain,Sky.Day},
@@ -74,7 +74,7 @@ namespace SimGT
                 new[]{7,5,8,6},new[]{3,2,3,2},
                 new[]{Sky.Cloudy,Sky.Day,Sky.Showers,Sky.Dynamic},
                 new[]{DayPart.Noon,DayPart.Morning,DayPart.Dusk,DayPart.Cycle}),
-        };
+        });
         public static Championship Get(int id)=>All[Limit(id,0,All.Length-1)];
     }
 
@@ -91,12 +91,12 @@ namespace SimGT
         }
         public static int[] Roster(int car,int cup,int count){
             var group=Championship.Get(cup);
-            int size=group.Open?Limit(count,1,8):group.Count;
+            int size=group.Open?Limit(count,1,8):group.RegisteredCount(car,count);
             if(!group.Allows(car))throw new ArgumentException("Ineligible car for "+group.category);
             var ids=new int[size];ids[0]=car;
             if(!group.Open){
                 int j=1;
-                foreach(int id in group.models)if(id!=car)ids[j++]=id;
+                for(int i=0;i<size;i++)if(group.models[i]!=car)ids[j++]=group.models[i];
                 return ids;
             }
             var model=Model.All[car];
@@ -106,61 +106,92 @@ namespace SimGT
                     if(Array.IndexOf(ids,j,0,i)>=0)continue;
                     var rival=Model.All[j];
                     float score=Abs(ratings[j]-ratings[car])+Min(14,Abs(model.year-rival.year)*.42f);
-                    if(rival.Competition!=model.Competition)score+=124;
+                    score+=GTClasses.Separation(model.file,rival.file);
                     if(score<best){pick=j;best=score;}
                 }
                 ids[i]=pick;
             }
             return ids;
         }
-        public static float Target(Setup setup,int cup){
+        public static float Target(Setup setup,int cup,int preferredDry=-1){
             var group=Championship.Get(cup);
             if(!group.Open&&cup<10)return group.target;
             var dry=setup.Copy();
-            if(Compound.All[dry.tyre].rain)dry.tyre=Setup.Factory(dry.car).tyre;
+            if(Compound.All[dry.tyre].rain)
+                dry.tyre=group.Invitation&&(uint)preferredDry<Compound.All.Length&&!Compound.All[preferredDry].rain?
+                    preferredDry:Setup.Factory(dry.car).tyre;
             float value=new Spec(dry).PP;
             // The historic field includes a 34 PS Beetle. Homologate the
             // opposition once at sign-on, never by a driver's race position.
-            return group.Open?value:Clamp(value+4,group.target-43,group.target);
+            return group.Open||group.Invitation?value:Clamp(value+4,group.target-43,group.target);
         }
         // Search a progression of legal garage builds. A small distance to
         // the nominal rating is preferable to an extreme tyre mismatch.
-        public static Setup Opponent(int model,int id,float target,Sky sky,int cup=0){
-            Setup chosen=null;var raw=Setup.Factory(model);
-            float best=float.MaxValue;
-            float aim=target+((id*3)%7-3)*2.3f;
+        static int Dry(bool race,int step)=>(int)(race?
+            (step<0?Tyre.Hard:step>0?Tyre.Soft:Tyre.RaceMedium):
+            (step==-3?Tyre.ComfortHard:step==-2?Tyre.ComfortSoft:step==-1?Tyre.SportHard:step==0?Tyre.Sport:
+             step==1?Tyre.SportSoft:step==2?Tyre.RaceMedium:Tyre.Soft));
+        // Cache only immutable, factory-derived AI test results. No Setup
+        // objects or user tunes are shared between weekends. Each cell has
+        // the same value even when two offline simulations fill it at once.
+        const int Stages=13,ModCells=Stages*5,TrimCells=121,Variants=ModCells+4*TrimCells;
+        static readonly float[] catalogue=new float[Model.All.Length*Variants];
+        static Setup Build(int model,int stage,int step,int cut){
+            var t=Setup.Factory(model);
             bool race=Model.All[model].Competition;
-            for(int i=0;i<13;i++){
-                var t=raw.Copy();
-                t.ecu=Math.Min(3,(i+2)/4);t.intake=Math.Min(3,i/4);
-                t.exhaust=Math.Min(3,(i+1)/4);t.turbo=Math.Min(3,i/4);
-                t.brakes=Math.Min(3,(i+2)/4);t.weight=Math.Min(3,i/3);
-                t.flywheel=Math.Min(3,i/5);t.cooling=Math.Min(2,i/6);
-                if(i>=6&&!race){t.splitter=1;t.wing=i>9?2:1;}
-                for(int step=-1;step<=1;step++){
-                    t.tyre=Compound.Order[(race?7:4)+step];
-                    float difference=Abs(new Spec(t).PP-aim)+Abs(step)*2.9f+i*.23f;
+            t.tyre=Dry(race,step);
+            if(cut<0){
+                t.ecu=Math.Min(3,(stage+2)/4);t.intake=Math.Min(3,stage/4);
+                t.exhaust=Math.Min(3,(stage+1)/4);t.turbo=Math.Min(3,stage/4);
+                t.brakes=Math.Min(3,(stage+2)/4);t.weight=Math.Min(3,stage/3);
+                t.flywheel=Math.Min(3,stage/5);t.cooling=Math.Min(2,stage/6);
+                if(stage>=6&&!race){t.splitter=1;t.wing=stage>9?2:1;}
+            }else{
+                int maxCut=Model.All[model].Electric?50:80;
+                t.powerCut=Math.Min(cut,50);t.restrictor=Math.Max(Math.Min(cut,maxCut)-50,0);
+                t.ballast=Math.Max(0,cut-maxCut)*5;
+            }
+            return t;
+        }
+        static float Rating(int model,int stage,int step,int cut){
+            int cell=model*Variants+(cut<0?stage*5+step+1:ModCells+(step+3)*TrimCells+cut);
+            float pp=catalogue[cell];
+            if(pp==0)catalogue[cell]=pp=new Spec(Build(model,stage,step,cut)).PP;
+            return pp;
+        }
+        public static Setup Opponent(int model,int id,float target,Sky sky,int cup=0){
+            int stage=0,tyre=0,cut=-1;
+            float best=float.MaxValue;
+            bool invite=Championship.Get(cup).Invitation;
+            float aim=target+((id*3)%7-3)*(invite?1.2f:2.3f);
+            bool race=Model.All[model].Competition;
+            for(int i=0;i<Stages;i++){
+                int maxStep=invite&&!race&&i>=8&&aim>ratings[model]+65?3:1;
+                for(int step=-1;step<=maxStep;step++){
+                    float difference=Abs(Rating(model,i,step,-1)-aim)+Abs(step)*2.9f+i*.23f;
                     if(difference>=best)continue;
-                    chosen=t.Copy();best=difference;
+                    stage=i;tyre=step;best=difference;
                 }
             }
-            if(cup>=10&&ratings[model]>aim){
+            if((cup>=10||cup==0&&race)&&ratings[model]>aim){
                 // Cut torque first, then add an inlet restrictor for the
                 // widest power spreads. Both parts are available in the shop.
-                for(int step=-1;step<=0;step++){
-                    var t=raw.Copy();
-                    t.tyre=Compound.Order[(race?7:4)+step];
-                    int lo=0,hi=Model.All[model].Electric?50:80;
+                int maxCut=Model.All[model].Electric?50:80;
+                int minStep=-1;
+                if(invite&&!race&&aim<ratings[model]-90)
+                    minStep=aim<ratings[model]-160?-3:-2;
+                for(int step=minStep;step<=0;step++){
+                    int lo=0,hi=maxCut+(invite?40:0);
                     while(lo<=hi){
                         int k=(lo+hi)/2;
-                        t.powerCut=Math.Min(k,50);t.restrictor=Math.Max(k-50,0);
-                        float delta=new Spec(t).PP-aim;
+                        float delta=Rating(model,0,step,k)-aim;
                         float score=Abs(delta)+Abs(step)*1.1f+k*.015f;
-                        if(score<best){chosen=t.Copy();best=score;}
+                        if(score<best){cut=k;tyre=step;best=score;}
                         if(delta>0)lo=k+1;else hi=k-1;
                     }
                 }
             }
+            var chosen=Build(model,stage,tyre,cut);
             chosen.tyre=Weather.GridTyre(sky,chosen.tyre);
             chosen.paint=Colours[id];chosen.rimPaint=id%3;
             chosen.stripes=(id+1)%5;chosen.accent=id%2==0?2:1;chosen.number=12+id*9;

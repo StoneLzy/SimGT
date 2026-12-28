@@ -174,26 +174,12 @@ def wheel():
     cal.rounded((.023,-.152,.031),(.102,.061,.166),.021,0xd72c1d,axes(-.169),3)
     cal.label('R2',(.075,-.156,.041),Z*.08,-Y*.019,ice,True)
     ty.bake();tr.bake();rotor.bake();cal.bake()
-    for k in range(4):
-        rim=mesh('Rim'+str(k),'Rim','Forged '+str(k+1))
-        col=0xd3d6db
-        rim.lathe(O,X,[(-.106,.22),(-.104,.232),(.102,.232),(.119,.239),(.123,.234),(.122,.223),(.111,.217),(.099,.217),(-.102,.216),(-.106,.22)],col,64)
-        rim.cyl(X*.059,X*.1,.073,col,36)
-        rim.cyl(X*.098,X*.106,.031,0x37383b,24)
-        rim.lathe(O,X,[(.106,.022),(.1065,.025),(.106,.028)],chrome,30)
-        count=(5,6,10,5)[k]
-        for a in ring(count):
-            for arm in ([-1,1] if k in [0,3] else [0]):
-                rows=[]
-                for f in seq(0,1,6):
-                    r=mix(.046,.224,f)
-                    t=a+arm*(.054+.11*smoothstep((f-.343)*1.68))+(f*f*.144 if k in (2,3) else 0)
-                    u=Y*sin(t)+Z*cos(t);v=Y*cos(t)-Z*sin(t)
-                    width=mix([.023,.037,.016,.039][k],[.011,.025,.009,.015][k],f)
-                    p=u*r+X*(.092+.021*f+.009*sin(f*pi))
-                    rows.append([p+v*h*width+X*x for h,x in [(-1,-.024),(-1,-.002),(-.77,.003),(.73,.003),(1,-.002),(1,-.024),(-1,-.024)]])
-                rim.grid(rows,col)
-        rim.bake()
+    from forgings import designs,forge
+    for k in range(len(designs)):
+        for level,suffix in enumerate(('', 'Tour', 'Field')):
+            rim=mesh('Rim'+str(k)+suffix,'Rim','Forged '+str(k+1))
+            forge(rim,k,level)
+            rim.bake()
     bolts=mesh('Bolts','Metal','Hub')
     for a in ring(5):
         p=Y*(.051*sin(a))+Z*(.051*cos(a))

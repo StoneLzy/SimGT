@@ -6,6 +6,7 @@
 /tmp/
 /[Oo]bj/
 /Builds/
+/Media/
 /Logs/
 /UserSettings/
 /MemoryCaptures/
@@ -76,3 +77,9 @@ __pycache__/
 !/Docs/Media/Light/NightPass.png
 !/Docs/Media/Light/TokyoStorm.png
 !/Docs/Media/Light/DaytonaAfter.png
+!/Docs/Media/Light/FujiTandem.jpg
+!/Docs/Media/Light/AcademyGhost.jpg
+!/Docs/Media/Light/TunerSalon.jpg
+!/Docs/Media/Light/TeamRadio.jpg
+!/Docs/Media/Light/GTInvitation.jpg
+!/Docs/Release-v1.0.md

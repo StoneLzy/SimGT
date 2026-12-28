@@ -13,6 +13,10 @@ namespace SimGT
     {
         internal static ViewTrace current;
         internal double pose,scene,camera,sky,lamps,probe,rear,floor,rays;
+        // Nested inside rays_ms. A new Metal target has a synchronous
+        // native hand-off; measure that separately from command submission.
+        internal int cropW,cropH,rayW,rayH,receivers;
+        internal double allocateMs,executeMs;
         internal void Write(StringBuilder csv,double start,double end){
             double last=start;
             double Step(double tick){
@@ -20,9 +24,11 @@ namespace SimGT
                 double ms=(tick-last)*1000;last=tick;
                 return ms;
             }
-            csv.AppendFormat(CultureInfo.InvariantCulture,",{0:F3},{1:F3},{2:F3},{3:F3},{4:F3},{5:F3},{6:F3},{7:F3},{8:F3},{9:F3}\n",
+            csv.AppendFormat(CultureInfo.InvariantCulture,",{0:F3},{1:F3},{2:F3},{3:F3},{4:F3},{5:F3},{6:F3},{7:F3},{8:F3},{9:F3}",
                 Step(pose),Step(scene),Step(camera),Step(sky),Step(lamps),Step(probe),
                 Step(rear),Step(floor),Step(rays),Step(end));
+            csv.AppendFormat(CultureInfo.InvariantCulture,",{0},{1},{2},{3},{4},{5:F3},{6:F3}\n",
+                cropW,cropH,rayW,rayH,receivers,allocateMs,executeMs);
         }
     }
 
@@ -320,7 +326,7 @@ namespace SimGT
 #else
         static int SGPresentation()=>-1;
 #endif
-        IEnumerator TestInterval(string label,int n,bool lap=false){
+        IEnumerator TestInterval(string label,int n,bool lap=false,FleetMeter render=null){
             if(!lap)yield return WaitFrames(42);
             var ms=new float[n];
             var seconds=new float[n];
@@ -357,6 +363,7 @@ namespace SimGT
                 focus[v]=Application.isFocused;
                 state[v]=SGPresentation();
                 seconds[v]=ReplayView?reelTime:race!=null?race.time:0;
+                render?.Read(v,ms[v],samples[v].gpuFrameTime,seconds[v],rig.camera,cars);
                 station[v]=frame!=null?frame[Watch].station:0;
                 lastTime=nowTime;
             }
@@ -368,7 +375,7 @@ namespace SimGT
             var csv=new StringBuilder(240+v*106);
             csv.Append("unix_ms,frame_ms,time_s,station_m,unity_cpu_ms,main_ms,render_ms,present_wait_ms,gpu_ms,focus,active,visible,timing_id,pacing_ms,engine_start_ms,input_sim_ms,view_ms,gc_count");
             csv.Append(",before_update_ms,after_update_ms,audio_events,device_changed,output_hz,clip_rebuilt,audio_offset_ms,drive_reopen_ms,music_restore_ms");
-            csv.Append(",primary_ms,after_primary_ms,poses_ms,scene_ms,camera_ms,sky_ms,lamps_ms,probe_ms,rear_ms,floor_ms,rays_ms,effects_ms\n");
+            csv.Append(",primary_ms,after_primary_ms,poses_ms,scene_ms,camera_ms,sky_ms,lamps_ms,probe_ms,rear_ms,floor_ms,rays_ms,effects_ms,crop_w,crop_h,ray_w,ray_h,receiver_mask,ray_alloc_ms,ray_submit_ms\n");
             double t=utc;
             int late=0,stall=0;
             for(int i=0;i<v;i++){

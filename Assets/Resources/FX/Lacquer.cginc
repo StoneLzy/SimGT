@@ -3,6 +3,7 @@
 
 sampler2D _PaintLight,_Resin;
 float _FlakesReady,_Aluminium;
+float4 _CoatTuning;
 // A 284.16 mm tile in object space. The two slopes perturb only the film
 // surface, not the base colour or the normals used for casting shadows.
 float3 sprayFilm(float3 p,float3 n,float3 h,float pitch,out float energy){
@@ -53,7 +54,7 @@ float3 plated(float3 colour,float3 pos,float3 r,float4 hit,float3 key,
 
 float filmRoughness(float mode,float wet){
     float dry=mode==2.?.445:mode==4.?.085:mode==1.?.106:mode==3.?.101:lerp(.086,.104,_Aluminium);
-    return lerp(dry,.084,wet);
+    return lerp(clamp(dry+_CoatTuning.x,.048,.62),.084,wet);
 }
 
 float3 lacquer(float3 pigment,float3 pearl,float3 pos,float3 local,float3 panel,float3 n,float3 v,float3 r,
@@ -61,7 +62,7 @@ float3 lacquer(float3 pigment,float3 pearl,float3 pos,float3 local,float3 panel,
                float ao,float wet,float minLod,float mode,float pixel){
     bool matte=mode==2.;
     bool iridescent=mode==3.;
-    float metal=mode==1.?.927:matte?.014:iridescent?.831:_Aluminium;
+    float metal=_CoatTuning.y>.5?_Aluminium:mode==1.?.927:matte?.014:iridescent?.831:_Aluminium;
     float baseNv=saturate(dot(panel,v));
     float off=1.-baseNv;
     float flop=off*off;

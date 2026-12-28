@@ -109,15 +109,10 @@ namespace SimGT
                 x+94,y+43,w-309,24,16,hot?RadioAccent:mistGrey,false);
             Panel(x+95,y+71,w-315,2,1,Snow(.18f));
             Panel(x+95,y+71,(w-315)*music.Fraction,2,1,RadioAccent);
-            if(music.External){
-                if(PlayerKey(x+w-159,y+42,ClubMusic.Previous,music.Ready))MusicCommand(ClubMusic.Previous);
-                if(PlayerKey(x+w-98,y+42,ClubMusic.Toggle,!music.Waiting))MusicCommand(ClubMusic.Toggle);
-                if(PlayerKey(x+w-37,y+42,ClubMusic.Next,music.Ready))MusicCommand(ClubMusic.Next);
-            }else{
-                Letter(MusicClock(music.Seconds),x+w-197,y+25,56,34,18,frost,Align.C);
-                PlayingMark(x+w-129,y+42,32);
-                if(PlayerKey(x+w-49,y+42,ClubMusic.Toggle))MusicCommand(ClubMusic.Toggle);
-            }
+            bool seek=!music.External||music.Ready;
+            if(PlayerKey(x+w-159,y+42,ClubMusic.Previous,seek))MusicCommand(ClubMusic.Previous);
+            if(PlayerKey(x+w-98,y+42,ClubMusic.Toggle,!music.Waiting))MusicCommand(ClubMusic.Toggle);
+            if(PlayerKey(x+w-37,y+42,ClubMusic.Next,seek))MusicCommand(ClubMusic.Next);
             opacity=keep;
             if(tune)OpenRadio();
         }
@@ -154,14 +149,14 @@ namespace SimGT
             Letter(MusicClock(music.Seconds),left,480,140,29,17,frost);
             Letter(music.Duration>0?MusicClock(music.Duration):"–:––",left+span-140,480,140,29,17,frost,Align.R);
             PlayingMark(left+5,541,35);
-            bool active=apple?music.Ready:!InEvent;
-            if(PlayerKey(1325,541,ClubMusic.Previous,active&&apple,1.19f))MusicCommand(ClubMusic.Previous);
+            bool active=apple?music.Ready:!InEvent||!InStudy&&!race.demo;
+            if(PlayerKey(1325,541,ClubMusic.Previous,active,1.19f))MusicCommand(ClubMusic.Previous);
             if(PlayerKey(1420,541,ClubMusic.Toggle,active,1.32f))MusicCommand(ClubMusic.Toggle);
-            if(PlayerKey(1515,541,ClubMusic.Next,active&&apple,1.19f))MusicCommand(ClubMusic.Next);
+            if(PlayerKey(1515,541,ClubMusic.Next,active,1.19f))MusicCommand(ClubMusic.Next);
 #if UNITY_STANDALONE_WIN
-            Word("原创音乐在主页、车库与展厅播放，进入赛道时淡出。",left,600,21,pearl,span);
+            Word("主页和赛道分别轮播原创音乐，起步后切入行车曲目。",left,600,21,pearl,span);
             Word("在「原创音乐」中调整音量，不影响比赛音效。",left,647,19,cloud,span);
-            if(Button(left,717,span,62,"从头播放",false,active,21))MusicCommand(ClubMusic.Previous);
+            if(Button(left,717,span,62,"从头播放",false,active,21))music.RestartSong();
 #else
             if(apple&&music.Ready){
                 int v=Mathf.Max(0,music.Volume);
@@ -171,7 +166,7 @@ namespace SimGT
             }else{
                 bool deny=apple&&music.State==ClubMusic.Mode.Denied;
                 Word(apple?deny?"请在系统设置的「隐私与安全性」中打开「自动化」。":"连接后可在比赛和回放中继续播放音乐。":
-                    InEvent?"原创音乐只在主页与展厅等菜单播放。":"原创音乐会在进入赛道时淡出。",left,600,21,pearl,span);
+                    InStudy?"驾照教学期间暂停原创音乐。":"主页和赛道分别轮播原创音乐，起步后切入行车曲目。",left,600,21,pearl,span);
                 Word(deny?"允许 SimGT 控制音乐，然后点重新连接。":
                     "连接 Apple Music 时，macOS 会询问是否允许控制音乐 App。",left,647,19,cloud,span);
                 if(Button(left,717,apple?367:span,62,music.Waiting?"正在连接…":apple?"重新连接":"连接 Apple Music",true,!music.Waiting,21))music.UseMusic();

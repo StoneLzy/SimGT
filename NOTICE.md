@@ -11,3 +11,13 @@ SimGT 是一款独立赛车游戏。商标、车型设计和赛道名称归各�
 - [ODbL 赛道数据库和转换资料](Assets/StreamingAssets/Notices/CourseData)
 
 SimGT is an independent project. No additional open-source license has been granted for original project material. Third-party works remain subject to their own terms. See the credits and notices linked above. The Apple Music integration controls the user's local Music app. No Apple Music library or account data is included.
+
+## v2.0.0 的非商业发布
+
+本版本免费分发。游戏包含按 CC BY 4.0、CC BY-NC 4.0 和 CC BY-NC-SA 4.0 等许可提供的作品。作者、来源、修改内容、上游署名与适用许可逐项记录在[作品清单](Docs/Sources.md)。带有相同方式共享要求的作品，其改编部分继续使用相同许可。原始创作者提供的授权不代表汽车厂商或其他权利人的背书。
+
+- [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)
+- [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+
+游戏内的 `StreamingAssets/Notices` 同样包含作品清单、字体许可、音源说明和赛道数据。Windows 与 macOS 版均不包含个人存档、Apple Music 曲库、账号信息或原始下载的 GLB 文件。

@@ -5,6 +5,7 @@
 #include "AutoLight.cginc"
 float4 _SunDir, _SunEnergy, _SkyEnergy, _BounceEnergy, _Mist, _Climate;
 float _InStudio, _EnvPass, _ReflectPass, _GuideOn, _PhotoExposure;
+float _StudioDark;
 float3 _ProbeOrigin, _LookFocus;
 float4 _FaceCentres[6];
 float3 _ProbeRoad;
@@ -84,7 +85,18 @@ float3 ceilingBand(float3 p,float3 n,float3 centre,float3 axis,float3 tint,float
 float3 atelierIrradiance(float3 p,float3 n){
     float3 y=float3(0,-1,0);
     float3 irradiance=0.;
-    if(_InStudio>1.5){
+    // The inspection bay keeps two flagged overhead strips and the
+    // return from the side curtains. The taller pavilion needs more
+    // flux to preserve the same roof and shoulder contours.
+    if(_StudioDark>.5){
+        float gallery=step(1.5,_InStudio);
+        float height=lerp(5.02,7.561,gallery);
+        float3 soft=ceilingBand(p,n,float3(lerp(-1.72,-2.45,gallery),height,-.18),y,float3(1.35,1.59,1.97),6.7);
+        float3 rim=ceilingBand(p,n,float3(lerp(1.38,2.85,gallery),height,.19),y,float3(1.99,1.86,1.68),4.52);
+        float3 left=ceilingBand(p,n,float3(-7.9,2.31,-3),float3(1,0,0),float3(.59,.68,.88),24.);
+        float3 right=ceilingBand(p,n,float3(9.4,3.468,1.8),float3(-1,0,0),float3(.69,.73,.81),35.);
+        irradiance=(soft+rim)*lerp(1.,2.04,gallery)+left+right;
+    }else if(_InStudio>1.5){
         float3 dome=ceilingBand(p,n,float3(0,7.89,0),y,float3(1.33,1.405,1.589),72.);
         float3 boxes=ceilingBand(p,n,float3(-2.45,7.561,-.14),y,float3(13.87,13.21,12.19),10.61)
                     +ceilingBand(p,n,float3(2.85,7.561,.31),y,float3(10.45,11.37,12.68),5.34)

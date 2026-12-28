@@ -63,6 +63,17 @@ namespace SimGT
                 frames++;
             }
             valid&=LensBands==0&&switches==24&&mirrors>0;
+            // A chase preset must survive a camera swing and still restore
+            // the original showroom mesh, including every trim and rim.
+            SelectMesh(true,Eye(4.2f),focal,true,false,true);
+            int chase=LensBands;
+            valid&=(chase&0xaa)==0&&BindingsCorrect();
+            for(int step=0;step<12;step++){
+                SelectMesh(true,Eye(2.1f+.4f*step),focal*(.6f+.07f*step),true,false,true);
+                valid&=LensBands==chase&&BindingsCorrect();
+            }
+            SelectMesh(true,Vector3.zero,0);
+            valid&=DrawnBands==0&&LensBands==0&&BindingsCorrect();
             int toggles=0;
             foreach(float threshold in new[]{614,183,67,747,241,93,688,217,82,852,309,127}){
                 int index=toggles/3;

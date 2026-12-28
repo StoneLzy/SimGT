@@ -44,8 +44,8 @@ namespace SimGT
                 view=car;index=i;
                 side=i%2==1?1:-1;axle=i<2?1:-1;
                 var f=car.model;
-                track=(i<2?f.trackF:f.trackR)*.5f;
-                tyreWidth=i<2?f.widthF:f.widthR;radius=i<2?f.radiusF:f.radiusR;
+                track=(i<2?car.fit.trackF:car.fit.trackR)*.5f;
+                tyreWidth=i<2?car.fit.widthF:car.fit.widthR;radius=i<2?f.radiusF:f.radiusR;
                 frame=Group("Station "+i,root);
                 legs=station.Part(frame,"Overall");
                 chest=station.Part(legs,"Jacket");

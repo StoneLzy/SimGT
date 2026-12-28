@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using UnityEngine;
+
+namespace SimGT
+{
+    public sealed partial class ClubGame
+    {
+        // IMGUI creates its dynamic font atlas on the first use of each
+        // glyph, including inside CalcSize. Both drawing and fitting use the
+        // same advance widths here. Leave shaped/unknown text (driver names,
+        // music, input composition etc.) as a complete run for native layout.
+        sealed class MenuGlyphs
+        {
+            struct Letter
+            {
+                internal float advance;
+                internal Rect box,uv;
+            }
+            readonly Dictionary<int,Letter> letters;
+            readonly float[] baselines;
+            readonly Texture2D image;
+            readonly Material ink;
+            static readonly int pigment=Shader.PropertyToID("_Ink");
+
+            MenuGlyphs(BinaryReader input){
+                if(input.ReadUInt32()!=0x33544753)throw new InvalidDataException("Menu glyph version");
+                int width=input.ReadUInt16(),height=input.ReadUInt16(),em=input.ReadUInt16();
+                baselines=new float[input.ReadUInt16()];
+                int count=input.ReadInt32(),spread=input.ReadUInt16();
+                for(int i=0;i<baselines.Length;i++)baselines[i]=input.ReadSingle();
+                letters=new Dictionary<int,Letter>(count);
+                float scale=1f/em;
+                // Leave a short, transparent margin outside every stroke.
+                float pad=spread;
+                for(int i=0;i<count;i++){
+                    int key=input.ReadUInt16()<<16|input.ReadUInt16();
+                    float u=input.ReadUInt16(),v=input.ReadUInt16();
+                    float w=input.ReadByte(),h=input.ReadByte(),x=input.ReadSByte(),y=input.ReadSByte();
+                    letters.Add(key,new Letter{
+                        advance=input.ReadSingle(),
+                        box=new Rect((x-pad)*scale,(y-pad)*scale,w==0?0:(w+pad*2)*scale,(h+pad*2)*scale),
+                        uv=new Rect((u-pad)/width,(v-pad)/height,(w+pad*2)/width,(h+pad*2)/height)
+                    });
+                }
+                int total=width*height;
+                var raw=input.ReadBytes(total);
+                if(raw.Length!=total)throw new EndOfStreamException();
+                ink=VFX.Paint("MenuGlyphs");
+                ink.SetFloat("_Range",2*spread);
+                image=new Texture2D(width,height,TextureFormat.R8,false,true){
+                    name="Menu glyphs",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp
+                };
+                image.LoadRawTextureData(raw);
+                image.Apply(false,true);
+            }
+            internal void Dispose(){VFX.Drop(image);VFX.Drop(ink);}
+            internal static MenuGlyphs Load(){
+                if(!SystemInfo.SupportsTextureFormat(TextureFormat.R8)||SystemInfo.maxTextureSize<4096)return null;
+                var source=Resources.Load<TextAsset>("Style/MenuGlyphs");
+                if(!source)return null;
+                try{
+                    using var stream=new MemoryStream(source.bytes,false);
+                    using var input=new BinaryReader(new GZipStream(stream,CompressionMode.Decompress));
+                    return new MenuGlyphs(input);
+                }catch(Exception e){
+                    Debug.LogWarning("Falling back to platform fonts. "+e.Message);return null;
+                }finally{Resources.UnloadAsset(source);}
+            }
+
+            // Headline and Latin fonts are subsets. Match the weight of
+            // the complete CJK cut for mixed labels and missing glyphs.
+            bool Lookup(int prefix,char c,out Letter letter){
+                if(letters.TryGetValue(prefix|c,out letter))return true;
+                int backup=(int)(prefix==((int)Face.DisplayCN<<16)||prefix==((int)Face.Headline<<16)?Face.Medium:Face.CN);
+                return letters.TryGetValue(backup<<16|c,out letter);
+            }
+
+            internal bool Layout(string text,Face kind,int size,out float width){
+                width=0;
+                if(string.IsNullOrEmpty(text))return false;
+                int prefix=(int)kind<<16;
+                for(int i=0;i<text.Length;i++){
+                    if(!Lookup(prefix,text[i],out Letter letter))return false;
+                    width+=letter.advance;
+                }
+                width*=size;
+                return true;
+            }
+            internal void Draw(Rect bounds,string text,float width,Face kind,Align align,int size,Color color){
+                float x=bounds.x+(align==Align.R?bounds.width-width:align==Align.C?(bounds.width-width)*.5f:0);
+                float baseline=Mathf.Round(bounds.center.y+baselines[(int)kind]*size);
+                int prefix=(int)kind<<16;
+                ink.SetVector(pigment,color.linear);
+                for(int i=0;i<text.Length;i++){
+                    Lookup(prefix,text[i],out Letter letter);
+                    Rect b=letter.box;
+                    if(b.width>0){
+                        Rect rect=new Rect(x+b.x*size,baseline+b.y*size,b.width*size,b.height*size);
+                        UnityEngine.Graphics.DrawTexture(rect,image,letter.uv,0,0,0,0,Color.white,ink);
+                    }
+                    x+=letter.advance*size;
+                }
+            }
+        }
+        MenuGlyphs menuGlyphs;
+        bool nativeLayout;
+        bool UseMenuGlyphs(Face kind)=>menuGlyphs!=null&&!nativeLayout&&!hudTextStock&&
+            kind!=Face.Grid&&kind!=Face.Instruments&&
+            (uiMeter==null||!uiMeter.useLegacyText);
+    }
+}

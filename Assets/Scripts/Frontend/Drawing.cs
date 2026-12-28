@@ -27,8 +27,8 @@ namespace SimGT
         static readonly string[] HourCode={"05:20","08:30","12:00","17:40","21:00","12 MIN"};
         static readonly string[] WeatherIcon={"Sun","Sunset","Rain","Overcast","Cloud","Storm","Repeat","Cloud"};
         static readonly string[] Level={"入门","休闲","标准","进阶","专家"};
-        static readonly string[] EventNames={"冲刺赛","计时挑战","耐力赛","巡回锦标赛"};
-        static readonly string[] EventEnglish={"SPRINT","TIME TRIAL","ENDURANCE","CHAMPIONSHIP"};
+        static readonly string[] EventNames={"冲刺赛","计时挑战","耐力赛","巡回锦标赛","自由模式"};
+        static readonly string[] EventEnglish={"SPRINT","TIME TRIAL","ENDURANCE","CHAMPIONSHIP","FREE MODE"};
         static readonly string[] InvalidReason={"有效","四轮出界","碰撞护墙","赛道救援","维修区计时","发生碰撞"};
         static readonly string[] Titles={"RX-7","CIVIC","SKYLINE","458","911","GT-R"};
         static readonly string[] Editions={"TYPE RS","TYPE R","GT-R  V·SPEC II","SPIDER","TURBO  3.0","PREMIUM"};
@@ -52,6 +52,7 @@ namespace SimGT
         void InitialiseUI(){
             string[] files={"KoyoSC","BarlowCondensed-BoldItalic","BarlowCondensed-SemiBold","Barlow-SemiBold","Interface","Headline","Display","NotoMedium","Instruments","Parade","Timing","KoyoTitle","SimGTGrid"};
             for(int j=0;j<files.Length;j++)fonts[j]=Resources.Load<Font>("Style/"+files[j]);
+            menuGlyphs=MenuGlyphs.Load();
             face=new GUIStyle{wordWrap=false,richText=false,clipping=TextClipping.Overflow,stretchWidth=false,stretchHeight=false};
             face.normal.textColor=Color.white;
             disc=Pattern(128,128,(x,y)=>Mathf.Clamp01((.5f-Vector2.Distance(new Vector2(x,y),Vector2.one*.5f))*128));
@@ -69,8 +70,10 @@ namespace SimGT
             t.SetPixels32(pixels);t.Apply(false,true);return t;
         }
         void ReleaseUI(){
+            if(menuGlyphs!=null){menuGlyphs.Dispose();menuGlyphs=null;}
             foreach(var t in new[]{disc,pool,fadeUp,fadeDown,fadeLeft,fadeRight,dash})VFX.Drop(t);
             if(transportTriangle)VFX.Drop(transportTriangle);
+            if(hueRail)VFX.Drop(hueRail);
             VFX.Drop(panelTransfer);ReleasePanel();ReleaseMaps();ReleaseCurves();VFX.Drop(reliefPrint);
         }
         static string Clock(float t){
@@ -113,12 +116,19 @@ namespace SimGT
         // Retina displays. Fonts stay sharp at fractional interface scales.
         void Type(string s,float x,float y,float w,float h,float size,Color c,Face kind=Face.CN,Align align=Align.L){
             if(string.IsNullOrEmpty(s)||c.a<=0)return;
-            face.font=fonts[(int)kind];face.fontSize=Mathf.Max(7,Mathf.RoundToInt(size*unit));
+            int pixels=Mathf.Max(7,Mathf.RoundToInt(size*unit));
+            var r=Pixels(new Rect(x,y,w,h));
+            r.x=Mathf.Round(r.x);r.y=Mathf.Round(r.y);
+            if(UseMenuGlyphs(kind)&&menuGlyphs.Layout(s,kind,pixels,out float width)){
+                uiMeter?.Text(s.Length,false);
+                menuGlyphs.Draw(r,s,width,kind,align,pixels,A(c,opacity));
+                return;
+            }
+            uiMeter?.Text(s.Length,true);
+            face.font=fonts[(int)kind];face.fontSize=pixels;
             face.alignment=align==Align.C?TextAnchor.MiddleCenter:align==Align.L?TextAnchor.MiddleLeft:TextAnchor.MiddleRight;
             caption.text=s;
             GUI.color=A(c,opacity);
-            var r=Pixels(new Rect(x,y,w,h));
-            r.x=Mathf.Round(r.x);r.y=Mathf.Round(r.y);
             GUI.Label(r,caption,face);
         }
         void Word(string s,float x,float y,float size,Color c,float w=590,Align a=Align.L)=>Type(s,x,y,w,size*1.26f,size,c,Face.CN,a);
@@ -126,6 +136,8 @@ namespace SimGT
         void Big(string s,float x,float y,float size,Color c,float w=700,Align a=Align.L)=>Type(s,x,y,w,size*1.16f,size,c,Face.Italic,a);
         void Num(string s,float x,float y,float size,Color c,float w=480,Align a=Align.L)=>Type(s,x,y,w,size*1.16f,size,c,Face.Tall,a);
         void ResetUI(int focus=0){
+            if(page==Page.Races&&drivePlan==null&&focus<=1)focus=1+EventSlot(pilot.plan.mode);
+            if(page==Page.Grid&&focus==0)focus=1+Mathf.Max(0,Array.IndexOf(Compound.Order,gridTyre));
             selected=focus;keyboard=true;dragging=-1;commit=false;tweak=0;
             old.Clear();
         }
@@ -134,7 +146,9 @@ namespace SimGT
             var origin=Actions.Origin;
             x0=origin.x;y0=origin.y;edgeX=origin.x/unit;edgeY=origin.y/unit;
             clicked=false;tweak=0;
-            commit=inputEntry!=Time.frameCount&&controls.accept;
+            bool launchPage=page==Page.Races||page==Page.Grid;
+            commit=inputEntry!=Time.frameCount&&(launchPage?
+                !controls.quickStart&&(controls.accept||controls.spacePressed):controls.accept);
             if(controls.pointed&&!controls.withPad)keyboard=false;
             int u=controls.navX,v=controls.navY;
             if(u!=0||v!=0||commit)keyboard=true;
@@ -143,23 +157,24 @@ namespace SimGT
             if(count<1||inputEntry==Time.frameCount)return;
             selected=Mathf.Clamp(selected,0,count-1);
             if(controls.focusStep!=0){
-                selected=Roll(selected,controls.focusStep,count);keyboard=true;sound.Cue(430);return;
+                selected=Roll(selected,controls.focusStep,count);keyboard=true;sound.Cue(ClubCue.Move);return;
             }
             if(u==0&&v==0)return;
+            if(RaceDirection(u,v))return;
             if(page==Page.Setup&&!calibrating&&count>Options.Length+1){
                 int first=Options.Length+1;
                 if(v>0&&selected>=1&&selected<first){
-                    selected=first;keyboard=true;sound.Cue(430);return;
+                    selected=first;keyboard=true;sound.Cue(ClubCue.Move);return;
                 }
                 if(v<0&&selected==first){
-                    selected=1+optionTab;keyboard=true;sound.Cue(430);return;
+                    selected=1+optionTab;keyboard=true;sound.Cue(ClubCue.Move);return;
                 }
             }
             if(u!=0&&old[selected].selector){
                 // On a horizontal strip the stick crosses columns. D-pad
                 // nudges still edit values in place in a settings list.
                 bool strip=page==Page.Playback&&controls.withPad;
-                bool across=controls.stickNav&&controls.withPad&&page!=Page.Photo&&!calibrating;
+                bool across=controls.stickNav&&controls.withPad&&page!=Page.Photo&&!launchPage&&!calibrating;
                 if(!strip&&!across){tweak=u;return;}
             }
             var focus=old[selected].rect;
@@ -179,7 +194,7 @@ namespace SimGT
                 float score=along+cross*.312f+side*4.3f;
                 if(score<bestScore){target=i;bestScore=score;}
             }
-            if(target!=selected){selected=target;sound.Cue(430);}
+            if(target!=selected){selected=target;sound.Cue(ClubCue.Move);}
             else if(u!=0&&old[selected].selector&&page!=Page.Playback)tweak=u;
         }
         // Returns activation separately from focus. A press is consumed only
@@ -196,7 +211,7 @@ namespace SimGT
             if(ok){
                 clicked=true;commit=false;selected=id;
                 if(controls.press&&selector)dragging=id;
-                sound.Cue(624);music?.Cue();
+                sound.Cue(selector?ClubCue.Adjust:ClubCue.Confirm);music?.Cue();
             }
             return ok;
         }
@@ -275,9 +290,9 @@ namespace SimGT
                 if(allowed){Angle(left+12,y+h*.52f,13,-1,hot?acid:slate);Angle(x+w-17,y+h*.52f,13,1,hot?acid:slate);}
             }
             if(!allowed)return 0;
-            if(focused&&tweak!=0)return tweak;
+            if(focused&&tweak!=0){sound.Cue(ClubCue.Adjust);return tweak;}
             if(ok)return keyboard?1:controls.pointer.x<left+span*.5f?-1:1;
-            if(hot&&Mathf.Abs(controls.wheel)>.21f)return Math.Sign(controls.wheel);
+            if(hot&&Mathf.Abs(controls.wheel)>.21f){sound.Cue(ClubCue.Adjust);return Math.Sign(controls.wheel);}
             return 0;
         }
         static int Roll(int n,int change,int length)=>(n+change+length)%length;
@@ -319,6 +334,7 @@ namespace SimGT
                 }else value=lo+Mathf.RoundToInt(Mathf.Clamp01(pos)*(hi-lo)/step)*step;
             }
             value=Mathf.Clamp(value,lo,hi);
+            if(was!=value)sound.Cue(ClubCue.Adjust);
             return was!=value;
         }
         PanelOutput panelCamera;
@@ -357,11 +373,15 @@ namespace SimGT
             }else DrawInterface();
         }
         void DrawInterface(){
-            if(inspecting&&recordingReel)return;
+            if(inspecting&&recordingReel&&suite!="reel-exhibit")return;
+            uiMeter?.PaintStart();
             GUI.depth=-2;
             var prev=GUI.color;
             var prevMatrix=GUI.matrix;GUI.matrix=Matrix4x4.identity;
             drawn=page;elements.Clear();
+            if(opening&&openingTail<0){
+                DrawTitle();GUI.color=prev;GUI.matrix=prevMatrix;uiMeter?.PaintEnd(this);return;
+            }
             bool chart=calibrating;
             Navigation();Entrance();
             switch(drawn){
@@ -374,6 +394,9 @@ namespace SimGT
                 case Page.Setup:if(chart)DrawCalibration();else OptionsScreen();break;
                 case Page.World:case Page.Region:RaceAtlas();break;
                 case Page.Races:EventScreen();break;
+                case Page.Academy:AcademyScreen();break;
+                case Page.Guides:GuidesScreen();break;
+                case Page.Assessment:AssessmentScreen();break;
                 case Page.Cup:SeasonScreen();break;
                 case Page.Grid:GridScreen();break;
                 case Page.Archive:RecordScreen();break;
@@ -398,13 +421,17 @@ namespace SimGT
                 }
             }
             if(swatches)CheckStrip();
+            if(opening)DrawTitle();
             GUI.color=prev;GUI.matrix=prevMatrix;
+            uiMeter?.PaintEnd(this);
         }
         void Toast(){
             float y=page==Page.Run?201:101;
+            if(page==Page.Run&&race!=null&&Player.lastSector!=0&&race.time-Player.lastSplitAt<3.5f)
+                y=258;
             // A manual lamp or camera change during the start must not
             // cover the countdown, GO or the virtual mirror.
-            if(page==Page.Run&&race!=null&&!race.TimeTrial)
+            if(page==Page.Run&&race!=null&&!race.OpenLaps)
                 y+=142f*(started?1-Smooth01((race.time-1.18f)/.34f):1);
             float k=Mathf.Clamp01(elapsedToast*4);
             float width=Mathf.Max(265,toast.Length*21+105);

@@ -15,6 +15,8 @@ namespace SimGT
         public bool rain=>family==3;
         public bool slick=>family==2;
         public bool intermediate=>code=="IM";
+        public bool drift=>family==4;
+        public int DisplayRow=>drift?3:family;
         public float Low=>ideal-window;
         public float High=>ideal+window;
         Compound(string code,string name,int family,int icon,float grip,float wet,float ideal,
@@ -35,10 +37,13 @@ namespace SimGT
             new Compound("SH","运动硬胎",1,1,1.104f,.811f,80,22,.576f,8.43f,.12f,.929f,1.044f,.365f,.191f),
             new Compound("SS","运动软胎",1,1,1.243f,.716f,72,16,1.085f,7.82f,.11f,1.164f,.97f,.196f,.243f),
             new Compound("RM","赛车中胎",2,2,1.383f,.525f,92,15,1.065f,7.34f,.105f,1.167f,.933f,0,.324f),
-            new Compound("IM","半雨胎",3,4,1.088f,.895f,68,16,1.033f,8.24f,.126f,1.143f,1.051f,.72f,.135f)
+            new Compound("IM","半雨胎",3,4,1.088f,.895f,68,16,1.033f,8.24f,.126f,1.143f,1.051f,.72f,.135f),
+            // Club dry drift compound. The broad high-slip curve is in the
+            // wheel solver. Heat-soaked rubber still degrades and loses grip.
+            new Compound("DR","漂移胎",4,1,1.051f,.696f,89,32,.543f,10.65f,.149f,1.073f,1.082f,.287f,.231f)
         };
-        public static readonly int[] Order={5,0,6,7,1,8,3,9,2,10,4};
-        public static readonly string[] Families={"舒适胎","运动胎","赛车光头胎","雨地胎"};
+        public static readonly int[] Order={5,0,6,7,1,8,3,9,2,10,4,11};
+        public static readonly string[] Families={"舒适胎","运动胎","赛车光头胎","雨胎与漂移胎"};
         public static Tyre Next(Tyre tyre,int step){
             int n=Order.Length;
             int index=Array.IndexOf(Order,(int)tyre);

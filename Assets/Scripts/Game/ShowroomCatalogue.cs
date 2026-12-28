@@ -45,14 +45,17 @@ namespace SimGT
             // factory is located or the current parent company's address.
             var local=new (string make,string name,string code,int region,string featured)[]{
                 ("EUNOS","日本","JP",0,null),("HONDA","日本","JP",0,"NSX"),
+                ("LEXUS","日本","JP",0,"LC500"),
                 ("MAZDA","日本","JP",0,"FD"),("NISSAN","日本","JP",0,"R34"),
                 ("SUZUKI","日本","JP",0,null),("TOYOTA","日本","JP",0,"Trueno"),
                 ("ABARTH","意大利","IT",1,null),("AUDI","德国","DE",1,"R8"),
                 ("AUSTIN","英国","GB",1,null),("BMW","德国","DE",1,"E30"),
                 ("FERRARI","意大利","IT",1,null),("FIAT","意大利","IT",1,null),
                 ("LAMBORGHINI","意大利","IT",1,null),("LOTUS","英国","GB",1,null),
+                ("MASERATI","意大利","IT",1,"MaseratiGT3"),
+                ("MERCEDES-AMG","德国","DE",1,"AMGGT"),
                 ("PORSCHE","德国","DE",1,"Carrera"),("VOLKSWAGEN","德国","DE",1,"Bug"),
-                ("CHEVROLET","美国","US",2,null),("FORD","美国","US",2,"FordGT")
+                ("CHEVROLET","美国","US",2,"Stingray"),("FORD","美国","US",2,"MustangGT3")
             };
             var shelves=new StockShelf[regions.Length][];
             var membership=new int[Model.All.Length];
@@ -80,9 +83,9 @@ namespace SimGT
         }
         // Classic is also a period filter. An AE86 is both a classic
         // and a performance car, just as a 911 Turbo can be a classic sports car.
-        static bool Touring(Model m)=>m.file is "Fit" or "City" or "Swift" or "Uno" or "Golf" or "Corolla" or "Bug" or "Cooper";
+        static bool Touring(Model m)=>m.file is "Fit" or "City" or "Swift" or "Uno" or "Golf" or "Corolla" or "Bug" or "Cooper" or "Yaris";
         static bool Racing(Model m)=>m.Competition||m.file=="FordGT";
-        static bool Performance(Model m)=>m.file is "Trueno" or "Civic" or "E30" or "E36" or "Kenmeri" or "Quattro" or "Abarth" or "Hako" or "Mustang" or "R34";
+        static bool Performance(Model m)=>m.file is "Trueno" or "Civic" or "E30" or "E36" or "Kenmeri" or "Quattro" or "Abarth" or "Hako" or "Mustang" or "R34" or "Altezza" or "GRYaris" or "M3Comp";
         public static readonly StockShelf[] classes={
             all,
             new StockShelf("家用车","EVERYDAY","",-1,true,Touring,"Fit"),

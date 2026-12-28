@@ -40,6 +40,48 @@ namespace SimGT
         internal int probeTest;
         internal RoadCar rayLeadTest;
         internal string passTest;
+        internal bool baseShadowRange,rangeOnlyCheck;
+        static readonly Vector3 DrivingSplits=new Vector3(.076f,.212f,.493f);
+        bool focusCascades;
+        // Shadow cascades are linear metres, independent of the apparent
+        // size of a car. In a narrow replay shot keep the focal group on
+        // the live side of the 72% transition to the static terrain atlas.
+        // Use a plateau rather than continuously scaling an orthographic
+        // shadow frustum through the same corner as a car approaches.
+        float ShadowReach(Vector3 anchor,bool editorial){
+            float reach=SunCoverage(anchor,editorial,out float longShot);
+            if(passTest=="Shadow")reach=0;
+            bool focusMap=quality>0&&reach>0&&longShot>0&&!rangeOnlyCheck;
+            if(focusMap){
+                // A long throw alone spreads the same shadow texels over
+                // hundreds of metres. Reserve one cascade around the real
+                // focal plane and shoulder room for a wheel-to-wheel battle.
+                float z=Mathf.Clamp(Vector3.Dot(anchor-camera.transform.position,camera.transform.forward),12,reach*.83f);
+                float radius=Mathf.Clamp(14f+z*Mathf.Tan(.5f*Mathf.Deg2Rad*camera.fieldOfView),16,41);
+                float near=Mathf.Max(6,z-radius);
+                float end=Mathf.Min(reach*.89f,z+radius);
+                near=Mathf.Min(near,end-3);
+                Vector3 tight=new Vector3(near*.38f,near,end)/reach;
+                if(!focusCascades&&quality==1)QualitySettings.shadowCascades=4;
+                QualitySettings.shadowCascade4Split=Vector3.Lerp(DrivingSplits,tight,longShot);
+            }else if(focusCascades){
+                QualitySettings.shadowCascade4Split=DrivingSplits;
+                if(quality<=1)QualitySettings.shadowCascades=2;
+            }
+            focusCascades=focusMap;
+            return reach;
+        }
+        float SunCoverage(Vector3 anchor,bool editorial,out float longShot){
+            longShot=0;
+            if(studio)return 32;
+            float normal=quality==3?208:quality==2?148:quality==1?98:62;
+            if(!editorial||baseShadowRange||key.shadows==LightShadows.None)return normal;
+            float span=Vector3.Distance(anchor,camera.transform.position);
+            float longLens=Mathf.SmoothStep(0,1,Mathf.InverseLerp(39,14,camera.fieldOfView));
+            float follow=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.39f,.69f,span/normal));
+            longShot=longLens*Mathf.SmoothStep(0,1,Mathf.InverseLerp(33,65,span));
+            return Mathf.Lerp(normal,quality>=2?448:394,longLens*follow);
+        }
         internal bool planar=true,mirrorDetail=true,intermediate=true;
         public bool HardwareRays=>rays.Hardware;
         internal int ReceiverCount=>rays.ReceiverCount;
@@ -57,6 +99,22 @@ namespace SimGT
         public Sky weather{get;private set;}
         public bool studio{get;private set;}
         public bool gallery{get;private set;}
+        internal bool ViewingLights{get;private set;}
+        bool refreshRoom;
+        Color roomKey,roomDome,roomFloor;
+        // Switch actual light sources. Recapture the environment and the
+        // paint-light convolution only once, when a bank of lights changes.
+        internal void RoomLights(bool dark){
+            if(!studio||ViewingLights==dark)return;
+            ViewingLights=dark;refreshRoom=true;
+            Shader.SetGlobalFloat("_StudioDark",dark?1:0);
+            Shader.SetGlobalVector("_SunEnergy",dark?new Color(.084f,.095f,.117f):roomKey);
+            Shader.SetGlobalVector("_SkyEnergy",dark?new Color(.089f,.105f,.137f):roomDome);
+            Shader.SetGlobalVector("_BounceEnergy",dark?new Color(.027f,.029f,.035f):roomFloor);
+            Shader.SetGlobalVector("_RainState",dark?new Vector4(0,0,1,0):Vector4.zero);
+            film.bloom=dark?.098f:gallery?.046f:.081f;
+            film.Cut(false);
+        }
         public bool Temperate{get;private set;}
         public bool seeBehind;
         public RenderTexture RearView=>feed;
@@ -92,7 +150,9 @@ namespace SimGT
             Shader.SetGlobalTexture("_Numbers",Numbers);
             RenderSettings.skybox=skyMat;
             camera=Lens("Track camera");camera.gameObject.tag="MainCamera";
+            var surface=camera.gameObject.AddComponent<SurfaceOcclusion>();surface.enabled=false;
             film=camera.gameObject.AddComponent<FilmLook>();camera.enabled=true;
+            surface.owner=film;film.surface=surface;
             film.rainAir=new RainVolume(camera,lamps);
             camera.cullingMask=VFX.AllMask;
             probe=Lens("Paint reflections");
@@ -123,7 +183,7 @@ namespace SimGT
             QualitySettings.shadows=quality==0?ShadowQuality.HardOnly:ShadowQuality.All;
             QualitySettings.shadowCascades=quality<=1?2:4;
             QualitySettings.shadowCascade2Split=.26f;
-            QualitySettings.shadowCascade4Split=new Vector3(.076f,.212f,.493f);
+            QualitySettings.shadowCascade4Split=DrivingSplits;focusCascades=false;
             QualitySettings.shadowResolution=quality==0?ShadowResolution.Medium:quality==1?ShadowResolution.High:ShadowResolution.VeryHigh;
             QualitySettings.shadowProjection=ShadowProjection.StableFit;
             QualitySettings.anisotropicFiltering=AnisotropicFiltering.ForceEnable;
@@ -137,7 +197,10 @@ namespace SimGT
         }
         public void Conditions(int venue,Sky sky,DayPart part=DayPart.Noon)
         {
+            bool tuner=venue==Scenery.TunerBay;
             studio=venue<0;gallery=venue==-2;Temperate=Tracks.Temperate(venue);weather=sky;
+            ViewingLights=refreshRoom=false;
+            Shader.SetGlobalFloat("_StudioDark",0);
             foothills=venue==3;
             darkness.Prepare(holder.transform,venue,sky,part);
             darkness.Quality(quality);
@@ -146,7 +209,7 @@ namespace SimGT
             bool dusk=!studio&&(sky==Sky.Sunset||part==DayPart.Dusk),wet=!studio&&Weather.StartWet(sky);
             var bearing=skyBearing=environment.Light(venue,sky,part);
             horizon.Prepare(venue,sky,part);
-            Vector3 light=gallery?new Vector3(.33f,.493f,-.80f):studio?new Vector3(.281f,1,.363f):(Vector3)bearing;
+            Vector3 light=tuner?new Vector3(.587f,.867f,.272f):gallery?new Vector3(.33f,.493f,-.80f):studio?new Vector3(.281f,1,.363f):(Vector3)bearing;
             light.Normalize();
             key.transform.rotation=Quaternion.LookRotation(-light);
             Color sun=studio?new Color(.319f,.341f,.381f):wet?new Color(.168f,.188f,.234f):
@@ -162,6 +225,14 @@ namespace SimGT
                 skyFill=new Color(.513f,.596f,.714f);
                 ground=new Color(.279f,.267f,.246f);
             }
+            if(tuner){
+                // Warmer cross-key separates body contours from dark steel.
+                // Retain neutral overheads for comparing paint and wraps.
+                sun=new Color(.507f,.464f,.407f);
+                skyFill=new Color(.422f,.455f,.505f);
+                ground=new Color(.124f,.132f,.142f);
+            }
+            if(studio){roomKey=sun;roomDome=skyFill;roomFloor=ground;}
             Shader.SetGlobalVector("_SunDir",light);
             Shader.SetGlobalVector("_SunEnergy",sun);
             Shader.SetGlobalVector("_SkyEnergy",skyFill);
@@ -172,8 +243,8 @@ namespace SimGT
             Shader.SetGlobalFloat("_LensGrade",quality);
             film.exposure=studio?1.034f:wet?1.16f:dusk?1.02f:.807f;
             film.tint=wet?new Color(1.042f,1f,.95f):dusk?new Color(1.008f,1f,.977f):new Color(1.018f,1,.977f);
-            film.bloom=gallery?.046f:studio?.081f:dusk?.131f:.066f;
-            film.vignette=gallery?.223f:studio?.429f:.247f;
+            film.bloom=tuner?.055f:gallery?.046f:studio?.081f:dusk?.131f:.066f;
+            film.vignette=tuner?.289f:gallery?.223f:studio?.429f:.247f;
             film.saturation=studio?1.034f:wet?.941f:1.029f;
             film.contrast=studio?.048f:.064f;
             film.rain=0;film.motion=0;film.aperture=0;
@@ -269,21 +340,43 @@ namespace SimGT
             film.saturation=Mathf.Lerp(.985f+.014f*fine,.943f,w.shower)-.014f*w.heavy-.028f*w.night;
             film.bloom=Mathf.Lerp(.069f,.107f,w.evening)+.038f*w.heavy+.059f*w.night;
         }
+        // Meter each new composition with the same sky, road bounce and
+        // local shelter as a stationary trackside camera. Never carry an
+        // exposure or temporal history from a different photoday.
+        public void TracksideExposure(Road road,Weather sky,Precipitation drops){
+            Vector3 eye=camera.transform.position;
+            int sample=0;
+            float best=float.MaxValue;
+            for(int j=0;j<road.length;j++){
+                float dist=(road.nodes[j].Point3()-eye).sqrMagnitude;
+                if(dist<best){best=dist;sample=j;}
+            }
+            var surface=road.nodes[sample].Point3();
+            roadLight.Locate(road,new Motion(new CarPose{center=surface},sample));
+            float shelter=best<49?road.Roof(sample,false):0;
+            AdvanceSky(sky,sky.water,shelter);
+            film.Cut(true);film.exposure=metering;film.inkTime=sky.clock;
+            film.Shutter(camera,null,0,sky.clock,true,false);
+            drops.Trackside(climate);
+            Capture(eye,Vector3.up,true,true);
+        }
         public void Behind(Vector3 p,Quaternion q){rearPos=p;rearRotation=q;seeBehind=true;}
-        public void Capture(Vector3 anchor,Vector3 normal,bool all=false,bool closeShot=false)
+        public void Capture(Vector3 anchor,Vector3 normal,bool all=false,bool closeShot=false,bool chase=false)
         {
+            if(refreshRoom){all=true;refreshRoom=false;}
             if(FramePacer.measuring)ViewTrace.current.camera=Time.realtimeSinceStartupAsDouble;
             focus=anchor;
             // All secondary cameras render in physical metres. Apply the
             // long-lens grade to the final image once, after every capture.
             Shader.SetGlobalVector("_LensPath",Vector4.zero);
             subject?.GlassView(false);
-            if(field!=null){
+            if(studio)subject?.SelectMesh(true,Vector3.zero,0);
+            else if(field!=null){
                 float size=Mathf.Min(1540,camera.pixelHeight)*.5f/Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*.5f);
                 size*=quality>=3?1:quality>=2?.814f:.631f;
                 Vector3 view=camera.transform.position;
                 if(passTest=="Pack")size=0;
-                foreach(var car in field)if(car!=null&&car.root)car.SelectMesh(car==subject,view,size,intermediate,closeShot&&!studio);
+                foreach(var car in field)if(car!=null&&car.root)car.SelectMesh(car==subject,view,size,intermediate,closeShot,chase);
             }
             if(!studio){
                 skyField.simpleClouds=passTest=="CloudShade";
@@ -298,14 +391,16 @@ namespace SimGT
             float magnification=studio?0:Mathf.SmoothStep(0,1,Mathf.InverseLerp(46f,13f,camera.fieldOfView));
             bool telephoto=closeShot&&magnification>0;
             Vector3 gridOrigin=telephoto?anchor:camera.transform.position;
+            if(studio)film.ContactBeforeAir(false);
             contact.Upload(field,studio,passTest);
             darkness.Shadows(field,gridOrigin,studio||passTest=="Cast"?0:quality);
             if(passTest=="Masts")Shader.SetGlobalFloat("_VenuePower",0);
-            lamps.Upload(subject,field,gridOrigin,weather,studio||lightTest,lightTest?0:quality,lampGrid,climate.night,telephoto);
+            if(ViewingLights)lamps.Upload(subject,null,gridOrigin,weather,false,quality,0,1);
+            else lamps.Upload(subject,field,gridOrigin,weather,studio||lightTest,lightTest?0:quality,lampGrid,
+                climate.night,telephoto,climate.shower,climate.evening);
             roadLight.Relight(lamps,quality,climate,roadFilm,studio||passTest=="Ground"||passTest=="Bounce"||lightTest);
             camera.depthTextureMode=film.art>0||quality>=2||roadFilm>.032f||film.aperture>.003f||!studio&&quality>0?DepthTextureMode.Depth:DepthTextureMode.None;
-            QualitySettings.shadowDistance=passTest=="Shadow"?0:studio?32:quality==3?208:quality==2?148:quality==1?98:62;
-            float range=QualitySettings.shadowDistance;
+            float range=ShadowReach(anchor,closeShot);
             Shader.SetGlobalFloat("_CascadeExtent",range);
             // Secondary captures reuse the baked visibility field instead
             // of rendering four new cascade sets for every mirror/cube face.
@@ -353,8 +448,12 @@ namespace SimGT
                     complete=mask==63;
                     Shader.SetGlobalFloat("_EnvPass",1);
                     try{
+                        Shader.EnableKeyword("SG_CAPTURE_VIEW");
                         probe.RenderToCubemap(cube,mask);
-                    }finally{Shader.SetGlobalFloat("_EnvPass",0);}
+                    }finally{
+                        Shader.DisableKeyword("SG_CAPTURE_VIEW");
+                        Shader.SetGlobalFloat("_EnvPass",0);
+                    }
                     for(int side=0;side<6;side++)if((mask&(1<<side))!=0)captures[side]=origin;
                     Shader.SetGlobalVectorArray(faceOrigins,captures);
                     cube.GenerateMips();
@@ -412,8 +511,14 @@ namespace SimGT
         }
         void RenderRear(){
             Shader.SetGlobalFloat("_ReflectPass",1);
-            try{ReflectSize(rear,.95f);rear.Render();}
-            finally{Shader.SetGlobalFloat("_ReflectPass",0);}
+            try{
+                ReflectSize(rear,.95f);
+                Shader.EnableKeyword("SG_CAPTURE_VIEW");
+                rear.Render();
+            }finally{
+                Shader.DisableKeyword("SG_CAPTURE_VIEW");
+                Shader.SetGlobalFloat("_ReflectPass",0);
+            }
         }
         static RenderTexture RearTarget(int width,int height,string label){
             // Keep the near plane close enough for the driver's own door.

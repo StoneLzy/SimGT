@@ -12,7 +12,7 @@ namespace SimGT
         // These controls are only reachable from -simCheck with a fresh profile.
         // No window, listener or sound outside the game is recorded.
         bool recordingReel;
-        bool Scouting=>suite=="reelscout";
+        bool Scouting=>suite=="reelscout"||suite=="reel-clubscout";
         const float PrintStep=1f/60;
         // Optional QA-only cuts.txt in the output directory. Lines select a
         // fixed group/label, with optional start adjustment (seconds), frame
@@ -140,6 +140,11 @@ namespace SimGT
             Verify(Scouting||Screen.width==1920&&Screen.height==1080,"1080p master");
             bool any=false;
             try{
+                if(suite=="reel-club"||suite=="reel-clubscout"||suite=="reel-exhibit"){
+                    if(suite=="reel-exhibit")yield return ClubExhibit();
+                    else yield return ClubRoadPrints();
+                    yield break;
+                }
                 foreach(var seq in new[]{
                     ("grid",2,"R35",0,Sky.Day,DayPart.Morning,0),
                     ("pass",0,"FordGT",0,Sky.Day,DayPart.Morning,18),

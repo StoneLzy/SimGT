@@ -27,6 +27,7 @@ Shader "SimGT/Headlamp glass and optics"
             #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
             #pragma multi_compile __ SG_PLANE_VIEW
             #include "SimLight.cginc"
+            #include "CoachPanel.cginc"
             float _Head,_Model,_Alpha,_Socket;
             float4 _Mat,_Blades,_Reflector;
             struct app{
@@ -42,10 +43,12 @@ Shader "SimGT/Headlamp glass and optics"
             };
             data vert(app v){
                 data o;
+                float3 reference=v.vertex.xyz;
+                sgWings(v.vertex,v.normal);
                 o.pos=UnityObjectToClipPos(v.vertex);
                 o.world=mul(unity_ObjectToWorld,v.vertex).xyz;
                 o.n=UnityObjectToWorldNormal(v.normal);
-                o.local=v.vertex.xyz;
+                o.local=reference;
                 TRANSFER_SHADOW(o)
                 return o;
             }
@@ -80,6 +83,17 @@ Shader "SimGT/Headlamp glass and optics"
             }
             ENDCG
         }
-        UsePass "Legacy Shaders/VertexLit/SHADOWCASTER"
+        Pass
+        {
+            Tags{"LightMode"="ShadowCaster"}
+            ZWrite On ZTest LEqual Cull Back
+            CGPROGRAM
+            #pragma target 3.5
+            #pragma vertex sgShadow
+            #pragma fragment sgDepth
+            #pragma multi_compile_shadowcaster
+            #include "CoachShadow.cginc"
+            ENDCG
+        }
     }
 }

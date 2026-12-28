@@ -23,6 +23,7 @@ Shader "SimGT/Film"
         float3 lensFlare(float2 uv){
             if(_SolarStrength<.0001)return 0;
             float beamTransmission=tex2Dlod(_SunTransmission,float4(.5,.5,0,0)).x*_SolarStrength;
+            [branch]if(beamTransmission==0.)return 0.;
             float2 v=(uv-_Solar.xy)*_Solar.zw;
             float theta=length(v);
             float fall=.00036/(.000251+theta*theta);
@@ -72,11 +73,11 @@ Shader "SimGT/Film"
             float2 wh=_MainTex_TexelSize.zw;
             return (floor(uv*wh+.013)+.5)/wh;
         }
-        float3 vertexAt(float2 uv){
-            uv=pixelCentre(uv);
+        float3 vertexAtPixel(float2 uv){
             float2 q=(uv*2.-1.+_ClipTransform.zw)*_ClipTransform.xy;
             return float3(q,1.)*eyeDepthAt(uv);
         }
+        float3 vertexAt(float2 uv){return vertexAtPixel(pixelCentre(uv));}
         float3 edgeVector(float3 a,float3 b){
             return abs(a.z)<abs(b.z)?a:b;
         }
@@ -100,18 +101,28 @@ Shader "SimGT/Film"
             float shift=(wave-.5)*.434;
             float2 t=float2(cos(phi),sin(phi));
             float total=0.;
+            float invR2=rcp(r*r);
+            float bias=min(.012,c.z*.00051);
+            float2 extent=_OccluderDepth_TexelSize.zw;
+            bool paired=all(2.*extent==_MainTex_TexelSize.zw)&&_OccluderDepth_TexelSize.y>0.;
             const int taps=19;
             [unroll]for(int i=0;i<taps;i++){
                 float j=(i+.74+shift)/taps;
                 float2 p=uv+size*t*j*(.49+.51*j);
                 t=float2(t.x*-.737369-t.y*.67549,t.x*.67549-t.y*.737369);
-                float2 cell=(floor(p*_OccluderDepth_TexelSize.zw)+.5)*_OccluderDepth_TexelSize.xy;
+                float2 index=floor(p*extent);
+                float2 cell=(index+.5)*_OccluderDepth_TexelSize.xy;
                 float z=exp2(12.*tex2Dlod(_OccluderDepth,float4(cell,0,0)).r-4.);
-                float2 ray=(pixelCentre(cell)*2.-1.+_ClipTransform.zw)*_ClipTransform.xy;
+                // At 2:1 a depth cell covers full pixels 2i and 2i+1.
+                // geometryDepth snaps its centre to the latter. Retain
+                // the general mapping for odd and minimum-sized targets.
+                float2 source=(2.*index+1.5)/_MainTex_TexelSize.zw;
+                [branch]if(!paired)source=pixelCentre(cell);
+                float2 ray=(source*2.-1.+_ClipTransform.zw)*_ClipTransform.xy;
                 float3 d=float3(ray,1.)*z-c;
                 float d2=dot(d,d);
-                float value=dot(n,d)-min(.012,c.z*.00051);
-                float limit=saturate(1.-d2/(r*r));
+                float value=dot(n,d)-bias;
+                float limit=saturate(1.-d2*invR2);
                 total+=max(0.,value*rsqrt(d2+.000014)-.041)*limit;
             }
             return saturate(total*(3.54/taps))*(1.-smoothstep(44.,127.,c.z));
@@ -121,11 +132,12 @@ Shader "SimGT/Film"
             float z=eyeDepthAt(uv);
             if(z>128.)return 1.;
             float2 stepSize=abs(_MainTex_TexelSize.xy)*2.231;
+            float invDepth=rcp(max(.018,.022*z));
             float sum=0.,weight=.0001;
             [unroll]for(int j=-1;j<2;j++){
                 [unroll]for(int i=-1;i<2;i++){
                     float2 touch=tex2Dlod(_Occlusion,float4(uv+float2(i,j)*stepSize,0,0)).rg;
-                    float difference=abs(z-touch.y)/max(.018,.022*z);
+                    float difference=abs(z-touch.y)*invDepth;
                     float w=exp2(-difference*difference*2.)*rcp(1.+.452*(i*i+j*j));
                     sum+=w*touch.x;
                     weight+=w;
@@ -265,11 +277,12 @@ Shader "SimGT/Film"
             return sum/weights;
         }
         float3 motionResolve(float2 uv,float3 centre){
-            float3 p=vertexAt(uv),radial=0.,axle=0.;
+            float2 pixel=pixelCentre(uv);
+            float3 p=vertexAtPixel(pixel),radial=0.,axle=0.;
             float angle=0.;
-            float4 proj=previousFilmPoint(pixelCentre(uv),p,radial,axle,angle);
+            float4 proj=previousFilmPoint(pixel,p,radial,axle,angle);
             float swept=angle*_SpeedRay.x;
-            float2 movement=(proj.xy*(.5/max(.03,proj.w))+.5-pixelCentre(uv))*_SpeedRay.x;
+            float2 movement=(proj.xy*(.5/max(.03,proj.w))+.5-pixel)*_SpeedRay.x;
             float3 resolved=centre;
             [branch]if(abs(swept)>.024){
                 resolved=exposeRim(uv,p,centre,movement,radial,cross(axle,radial),clamp(swept,-2.19,2.19));
@@ -440,8 +453,8 @@ Shader "SimGT/Film"
             #pragma fragment obscurance
             half4 obscurance(FrameUV i):SV_Target {
                 float2 pixel=pixelCentre(i.uv);
-                float3 c=vertexAt(pixel);
-                if(c.z>128.)return half4(0,min(c.z,1024.),0,1);
+                float3 c=vertexAtPixel(pixel);
+                if(c.z>=127.)return half4(0,min(c.z,1024.),0,1);
                 float3 n=derivativeNormal(pixel,c);
                 return half4(contactShadow(pixel,c,n),c.z,0,1);
             }
@@ -623,6 +636,34 @@ Shader "SimGT/Film"
             #pragma vertex filmVertex
             #pragma fragment integrateGrid
             #include "FrameEdges.cginc"
+            ENDCG
+        }
+        // Pass 17. Retain the low-frequency, already integrated sky veil
+        // over the surface. All local scattering, spray and tyre smoke are
+        // drawn later and therefore retain their full incident radiance.
+        Pass
+        {
+            CGPROGRAM
+            #pragma target 3.5
+            #pragma vertex filmVertex
+            #pragma fragment surfaceOnly
+            float4 _Mist;
+            half4 surfaceOnly(FrameUV i):SV_Target{
+                float2 uv=i.uv;
+                float4 scene=tex2D(_MainTex,uv);
+                float visibility=occlusion(uv);
+                if(visibility>.99999)return scene;
+                float depth=eyeDepthAt(uv);
+                float2 slope=(uv*2.-1.+_ClipTransform.zw)*_ClipTransform.xy;
+                float path=max(0.,depth*sqrt(1.+dot(slope,slope))-3.);
+                path-=min(path,_LensPath.x)*_LensPath.y;
+                float3 air=_Mist.rgb*(1.-exp2(-max(0.,path)*_Mist.w));
+                float peak=max(scene.r,max(scene.g,scene.b));
+                float bright=saturate(.49*peak);
+                float removal=(1.-visibility)*(1.-bright*bright);
+                scene.rgb-=max(0.,scene.rgb-air)*removal;
+                return scene;
+            }
             ENDCG
         }
     }

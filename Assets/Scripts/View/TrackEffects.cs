@@ -17,8 +17,8 @@ namespace SimGT
             public Color32[] colours;
             int[] indices;
             public int count;
-            public Strip(Transform root,string title,int kind,int size,int queue){
-                shader=VFX.Paint("Veil",kind);shader.renderQueue=queue;
+            public Strip(Transform root,string title,int kind,int size,int queue,string program="Veil"){
+                shader=VFX.Paint(program,kind);shader.renderQueue=queue;
                 m=new Mesh{name=title};m.MarkDynamic();
                 vertices=new Vector3[size*4];uv=new Vector2[size*4];colours=new Color32[size*4];indices=new int[6*size];
                 for(int i=0;i<size;i++){
@@ -69,7 +69,7 @@ namespace SimGT
             drainage.SetPixelData(src,0);
             drainage.Apply(false,false);
         }
-        readonly Strip rubber,line;
+        readonly Strip rubber,line,brakeStrips;
         public readonly WheelSpray spray;
         public readonly TyreHaze haze;
         public readonly VergeDetail verge;
@@ -92,7 +92,9 @@ namespace SimGT
             }else Shader.SetGlobalFloat("_PathBias",0f);
             root=VFX.Group("Trackside effects",parent,VFX.Effects);
             rubber=new Strip(root.transform,"Rubber deposits",3,maxRubber,2460);
-            line=new Strip(root.transform,"Braking guide",4,152,2463);
+            line=new Strip(root.transform,"Driving line",4,152,2463);
+            braking=new BrakePreview(race);
+            brakeStrips=new Strip(root.transform,"Braking area",-1,248,2462,"BrakeGuide");
             edges=new Edge[4*race.field.Length];
             haze=new TyreHaze(root.transform,session);
             verge=new VergeDetail(race.road);
@@ -126,9 +128,23 @@ namespace SimGT
                 }
             }
         }
-        public void Run(bool guide,bool replay,float time){
-            if(guide)Guide();
-            else line.renderer.enabled=false;
+        public void Run(bool guide,bool replay,float time,bool brakingOnly=false,bool area=false,int style=0,bool gold=false){
+            if((guide||area)&&!replay&&!race.Forming&&!race.Ended&&race.ticks>0){
+                braking.Update();
+                float launch=race.GreenClock;
+                float speed=race.player.car.Speed;
+                float rolling=SMath.Smooth((launch-.8f)/1.43f);
+                // Never delay the safety cue on a flying start at a hairpin.
+                float brakeFade=braking.Visibility;
+                if(launch<2.3f&&(speed<21||braking.Start-race.player.car.s>speed*2.2f))
+                    brakeFade*=rolling;
+                LineOpacity=Mathf.Max(brakeFade,rolling*BendVisibility());
+                if(guide)Guide(brakingOnly,style,gold,LineOpacity);else line.renderer.enabled=false;
+                if(area)BrakingMarks(brakeFade);else brakeStrips.renderer.enabled=false;
+            }else{
+                brakeStrips.renderer.enabled=line.renderer.enabled=false;
+                LineOpacity=bendAlpha=0;bendTick=-1;
+            }
             if(dirty||time>=decayAt||wasReplay||replay&&last>0){
                 int n=Math.Min(last,maxRubber);
                 decayAt=float.PositiveInfinity;
@@ -145,33 +161,109 @@ namespace SimGT
             }
             wasReplay=replay&&last>0;
         }
-        void Guide(){
-            var who=race.player;
-            var v=who.car;
+        // A slow car in a tight bend can still use a line even if no
+        // reduction in speed is required. Conversely a 300 km/h approach
+        // needs the line well before the bend enters the field of view.
+        float BendVisibility(){
+            int tick=race.ticks;
+            if(bendTick==tick)return bendAlpha;
+            float dt=bendTick<0?1/60f:Mathf.Clamp((tick-bendTick)*SMath.Step,0,.12f);
+            bendTick=tick;
+            var v=race.player.car;
+            if(race.Forming||v.GroundSpeed<1.2f||race.player.wrongWay||race.player.cooldown>0){
+                bendAlpha=0;return 0;
+            }
+            float speed=v.Speed;
+            float look=Mathf.Clamp(39+speed*3.25f,56,283);
+            float peak=0;
+            for(int k=-7;k<look;k+=6){
+                ref var q=ref race.road.nodes[race.road.Index((int)Mathf.Floor(v.s+k))];
+                float curvature=Mathf.Max(Mathf.Abs(q.lineK),Mathf.Abs(q.k)*.85f);
+                float weight=SMath.Smooth((curvature-.00128f)/.0041f);
+                float distance=1-SMath.Smooth((k/ look-.41f)/.59f);
+                peak=Mathf.Max(peak,weight*distance);
+            }
+            float shape=peak*SMath.Smooth((speed-1.4f)/6f);
+            bendAlpha=Mathf.MoveTowards(bendAlpha,shape,dt*(bendAlpha<shape?2.34f:1.48f));
+            return bendAlpha;
+        }
+        internal float LineOpacity{get;private set;}
+        internal bool Marking=>brakeStrips.renderer.enabled&&brakeStrips.uv[2].y>brakeStrips.uv[0].y+.01f;
+        internal bool DrawingLine=>line.renderer.enabled&&line.uv[2].y>line.uv[0].y+.01f;
+        internal BrakePreview Preview=>braking;
+        readonly BrakePreview braking;
+        float bendAlpha;
+        int bendTick=-1;
+        void BrakingMarks(float visibility){
+            if(visibility<.006f||float.IsInfinity(braking.Start)){
+                brakeStrips.renderer.enabled=false;
+                return;
+            }
+            var v=race.player.car;
             var road=race.road;
-            var pace=who.ai.pace;
+            float repeat=Mathf.Max(1,Mathf.RoundToInt(road.length/5.6f))/(float)road.length;
+            // Keep a fixed phase in road coordinates, including the lap seam.
+            int first=Mathf.FloorToInt(v.s)+1;
+            float phase=Mathf.Repeat(first*repeat,1);
+            int stop=Mathf.Min(first+245,Mathf.CeilToInt(braking.End));
+            Vector3 a=default,b=default;
+            Color previous=default;
+            for(int j=first;j<=stop;j++){
+                float ahead=j-v.s;
+                var hit=road.nodes[road.Index(j)];
+                float fade=SMath.Smooth((ahead-1)/6)*SMath.Smooth((244-ahead)/103);
+                float radius=Mathf.Max(1,hit.width-.42f);
+                var l=hit.Point3(-radius,.037f);
+                var r=hit.Point3(radius,.037f);
+                float strength=braking.Zone(j);
+                Color tint=new Color(1,1,1,visibility*fade*strength*.69f);
+                if(j>first&&(tint.a>.002f||previous.a>.002f)){
+                    float p=phase+(j-first-1)*repeat;
+                    brakeStrips.Add(a,b,r,l,previous,tint,p,p+repeat);
+                }
+                a=l;b=r;previous=tint;
+            }
+            brakeStrips.Flush();
+        }
+        // Phase is locked to the circuit, including the start seam. Density
+        // never follows vehicle speed, camera scale or the 1 m mesh updates.
+        static readonly int guideProfile=Shader.PropertyToID("_GuideProfile");
+        void Guide(bool brakingOnly,int style,bool gold,float visibility){
+            if(visibility<=.002f){line.renderer.enabled=false;return;}
+            var v=race.player.car;
+            var road=race.road;
             float origin=Mathf.Floor(v.s);
+            style=Mathf.Clamp(style,0,2);
+            line.shader.SetFloat(guideProfile,style);
+            float pitch=style==0?3.81f:style==1?4.26f:3.774f;
+            // Both the lap length and number of marks are integers. Keep the
+            // quotient fractional and wrap once, never at individual vertices.
+            float repeat=Mathf.Max(1,Mathf.RoundToInt(road.length/pitch))/(float)road.length;
+            float startPhase=Mathf.Repeat((origin+1f)*repeat,1f);
             Vector3 a=default,b=default;
             Color prev=default;
             for(int i=0;i<140;i++){
                 float s=origin+i+1;
                 var hit=road.nodes[road.Index((int)s)];
-                float target=pace.At(s+v.Speed*.135f);
-                float delta=target-v.Speed;
-                Color colour=delta>0?Color.Lerp(VFX.Hex(0xffd348),VFX.Hex(0x36efbd),Mathf.Clamp01(delta/5)):
-                    Color.Lerp(VFX.Hex(0xffd348),VFX.Hex(0xff3d21),Mathf.Clamp01(-delta/3.5f));
-                colour.a=SMath.Smooth((s-v.s-2)*.186f)*Mathf.Clamp01((138-i)/56f)*.765f;
-                float radius=.48f+.0018f*i;
-                var x=hit.Point3(hit.line-radius,.069f);
-                var y=hit.Point3(hit.line+radius,.069f);
-                if(i>0)line.Add(a,b,y,x,prev,colour,(s-1)*.265f,s*.265f);
+                float need=Mathf.Clamp01(braking.Zone(s));
+                Color colour=GuidePaint.At(need,gold);
+                float near=SMath.Smooth((s-v.s-2)*.186f);
+                float far=SMath.Smooth((139-i)/58f);
+                colour.a=visibility*near*far*(style==2?.678f:.831f);
+                if(brakingOnly)colour.a*=SMath.Smooth((need-.027f)/.205f);
+                float radius=style==0?.168f+.00073f*i:style==1?.508f+.00156f*i:.469f+.00156f*i;
+                var x=hit.Point3(hit.line-radius,.052f);
+                var y=hit.Point3(hit.line+radius,.052f);
+                if(i>0&&(prev.a>.001f||colour.a>.001f)){
+                    line.Add(a,b,y,x,prev,colour,startPhase+(i-1)*repeat,startPhase+i*repeat);
+                }
                 a=x;b=y;prev=colour;
             }
             line.Flush();
         }
         public void Dispose(){
             Shader.SetGlobalFloat("_PathBias",0);VFX.Drop(drainage);
-            root.SetActive(false);rain?.Dispose();spray.Dispose();rubber.Dispose();line.Dispose();haze.Dispose();verge.Dispose();VFX.Drop(root);
+            root.SetActive(false);rain?.Dispose();spray.Dispose();rubber.Dispose();line.Dispose();brakeStrips.Dispose();haze.Dispose();verge.Dispose();VFX.Drop(root);
         }
     }
 }

@@ -7,6 +7,11 @@ partial class Probe
     public static Road Course(string code)=>new Road(File.ReadAllBytes($"Assets/Resources/Courses/{code}.bytes"),code,File.ReadAllBytes($"Assets/Resources/Courses/{code}Drain.bytes"),File.ReadAllBytes($"Assets/Resources/Courses/{code}Space.bytes"));
     public static void Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="drift"){DriftLab(args);return;}
+        if(args.Length>0&&args[0]=="levels"){LevelTest(args);return;}
+        if(args.Length>0&&args[0]=="weekends"){WeekendTest(args);return;}
+        if(args.Length>0&&args[0]=="workshop"){ClubBuilds();return;}
+        if(args.Length>0&&args[0]=="guidance"){Guidance();return;}
         if(args.Length>0&&args[0]=="exhaust"){ExhaustLab();return;}
         if(args.Length>0&&args[0]=="kerbrun"){KerbDrive();return;}
         if(args.Length>0&&args[0]=="spaces"){SoundFieldTests(args);return;}
@@ -24,6 +29,9 @@ partial class Probe
         if(args.Length>0&&args[0]=="solo"){PaceCheck(args);return;}
         if(args.Length>0&&args[0]=="limits"){LineLab();return;}
         if(args.Length>0&&args[0]=="verge"){VergeLab(args);return;}
+        if(args.Length>0&&args[0]=="clubcues"){ClubSounds();return;}
+        if(args.Length>0&&args[0]=="free"){FreePractice(args);return;}
+        if(args.Length>0&&args[0]=="careers"){CareerLab();return;}
         if(args.Length>0&&args[0]=="team"){RadioLab();return;}
         if(args.Length>0&&args[0]=="battle"){Battles(args);return;}
         if(args.Length>0&&(args[0]=="duels"||args[0]=="traffic")){
@@ -34,6 +42,7 @@ partial class Probe
         if(args.Length>0&&args[0]=="bank"){BankSweep();return;}
         if(args.Length>0&&args[0]=="grades"){Grades();return;}
         if(args.Length>0&&args[0]=="compounds"){Compounds();return;}
+        if(args.Length>0&&args[0]=="stints"){StintChecks(args);return;}
         if(args.Length>0&&args[0]=="surface"){SurfaceLab();return;}
         if(args.Length>0&&args[0]=="europe"){Europe();return;}
         if(args.Length>0&&args[0]=="endurance"){EnduranceDrive();return;}

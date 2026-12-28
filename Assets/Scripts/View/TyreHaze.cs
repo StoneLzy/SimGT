@@ -49,8 +49,9 @@ namespace SimGT
             renderer=VFX.Draw(parent,"Tyre haze and verge dust",mesh,material,VFX.Effects,false,false);
             renderer.enabled=false;
         }
-        static Vector3 Patch(in CarPose p,Model m,int j){
-            float side=(j%2==0?-.5f:.5f)*(j<2?m.trackF:m.trackR);
+        static Vector3 Patch(in CarPose p,Spec spec,int j){
+            var m=spec.model;
+            float side=(j%2==0?-.5f:.5f)*(j<2?spec.fit.trackF:spec.fit.trackR);
             var point=p.center+p.Heading*new Vector3(side,0,(j<2?.5f:-.5f)*m.wheelbase);
             point.y=p.heights[j]-(j<2?m.radiusF:m.radiusR)+.018f;
             return point;
@@ -69,11 +70,12 @@ namespace SimGT
                     if(p.residue.sqrMagnitude<.000016f)continue;
                     var ray=p.center-eye;
                     if(ray.sqrMagnitude>37636||Vector3.Dot(facing,ray)<-9)continue;
-                    var model=session.field[i].car.spec.model;
+                    var model=session.field[i].car.spec;
                     for(int j=0;j<4;j++){
                         float amount=p.residue[j];
                         if(Mathf.Abs(amount)<.004f)continue;
                         bool dust=amount<0;
+                        float burning=SMath.Smooth((amount-1f)*.56f);
                         float life=dust?.971f:1.473f;
                         if(age>=life)continue;
                         var end=Patch(p,model,j);
@@ -95,8 +97,12 @@ namespace SimGT
                         // a pair of eddies, then mixes with the wider wake.
                         at+=Vector3.Cross(Vector3.up,axis)*(spread*(.81f*swirl+(j%2==0?1:-1)*(.39f*age-.078f)));
                         at.y+=.053f+age*(dust?.285f:.319f)+spread*(.38f*updraft+.05f);
-                        float radius=.135f+age*(dust?.617f:.577f)+.434f*spread;
-                        float height=.096f+age*(dust?.451f:.535f)+.414f*spread;
+                        // The hot rubber plume folds into the wheel wake and
+                        // widens as the two trails mix behind a sliding car.
+                        float billow=burning*(1-Mathf.Exp(-5f*age));
+                        at.y+=billow*(.064f+age*.18f+.135f*updraft);
+                        float radius=.135f+age*(dust?.617f:.577f)+.434f*spread+billow*.25f;
+                        float height=.096f+age*(dust?.451f:.535f)+.414f*spread+billow*.21f;
                         float reach=Mathf.Max(.214f,dist*1.106f)+age*.413f+.233f*spread;
                         float weight=Mathf.SmoothStep(0,1,age*23)*(1-SMath.Smooth(t))/
                             ((1+age*1.65f)*(1+age*1.12f));

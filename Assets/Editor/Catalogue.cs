@@ -41,13 +41,17 @@ namespace SimGT.Editor
             rig.film.bloom=.014f;rig.film.vignette=.059f;rig.film.saturation=.959f;
             rig.film.adaptation=0;rig.film.motion=0;rig.film.aperture=0;
             string key=Environment.GetEnvironmentVariable("SIMGT_MODELS");
-            for(int id=0;id<Model.All.Length;id++){
-                var spec=Setup.Factory(id);
+            bool tuned=Environment.GetEnvironmentVariable("SIMGT_TUNERS")=="1";
+            int count=tuned?Model.All.Length+DriftGarage.Models.Length:Model.All.Length;
+            for(int offer=0;offer<count;offer++){
+                bool drift=offer>=Model.All.Length;
+                int id=drift?Array.FindIndex(Model.All,m=>m.file==DriftGarage.Models[offer-Model.All.Length]):offer;
+                var spec=drift?DriftGarage.Make(id):tuned?Coachbuilder.Make(id):Setup.Factory(id);
                 var m=Model.All[id];
                 if(!string.IsNullOrEmpty(key)&&Array.IndexOf(key.Split(','),m.file)<0)continue;
                 using var car=new RoadCar(root.transform,spec,true);
                 rig.field=new[]{car};rig.FocusCar(car);
-                var aim=new Vector3(0,m.height*.478f,m.BumperBias);
+                var aim=new Vector3(0,m.height*(m.file=="Altezza"?.414f:.478f),m.BumperBias);
                 float distance=m.length*2.48f;
                 var cameraDirection=new Vector3(1f,.167f,.657f).normalized;
                 cam.transform.position=aim+cameraDirection*distance;
@@ -90,7 +94,7 @@ namespace SimGT.Editor
                 }
                 var tex=new Texture2D(width/2,height/2,TextureFormat.RGBA32,false);
                 tex.SetPixels32(same);tex.Apply();
-                File.WriteAllBytes(Path.Combine(destination,"Car"+m.file+".png"),tex.EncodeToPNG());
+                File.WriteAllBytes(Path.Combine(destination,(drift?"Drift":tuned?"Tuner":"Car")+m.file+".png"),tex.EncodeToPNG());
                 Object.DestroyImmediate(tex);rig.FocusCar(null);rig.field=null;
                 Debug.Log("Captured "+m.file+" • "+pixels+" covered pixels");
             }

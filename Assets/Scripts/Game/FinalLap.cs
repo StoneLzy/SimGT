@@ -12,7 +12,7 @@ namespace SimGT
         Replay ownFlag,lateTape;
         bool Parade=>page==Page.Finish&&scored&&interfaceClock>=awardStart;
         float AwardAge=>Mathf.Max(0,interfaceClock-awardStart);
-        float FlagClock=>Mathf.Clamp(race.PlayerTime-(FlagClip-(interfaceClock-finishStamp))*.47f,tape.Start,tape.End);
+        float FlagClock=>Mathf.Clamp(race.FlagStamp-(FlagClip-(interfaceClock-finishStamp))*.47f,tape.Start,tape.End);
         static Rect FinishButton=>new Rect(1550,929,292,77);
         static Rect AwardButton=>new Rect(1550,962,292,76);
         static Rect SwapButton=>new Rect(1217,929,310,77);
@@ -31,7 +31,7 @@ namespace SimGT
         void CycleFinishRate()
         {
             finishSpeed=Roll(finishSpeed,1,FinishRates.Length);
-            sound.Cue(533);
+            sound.Cue(ClubCue.Adjust);
         }
         void TrackFinisher(int step=0)
         {
@@ -76,7 +76,7 @@ namespace SimGT
                     if(!inspecting&&finishSpeed>0&&Time.realtimeSinceStartupAsDouble>=deadline)break;
                 }
                 if(accumulator>SMath.Step)accumulator%=SMath.Step;
-                if(ownFlag==null&&race.time-race.PlayerTime>180)ownFlag=tape.Protect();
+                if(ownFlag==null&&race.time-race.FlagStamp>180)ownFlag=tape.Protect();
                 if(race.Classified){
                     // Ensure interpolation cannot show a car short of the line.
                     System.Array.Copy(now,last,now.Length);accumulator=0;
@@ -95,6 +95,7 @@ namespace SimGT
         void OpenStandings()
         {
             if(!scored)return;
+            sound.EndPrize();RetirePrize();
             resultBoard=true;resultStamp=interfaceClock;flagFilm=false;
             awardStart=Mathf.Min(awardStart,interfaceClock-AwardLength);
             inputEntry=Time.frameCount;Reorient();ResetUI(0);controls.ResetNav();

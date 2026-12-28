@@ -20,6 +20,9 @@ Shader "SimGT/Atelier"
             #pragma fragment frag
             #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
             #include "SimLight.cginc"
+            #include "BayOcclusion.cginc"
+            #define SG_INSPECTION
+            #include "Beams.cginc"
             sampler2D _SurfaceTex,_FineNormal,_Properties;
             float _Kind;
             struct app {float4 vertex:POSITION;float3 normal:NORMAL;float4 color:COLOR;};
@@ -43,6 +46,7 @@ Shader "SimGT/Atelier"
             }
             half4 frag(outputV i):SV_Target{
                 float3 p=i.world;
+                sgCutSet(p,_Kind);
                 float3 v=normalize(_WorldSpaceCameraPos-p);
                 float3 c=i.color;
                 float3 n=normalize(i.n);
@@ -59,18 +63,19 @@ Shader "SimGT/Atelier"
                     float gap=1.-smoothstep(.0004,.00237,min(slab.x,slab.y));
                     float3 base=float3(.942,.997,1.043)*fl*(1.-gap*.781)*pore.r;
                     float3 face=normalize(float3(fine.x*.093,1,fine.y*.093));
-                    float3 irradiance=atelierIrradiance(p,face)+.112;
+                    float3 irradiance=atelierIrradiance(p,face)+lerp(.112,.082,_StudioDark);
                     float3 col=base*irradiance*(.32+.68*shadow);
                     float2 varR=fine*.0067;
                     float rough=clamp(.113+.36*pore.g+.083*(sgFieldNoise(st*2)-.5),.09,.68);
                     float3 env=screenMirror(i.screen,varR,.65+rough*5.61);
                     float fres=.052+.421*pow(1.-saturate(dot(v,face)),4.75);
                     col=lerp(col,env,fres*(1.-.763*gap)*(.985-rough*.56));
+                    if(_StudioDark>.5)col+=inspectionLamps(p,face,v,base,rough);
                     return half4(col,1);
                 }
                 if(_Kind==2){
                     float cv=(.573+.353*smoothstep(1.24,4.42,p.y))*(1.+.029*sin(p.y*39.));
-                    return half4(c*float3(.967,1.08,1.268)*cv,1);
+                    return half4(c*float3(.967,1.08,1.268)*cv*lerp(1.,.18,_StudioDark),1);
                 }
                 if(_Kind==4){
                     float warm=smoothstep(3.3,5.8,abs(p.z));
@@ -90,16 +95,21 @@ Shader "SimGT/Atelier"
                     }
                     float incidence=saturate(abs(dot(n,v)));
                     float attenuation=lerp(.394,1.,incidence);
+                    if(_StudioDark>.5)attenuation*=abs(p.z)<4.31&&abs(p.x)>.83?.398:.016;
                     return half4(c*lightTint*(3.78+.167*p.y)*diffuse*attenuation,1);
                 }
-                if(_Kind==5)return half4(c*2.43,1);
-                if(_Kind==6)return half4(c*.83,1);
+                if(_Kind==5)return half4(c*lerp(2.43,.091,_StudioDark),1);
+                if(_Kind==6)return half4(c*lerp(.83,.086,_StudioDark),1);
                 float bright=.611+.221*saturate(n.y)+.27*saturate(dot(n,normalize(float3(.458,.765,.614))));
                 float stepped=saturate((p.y+.241)*.73)*.48+.52;
                 float bandMask=.413+.587*shadow;
                 float rim=(_Kind==3?.024:.006)*pow(1.-saturate(dot(n,v)),2.);
                 float3 indirect=atelierIrradiance(p,n)*.571;
                 float3 finish=c*bright*stepped*bandMask*(float3(.581,.699,.849)+indirect)+rim;
+                if(_StudioDark>.5){
+                    finish*=float3(.149,.171,.205);
+                    finish+=roadLamps(p,n,v,c,.19,length(p-_WorldSpaceCameraPos),0.,n);
+                }
                 return half4(finish,1);
             }
             ENDCG

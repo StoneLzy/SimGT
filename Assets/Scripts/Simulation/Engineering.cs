@@ -12,9 +12,10 @@ namespace SimGT
         public int preload,driveLock,coastLock,frontLock,pads,handForce,frontAero;
         public bool TurboFitted=>!Model.All[car].Electric&&(turbo>0||Model.All[car].Turbo);
         public bool FrontDevice=>splitter>0||Model.All[car].Competition;
-        public int RearRide=>Limit(ride+rearHeight,-38,22);
+        public int RearRide=>Limit(ride+rearHeight,MinRide,MaxRide);
         public float MeanRide=>(ride+RearRide)*.5f;
         public void NormaliseEngineering(){
+            NormaliseBody();NormaliseRack();
             ballast=Limit(ballast,0,200);ballastPosition=Limit(ballastPosition,-50,50);
             powerCut=Limit(powerCut,0,50);restrictor=Limit(restrictor,0,30);
             antiLag=Limit(antiLag,0,2);turboBand=Limit(turboBand,0,2);
@@ -27,7 +28,7 @@ namespace SimGT
             pads=Limit(pads,0,3);handForce=Limit(handForce,-40,40);
             frontAero=Limit(frontAero,-30,60);
         }
-        public bool SameEngineering(Setup b)=>ballast==b.ballast&&ballastPosition==b.ballastPosition&&
+        public bool SameEngineering(Setup b)=>SameRack(b)&&ballast==b.ballast&&ballastPosition==b.ballastPosition&&
             powerCut==b.powerCut&&restrictor==b.restrictor&&turboBand==b.turboBand&&antiLag==b.antiLag&&
             bumpF==b.bumpF&&bumpR==b.bumpR&&reboundF==b.reboundF&&reboundR==b.reboundR&&
             barF==b.barF&&barR==b.barR&&rearHeight==b.rearHeight&&preload==b.preload&&

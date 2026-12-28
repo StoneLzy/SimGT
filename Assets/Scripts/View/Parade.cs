@@ -25,7 +25,7 @@ namespace SimGT
             p.pitch=Vector3.Dot(gradient,p.Forward);
             p.roll=Vector3.Dot(gradient,p.Right);
             for(int i=0;i<4;i++){
-                float lateral=(i<2?model.trackF:model.trackR)*(i%2==0?-.5f:.5f);
+                float lateral=(i<2?e.car.spec.fit.trackF:e.car.spec.fit.trackR)*(i%2==0?-.5f:.5f);
                 p.heights[i]+=p.center.y+lateral*p.roll+(i<2?.5f:-.5f)*model.wheelbase*p.pitch;
                 p.wheelSpin[i]=e.car.wheels[i].angle;
             }
@@ -45,6 +45,7 @@ namespace SimGT
             var road=race.road;
             float station=road.GridLine+3.2f;
             if(first){
+                if(!race.demo&&!resultBoard)sound.Prize();
                 prizeCars=new RoadCar[Mathf.Min(3,cars.Length)];
                 for(int j=0;j<cars.Length;j++){
                     var e=race.field[j];var car=cars[j];bool placed=e.rank<=3;

@@ -40,28 +40,34 @@ namespace SimGT
                 GUI.DrawTextureWithTexCoords(Pixels(new Rect(x,y,w,h)),rig.RearView,new Rect(1,0,-1,1));
                 Box(x,y+h,w,1.14f,Snow(.395f));
             }
-            LapScoring(e,69,39);
-            Timing(e,v,1852,37);
+            if(InStudy)StudyReadout(e,v);
+            else{LapScoring(e,69,39);Timing(e,v,1852,37);}
             MapHUD();
-            if(!e.Guided)SectorRibbon(e,showingMirror?169:42,race.time-e.lastSplitAt);
+            if(!e.Guided&&(!InStudy||exercise.Lap))SectorRibbon(e,showingMirror?169:42,race.time-e.lastSplitAt);
             GUI.matrix=gm;Push(0,low);
             RubberHUD(v,74,819);
             if(race.directing&&!e.Guided)TeamBoard(e);
-            else DrawGauges(v,807);
+            else{
+                // Keep the hand-aligned dial scale, speed and gearbox in
+                // their original font layout alongside the shift texture.
+                nativeLayout=true;
+                try{DrawGauges(v,807);}finally{nativeLayout=false;}
+            }
             WeatherHUD(v,1428,800);
             GUI.matrix=gm;opacity=1;
-            if(!started||race.time<1.186f)Signal();
+            if(!started||race.GreenClock<1.186f)Signal();
             if(e.Guided||e.service==Service.Booked)ServiceHUD(e);
-            else if(e.wrongWay||v.Remaining<.03f||race.NeedsPit&&e.stops==0&&e.completed+2>=race.laps){
-                Banner(e.wrongWay?"行驶方向错误":v.Remaining<.03f?(v.spec.model.Electric?"电量过低，请尽快进站":"油量不足，请尽快进站"):e.completed+1>=race.laps?
+            else if((!race.FreeRun&&e.wrongWay)||(!race.constantSupplies&&v.Remaining<.03f)||race.NeedsPit&&e.stops==0&&e.completed+2>=race.laps){
+                Banner(!race.FreeRun&&e.wrongWay?"行驶方向错误":v.Remaining<.03f?(v.spec.model.Electric?"电量过低，请尽快进站":"油量不足，请尽快进站"):e.completed+1>=race.laps?
                     "未按规定进站    +60 s":"本圈须驶入维修区",e.wrongWay?ruby:sun,307);
             }
             if(e.cooldown>0)Banner("暂时关闭碰撞    "+e.cooldown.ToString("0.0")+" s",ice,405);
+            if(InStudy&&exercise.Stop){StopApproach(v);return;}
             float aim=0,over=0;
-            if(!race.ComputerDriver&&pilot.braking&&started&&!e.Guided&&!e.wrongWay&&!controls.reverse&&race.time>2){
-                aim=e.ai.pace.At(v.s+Mathf.Max(6,v.Speed*.28f));
+            if(!observe&&!race.ComputerDriver&&pilot.braking&&started&&!e.Guided&&!e.wrongWay&&!controls.reverse&&race.GreenClock>2&&v.gear>0&&v.vf>=5){
+                aim=race.LineTarget(v.s+Mathf.Max(6,v.Speed*.28f),v.Speed,race.LineGrip,out float zone);
                 float d=v.Speed-aim;
-                if(d>.31f)over=Mathf.Clamp01(.492f+d*.203f);
+                if(d>.31f)over=Mathf.Clamp01(.492f+d*.203f)*zone;
             }
             slowDown=Mathf.MoveTowards(slowDown,over,uiDt*(over>0?9.1f:5.3f));
             if(slowDown>.025f&&aim>0){
@@ -74,10 +80,10 @@ namespace SimGT
                 Box(886,y+46,148,2.2f,ruby);
                 opacity=1;
             }
-            if(!race.directing&&pilot.rivals&&!race.TimeTrial&&!e.Guided)Proximity();
+            if(!race.directing&&pilot.rivals&&!race.OpenLaps&&!e.Guided)Proximity();
         }
         void LapScoring(Entrant e,float x,float y){
-            bool trial=race.TimeTrial;
+            bool trial=race.OpenLaps;
             Image(pool,x-462,y-291,1240,795,Shade(.887f));
             float lx=trial?x:x+188;
             if(!trial){
@@ -91,7 +97,7 @@ namespace SimGT
             if(!trial)lap=Math.Min(lap,race.laps);
             DropType(lap.ToString("D2"),lx-2,y-4,102,86,55,frost,Face.Headline);
             Letter("LAP",lx+86,y+7,91,32,17,mistGrey);
-            Letter(trial?"TT":"/  "+race.laps,lx+86,y+35,91,36,23,frost);
+            Letter(race.FreeRun?"FREE":trial?"TT":"/  "+race.laps,lx+86,y+35,91,36,23,frost);
             y+=91;
             if(race.demo){
                 Pill(x,y,153,34,Snow(.924f));
@@ -99,9 +105,15 @@ namespace SimGT
                 y+=44;
             }
             if(trial){
-                DropType("TIME TRIAL",x,y,332,43,20,pearl,Face.Headline);
+                DropType(race.FreeRun?"FREE MODE":"TIME TRIAL",x,y,332,43,20,pearl,Face.Headline);
                 DropType(Venues[Venue],x,y+34,362,44,22,frost,Face.Inter);
-                if(e.best>0)DropType("PB    "+Clock(e.best),x,y+91,375,38,22,mint,Face.Headline);
+                if(!e.started)Type("准备圈    ·    距计时线  "+MetresLeft(-e.car.s),x,y+89,435,43,20,honey,Face.Medium);
+                else if(race.FreeRun&&e.last>0)DropType("LAST    "+Clock(e.last),x,y+91,375,38,22,pearl,Face.Headline);
+                else if(e.best>0)DropType("PB    "+Clock(e.best),x,y+91,375,38,22,mint,Face.Headline);
+                if(referenceLap!=null){
+                    Type(GuideNames[PaceLevel]+"参考",x,y+138,132,41,19.2f,ice,Face.Medium);
+                    Timing(Clock(referenceLap.duration),x+132,y+136,319,45,23,ice);
+                }
             }else if(pilot.rivals||scoreboard)Positions(x,y);
         }
         void Positions(float x,float y){
@@ -152,9 +164,10 @@ namespace SimGT
             opacity*=enter*leave;
             y-=8*(1-enter)+5*(1-leave);
             const float x=721;
-            float d=e.lastSplit-e.priorSplit;
-            bool compare=e.splitValid&&!e.shortFirst&&e.priorSplit>0;
-            Color c=!e.splitValid?ruby:e.shortFirst?sun:!compare?ice:d<=0?mint:ruby;
+            float prior=referenceLap!=null?referenceLap.Sector(race.road,e.lastSector):e.priorSplit;
+            float d=e.lastSplit-prior;
+            bool compare=e.splitValid&&!e.shortFirst&&prior>0;
+            Color c=e.shortFirst?sun:!compare?ice:d<=0?mint:ruby;
             Panel(x,y,478,64,6,Shade(.855f));
             Box(x,y+1,478,62,A(c,.055f+.19f*pulse));
             Box(x+3,y+8,3,48,c);
@@ -163,28 +176,38 @@ namespace SimGT
             Digits(Clock(e.lastSplit),x+91,y,214,64,30,Color.Lerp(frost,c,pulse),Align.C);
             Box(x+314,y+15,1,34,Snow(.28f));
             if(compare)Digits(Delta(d),x+320,y,151,64,21,c,Align.C);
-            else Type(!e.splitValid?"本圈无效":e.shortFirst?"发车圈":"首次计时",x+320,y,151,64,19.5f,c,Face.Medium,Align.C);
+            else Type(e.shortFirst?"发车圈":prior<=0?"首次计时":"分段用时",x+320,y,151,64,19.5f,c,Face.Medium,Align.C);
             if(pulse>0)Box(x+5,y+61,468,2.5f,A(c,pulse));
             opacity=a;
         }
+        float markedStamp=-20;
         void Timing(Entrant e,Vehicle v,float x,float y){
             Image(pool,x-752,y-270,1199,756,Shade(.83f));
             Image(pool,x-579,y-129,914,462,Shade(.706f));
-            var c=e.invalid==Invalid.None?frost:ruby;
-            Letter("LAP TIME",x-446,y+15,154,46,17.6f,c,Align.R);
-            DropType(TapeTime(e.lapTime),x-292,y-4,292,81,52,c,Face.Instruments,Align.R);
-            Box(x-382,y+79,382,1.1f,Snow(.478f));
-            Word(race.directing?"本场最佳":"个人最佳",x-382,y+98,18,mistGrey);
-            Digits(Clock(race.directing?e.best:Record.best),x-276,y+86,276,49,26,honey,Align.R);
-            if(e.invalid!=Invalid.None){
-                Panel(x-306,y+143,306,40,5,Shade(.737f));
-                Type(InvalidReason[(int)e.invalid]+"    ·    本圈无效",x-306,y+143,290,40,19,ruby,Face.Medium,Align.R);
-            }else if(best!=null&&race.TimeTrial&&e.started){
-                float d=best.Delta(v.s,e.lapTime);
-                Letter("DELTA",x-382,y+135,96,43,17.5f,pearl);
-                Digits(Delta(d),x-258,y+134,258,45,24.7f,d<=0?mint:ruby,Align.R);
+            // The live clock never changes alignment, colour or width after
+            // an excursion. Show the first incident once in the label gutter.
+            Letter("LAP TIME",x-425,y+8,133,42,17.6f,pearl,Align.R);
+            DropType(TapeTime(e.lapTime),x-292,y-4,292,81,52,frost,Face.Instruments,Align.R);
+            float age=e.clock-e.incidentAt;
+            if(e.invalid!=Invalid.None&&age>=0&&age<2.08f&&!e.Guided){
+                float fade=Smooth01((2.08f-age)*2.23f);
+                Type(InvalidReason[(int)e.invalid],x-443,y+42,150,26,16,A(pearl,fade),Face.Medium,Align.R);
             }
-            if(e.penalty>0)DropType("+"+e.penalty.ToString("0.0")+" s",x-376,y+186,376,36,21,sun,Face.Headline,Align.R);
+            Box(x-382,y+79,382,1.1f,Snow(.478f));
+            bool local=race.ComputerDriver;
+            var rec=local?null:Record;
+            float pure=local?e.best:rec.best,mixed=local?e.markedBest:rec.markedBest;
+            Type("干净圈最佳",x-382,y+84,187,37,18.3f,pearl);
+            Digits(Clock(pure),x-198,y+81,198,42,24.3f,honey,Align.R);
+            float pulse=Smooth01(1-(interfaceClock-markedStamp)/2.5f);
+            Type("碰撞 / 出界最佳",x-382,y+120,189,36,17.5f,Color.Lerp(mistGrey,ice,pulse));
+            Digits(Clock(mixed),x-198,y+117,198,41,22.8f,Color.Lerp(pearl,ice,pulse),Align.R);
+            if((referenceLap!=null||best!=null)&&race.TimeTrial&&e.started&&e.invalid==Invalid.None){
+                float d=referenceLap!=null?referenceLap.Delta(race.road.Wrap(v.s),e.lapTime):best.Delta(v.s,e.lapTime);
+                Letter(referenceLap!=null?"REF. DELTA":"DELTA",x-382,y+154,152,37,16.8f,pearl);
+                Digits(Delta(d),x-249,y+151,249,41,22,d<=0?mint:ruby,Align.R);
+            }
+            if(e.penalty>0)DropType("+"+e.penalty.ToString("0.0")+" s",x-376,y+153,376,36,20,sun,Face.Headline,Align.R);
         }
         void Proximity(){
             var v=Machine;
@@ -226,8 +249,11 @@ namespace SimGT
             opacity=1;
         }
         void Signal(){
+            if(race.FreeRun)return;
+            if(race.rolling){FormationSignal();return;}
             if(race.TimeTrial){
-                if(!started)Banner("飞驰起步    /    冲线开始计时",pearl,286);
+                if(!started)Banner(InLesson&&!exercise.Lap?(observe?"观看示范":"准备开始")+"    /    "+Assignment(exercise):
+                    "末弯起步    /    冲线开始计时",pearl,286);
                 return;
             }
             float k=started?Smooth01((1.18f-race.time)*2.14f):gridCameras?Smooth01((Director.GridSeconds-countdown)*6):Reveal(0,.39f);

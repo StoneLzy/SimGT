@@ -2,7 +2,7 @@
 #define SIMGT_CAR_RAY
 // One-bounce local triangle reflections. Depth-first skip links avoid a
 // dynamic per-pixel stack. Only selected visible vehicles bind this material variant.
-#ifdef SGTRACE
+#if defined(SGTRACE) || defined(SG_HIT_MAP)
 struct RayBound { float4 lower; float4 upper; };
 struct RayFace { float4 a; float4 b; float4 c; };
 StructuredBuffer<RayBound> _RayNodes;
@@ -83,7 +83,7 @@ float3 litHit(float3 lp,float3 n,float3 incoming,int id,int tag,float3 hitPoint)
             (fixtureTone(field)*flux.x+float3(1.165,.896,.662)*flux.y);
     }
     #endif
-    if(_InStudio>.5)energy+=saturate(n.y+.39)*.75+.183;
+    if(_InStudio>.5)energy+=(saturate(n.y+.39)*.75+.183)*lerp(1.,.047,_StudioDark);
     float ao=smoothstep(.082,.81,lp.y)*.42+.58;
     float3 paint=_RayBase[id].rgb;
     float3 colour=.026;
@@ -137,13 +137,10 @@ float4 shadeIntersection(int part,int target,float3 o,float3 ray,float close){
 float4 traceFleet(float3 world,float3 normal,float3 ray,float roughness){
     float4 result=0;
     if(_RayCount<.5||_ReflectPass>.5||_EnvPass>.5)return result;
-    float3 o=world+normal*.009+ray*.004;
-    float close=26.;
-    int part=-1;
-    int target=0;
-    // The source vehicle is always first. Intersections behind the origin
-    // and very close hits on its decimated skin are rejected.
-    if(_NativeTrace>.5){
+    // Metal has already intersected and shaded the selected fleet.
+    // Keep the portable BVH traversal out of those fragment programs.
+    #ifdef SG_HIT_MAP
+    {
         float4 clip=mul(_OpticVP,float4(world,1.));
         float2 uv=.5+float2(.5,-.5)*clip.xy/clip.w;
         float2 h=opticHit(uv);
@@ -170,7 +167,14 @@ float4 traceFleet(float3 world,float3 normal,float3 ray,float roughness){
             open*=step(max(abs(uv.x-.5),abs(uv.y-.5)),.5);
         }
         return float4(light.rgb/max(.001,light.a),light.a*open);
-    }else
+    }
+    #else
+    float3 o=world+normal*.009+ray*.004;
+    float close=26.;
+    int part=-1;
+    int target=0;
+    // The source vehicle is always first. Intersections behind the origin
+    // and very close hits on its decimated skin are rejected.
     [loop] for(int m=0;m<(int)_RayCount;m++){
         if(m==0&&_LensGrade<2.5&&_InStudio<.5)continue;
         float3 local=mul(_RayLocal[m],float4(o,1)).xyz;
@@ -182,6 +186,9 @@ float4 traceFleet(float3 world,float3 normal,float3 ray,float roughness){
         RayBound rootBox=_RayNodes[index];
         if(!rayVolume(local,inv,rootBox.lower.xyz,rootBox.upper.xyz,close))continue;
         float4 set=_RayOptions[m];
+        // Shared with SimOptics.mm. Legacy lip and hardtop occupy bits
+        // 0 and 1, then three pairs encode nose, sill and rear trim.
+        uint hardware=(uint)set.y;
         int endId=asint(rootBox.lower.w);
         int budget=asint(rootBox.upper.w)<0?1:0;
         index+=budget;
@@ -200,7 +207,10 @@ float4 traceFleet(float3 world,float3 normal,float3 ray,float roughness){
             [loop] for(int k=start;k<stop;k++){
                 RayFace f=_RayFacets[k];
                 float slot=f.b.w;
-                if(slot!=0.&&(slot<4.?slot!=set.x+1.:(slot==4.?set.y<.5:set.w<.5)))continue;
+                if(slot>=6.){
+                    uint panel=(uint)slot-6u;
+                    if(((hardware>>(2u+(panel&~1u)))&3u)!=(panel&1u)+1u)continue;
+                }else if(slot!=0.&&(slot<4.?slot!=set.x+1.:(slot==4.?(hardware&1u)==0u:set.w<.5)))continue;
                 float t=rayTriangle(local,d,f);
                 if(t>(m==0?.047:.008)&&t<close){close=t;part=k;target=m;}
             }
@@ -208,6 +218,7 @@ float4 traceFleet(float3 world,float3 normal,float3 ray,float roughness){
     }
     if(part>=0)return shadeIntersection(part,target,o,ray,close);
     return result;
+    #endif
 }
 #else
 float4 traceFleet(float3 world,float3 normal,float3 ray,float roughness){return 0.;}

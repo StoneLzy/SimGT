@@ -78,7 +78,7 @@ namespace SimGT
             Verify(directoryRegion==1,"European makers");
             yield return DialogClick(1635,196);yield return Expose("America",23);
             yield return DialogClick(1516,503);
-            Verify(!DirectoryOpen&&showroomShelf.title=="FORD"&&stock.Count==3,"American Ford dealer");
+            Verify(!DirectoryOpen&&showroomShelf.title=="FORD"&&stock.Count==Array.FindAll(Model.All,m=>m.make=="FORD").Length&&stock.Count>=3,"American Ford dealer");
             yield return Expose("Ford",19);
             for(int i=0;i<6;i++){
                 BrowseStock(1);yield return WaitFrames(2);
@@ -101,7 +101,8 @@ namespace SimGT
                 Verify(n>=1,"classified "+Model.All[i].file);
             }
             DirectoryPage(1,0);yield return DialogClick(1367,737);
-            ApplyShelf(ShowroomCatalogue.brands[0][6]);PreviewStock(6);
+            ApplyShelf(Array.Find(ShowroomCatalogue.brands[0],s=>s.title=="TOYOTA"));PreviewStock(6);
+            Verify(showroomShelf.Includes(6)&&showroomShelf.title==Current.make,"Toyota shelf matches preview");
             catalogueCar.paint=3;ShowPreview(catalogueCar);
             long oldCredits=pilot.credits;int oldCar=pilot.car;
             float distance=pilot.driven[6];

@@ -67,34 +67,44 @@ namespace SimGT
             t.localRotation=Quaternion.LookRotation(dir,top);
             t.localScale=new Vector3(1,1,dir.magnitude/.30f);
         }
-        static float GripAngle(float angle,int hand,out float release){
+        internal static float GripAngle(float angle,int hand,out float release){
             float a=Mathf.Abs(angle);
             // Hold 9 and 3 through normal corners. At hairpin lock the
             // upper hand regrips first while the lower hand keeps control.
-            float start=hand*Mathf.Sign(angle)>0?86:128;
+            float start=hand*Mathf.Sign(angle)>0?67:108;
             release=0;
             if(a<=start)return angle;
-            const float sector=114;
+            const float sector=108;
             float part=Mathf.Repeat((a-start)/sector,1);
             float k=Mathf.Clamp01(part/.345f);
-            release=k*(1-k)*4;
+            // No snapping at either end of a regrip. Staggered windows
+            // ensure that one hand is always in contact with the rim.
+            release=16*k*k*(1-k)*(1-k);
             return Mathf.Sign(angle)*(start+sector*(part-Mathf.SmoothStep(0,1,k)));
         }
         public void Pose(in CarPose p,float angle){
-            float g=Mathf.Clamp(p.speed*p.steer*.349f,-1.0f,1.0f);
-            Vector3 s=seat+new Vector3(-g*.022f,-Mathf.Abs(g)*.011f,p.brake*.017f);
+            float g=Mathf.Clamp(p.speed*p.steer*.349f,-1,1);
+            float reach=Mathf.Clamp(p.steer*8.8f,-3.7f,3.7f);
+            float brake=p.brake*Mathf.Clamp01(p.speed*.26f);
+            // Lean from the restrained hips. The strap buckle stays in
+            // the seat instead of sliding the whole driver on the cushion.
+            var hip=new Vector3(0,-.62f,.038f);
+            var twist=Quaternion.Euler(1.68f*brake,reach,1.96f*g);
+            Vector3 s=seat+hip-twist*hip;
             torso.localPosition=s;
-            head.localPosition=s+new Vector3(-g*.026f,p.brake*-.011f,.023f+p.brake*.012f);
-            head.localRotation=Quaternion.Euler(3.8f+p.brake*4.07f,Mathf.Clamp(p.steer*52f,-17,17),g*4.92f);
+            torso.localRotation=twist;
+            head.localPosition=s+twist*new Vector3(-g*.012f,brake*-.006f,.019f+brake*.011f);
+            head.localRotation=Quaternion.Euler(2.86f+brake*3.14f,Mathf.Clamp(p.steer*52f,-17,17),g*3.94f);
+            float radius=Mathf.Sqrt(grip*grip-.013f*.013f);
             for(int i=0;i<2;i++){
                 int dir=i*2-1;
-                var upper=s+new Vector3(.193f*dir,-.236f,-.024f);
+                var upper=s+twist*new Vector3(.185f*dir,-.244f,-.018f);
                 float a=GripAngle(angle,dir,out float release);
                 Quaternion spin=Quaternion.AngleAxis(a,axis)*tilt;
-                Vector3 point=column+spin*new Vector3((grip+.026f*release)*dir,.025f,-.073f*release);
+                Vector3 point=column+spin*new Vector3((radius+.024f*release)*dir,.013f,-.06f*release);
                 var hand=hands[i];
                 hand.localPosition=point;hand.localRotation=spin;
-                Vector3 wrist=point+spin*new Vector3(.023f*dir,-.008f,-.083f);
+                Vector3 wrist=point+spin*new Vector3(.020f*dir,-.003f,-.093f);
                 Vector3 span=wrist-upper;
                 float dist=Mathf.Max(.01f,span.magnitude);
                 Vector3 bend=Vector3.ProjectOnPlane(new Vector3(dir*.46f,-1,-.23f),span).normalized;

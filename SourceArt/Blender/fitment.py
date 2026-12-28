@@ -4,6 +4,7 @@ shapes, interior surfaces and wheel assemblies where they exist. All positions
 below use the artist file after rotating the nose to Blender +Y.
 """
 from dataclasses import dataclass
+import paddock
 @dataclass
 class Fit:
     parts:dict
@@ -52,7 +53,7 @@ fits={
     (-.325,.449,.853,1.092,.154,.219,.531),(.314,.855,.143),room=(1.012,1,1)),
 'Kenmeri':Fit(parts(
     Rim_='Primary_Color',Rim='Secondary_Color',Rubber='Tire',Disc_='Brake',
-    Paint='Paint',Trim_='Plastic',Metal='Chrome',Decals_='GT-R_Logo GasCap Stickers Exhaust',
+    Paint='Paint',Trim_='Plastic',Metal='Chrome',Decals_='GT-R_Logo GasCap Stickers',Exhaust_='Exhaust',
     Interior='InsideMaterial',Cluster_='LampCover',Cup_='Lights',SideMirror='Mirror1',
     Glass='Windows'),
     (.346,.182,.789,1.089,.174,.337,.552),(.321,.831,.16),axis=1,donor='Cabin',room=(1,1,1.02)),
@@ -67,6 +68,13 @@ fits={
 }
 
 def classify(name,o,m):
+    if name in paddock.series:return paddock.classify(name,o,m)
+    if name=='GRYaris':
+        from grfour import classify as gr
+        return gr(o,m)
+    if name in ('Yaris','LC500'):
+        from roadfleet import classify as series
+        return series(name,o,m)
     if name=='Swift':return swift(o,m)
     if name=='LMP':
         if o.startswith('Cube.013'):return 'Steering','Hand'
@@ -321,4 +329,42 @@ fits.update({
         lift=(1.668,1.738,0,44.6),donor='Cabin',room=(1.0,1.03,.978)),
     'Bug':Fit(parts(BodyMap='Beetle_Mat'),
         (-.328,.213,.853,1.173,.184,.374,.536),(.323,.827,.198),donor='Cabin',room=(.875,1.01,1.072))
+})
+
+# Preserve the source interiors and steering handedness. The exterior-only
+# SXE10 requires the separately credited donor cabin and instruments.
+fits.update({
+    'Yaris':Fit({},(.33932,.43609,.92384,1.164,.182,.429,.562),(.274,1.026,.180),axis=-1),
+    'Supra':Fit({},(-.36328,.13788,.79710,1.039,.171,.255,.555),(.345,.903,.116),axis=-1,nose=.9583),
+    'Altezza':Fit({},(.35091,.2671,.88828,1.133,.163,.376,.543),(.273,1.001,.157),nose=.74844),
+    'AMGGT':Fit({},(-.4255,-.11945,.766,1.021,.181,.287,.530),(.301,.885,.125),axis=-1,nose=.9036),
+    'LC500':Fit({},(-.30703,.33046,.77664,1.025,.181,.253,.553),(.37,.887,.139),axis=-1,cap=412.8382),
+    'GRYaris':Fit({},(.33503,.43821,.95496,1.161,.155,.283,.548),(.255,1.261,.165),
+        axis=-2,cap=15.110),
+})
+
+# Local-only, SHA-256 pinned sources. Display names follow physical geometry.
+fits.update({
+    'MustangGT3':Fit({},(-.315,.018,.752,.967,.151,.25,.507),(.315,1.17,.093),axis=-1),
+    'M4GT3':Fit({},(-.310,-.073,.764,.965,.151,.157,.533),(.318,1.15,.083),axis=-1,cap=1.307),
+    'MaseratiGT3':Fit({},(-.319,.313,.738,.891,.145,.22,.502),(.322,1.15,.097),axis=-1),
+})
+
+# Local-only, SHA-256 pinned sources. Display names follow physical geometry.
+fits.update({
+    'AMGGT3':Fit({},(-.403,-.198,.751,.966,.145,.186,.503),(.304,1.121,.084),axis=-1,cap=1.202),
+    'SupraGT300':Fit({},(.391,-.008,.637,.858,.154,.171,.501),(.255,1.033,.063),axis=-1,cap=1.207),
+    'CorvetteGT3':Fit({},(-.327,.273,.681,.909,.161,.225,.515),(.254,1.064,.057),axis=-1,cap=1.153,wide=2.047),
+    'FerrariGT3':Fit({},(-.317,.455,.676,.890,.154,.145,.492),(.288,1.115,.074),axis=1,cap=1.158,wide=2.055),
+})
+
+# Local-only, SHA-256 pinned sources. Display names follow physical geometry.
+fits.update({
+    'GT3RS':Fit({},(-.34,.230,.796,1.046,.179,.274,.558),(.208,1.197,.111),axis=1,cap=1.357,wide=1.990),
+    'M3Comp':Fit({},(-.361,.280,.846,1.117,.176,.245,.551),(.348,1.056,.119),axis=1,cap=.956,wide=1.835),
+})
+
+fits.update({
+    'SLS':Fit({},(-.42934,-.1594,.76074,1.012,.1655,.3071,.535),(.356,.837,.171),axis=-1,nose=.935116),
+    'AMGGT16':Fit({},(-.4255,-.11945,.766,1.021,.181,.287,.530),(.316,.873,.158),axis=-1,nose=.887588),
 })

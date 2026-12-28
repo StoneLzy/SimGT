@@ -7,7 +7,7 @@ The output keeps per-model fitted and stock figures separate.
 from argparse import ArgumentParser
 from pathlib import Path
 from math import isfinite
-from Rolling import records,write
+from Rolling import records,write,fleet
 
 limits={'hub_mm':.02,'tyre_mm':.5,'rim_mm':.65,'axle_deg':.002,'upright_deg':.002,
         'caliper_deg':.002,'disc_deg':.002,'hub_contact_mm':.35,'rotation_deg':.002}
@@ -16,7 +16,7 @@ phases=('Launch','Fast','Turn')
 
 def aggregate(rows):
     models=list(dict.fromkeys(row['model'] for row in rows))
-    assert len(models)==38
+    assert set(models)==set(fleet())
     expected={(model,str(fit),phase) for model in models for fit in range(5) for phase in phases}
     assert len(rows)==len(expected)
     assert {(r['model'],r['fit'],r['phase']) for r in rows}==expected

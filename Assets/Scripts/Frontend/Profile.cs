@@ -1,6 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.LowLevel;
 
 namespace SimGT
 {
@@ -8,10 +6,7 @@ namespace SimGT
     {
         DriverCard outfit;
         DriverStudio fittingRoom;
-        Keyboard textDevice;
-        string entry,composition;
         int apparel,portrait;
-        bool EditingName=>entry!=null;
         static readonly string[] portraitViews={"全身","半身","头盔"};
         const string characterGrid="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-";
         void DriverLabel(string text,float x,float y,float w,float h,float size,Color color){
@@ -25,6 +20,7 @@ namespace SimGT
             Change(Page.Profile,1);
         }
         void CloseProfile(bool save){
+            if(plateOpen){FinishPlate(false);return;}
             if(EditingName){FinishName(false);return;}
             if(save){
                 outfit.Validate();
@@ -32,13 +28,14 @@ namespace SimGT
                 if(!pilot.Save()){pilot.card=previous;Notice(Pilot.ProfileNotice??"无法保存，请检查磁盘空间",4);return;}
             }
             EndProfileInput();fittingRoom.Dispose();fittingRoom=null;
-            display.root.SetActive(true);
+            display.root.SetActive(true);display.Register(pilot.card.plate);
             director.Arrival();
             Change(Page.Home);
             if(save)Notice("已保存车手资料");
         }
         void DrawPilot(float dt){
             if(fittingRoom==null)return;
+            if(plateOpen){PlateView();return;}
             fittingRoom.Show(rig.camera,dt,interfaceClock,outfit);
             rig.film.focalDistance=rig.camera.transform.position.z;
             rig.film.exposure=.977f;rig.film.aperture=.44f;
@@ -52,22 +49,8 @@ namespace SimGT
             apparel=section;ChoosePortrait(section==0?2:0);
         }
         void ProfileInput(float dt){
-            if(EditingName){
-                // While text entry owns WASD, Q/E and Backspace, keep pad
-                // focus independent and respect the IME's confirmation.
-                var k=Keyboard.current;
-                if(k!=textDevice)BindProfileInput(k);
-                if(!controls.withPad){
-                    controls.navX=controls.navY=0;controls.focusStep=0;
-                    bool composing=!string.IsNullOrEmpty(composition);
-                    if(k!=null&&k.backspaceKey.wasPressedThisFrame&&!composing)EraseName();
-                    controls.back=false;
-                    if(k!=null&&k.escapeKey.wasPressedThisFrame&&!composing)FinishName(false);
-                    else if(controls.accept&&!composing)FinishName(true);
-                    controls.accept=false;
-                }
-                return;
-            }
+            if(plateOpen){PlateInput(dt);return;}
+            if(EditingName){ReadName(dt);return;}
             if(controls.prev||controls.next){Garment(1-apparel);ResetUI(4+apparel);}
             if(controls.recenter)fittingRoom.turn=24;
             float dx=controls.rotate.x*dt*165;
@@ -81,56 +64,26 @@ namespace SimGT
                 portrait=fittingRoom.scale<.265f?0:fittingRoom.scale>.776f?2:1;
             }
         }
-        void BindProfileInput(Keyboard k){
-            EndProfileInput();textDevice=k;
-            if(k==null)return;
-            k.onTextInput+=AddLetter;
-            k.onIMECompositionChange+=ComposeName;
-            k.SetIMEEnabled(true);
-            var pos=Pixels(new Rect(625,392,1,1));
-            k.SetIMECursorPosition(new Vector2(pos.x,pos.y));
-        }
-        void AddLetter(char c){
-            if(!EditingName||char.IsControl(c))return;
-            entry=DriverCard.Filter(entry+c);
-        }
-        void ComposeName(IMECompositionString s){composition=s.ToString();}
-        void EraseName(){if(entry.Length>0)entry=entry.Substring(0,entry.Length-1);}
-        void EndProfileInput(){
-            if(textDevice!=null){
-                textDevice.onTextInput-=AddLetter;
-                textDevice.onIMECompositionChange-=ComposeName;
-                if(textDevice.added)textDevice.SetIMEEnabled(false);
-                textDevice=null;
-            }
-            composition="";
-        }
-        void EditName(){
-            entry=outfit.name=="DRIVER"?"":outfit.name;
-            BindProfileInput(Keyboard.current);
-            ResetUI();inputEntry=Time.frameCount;
-        }
-        void FinishName(bool use){
-            if(use&&entry.Trim().Length>0)outfit.name=entry.Trim();
-            EndProfileInput();entry=null;ResetUI(1);inputEntry=Time.frameCount;
-        }
         void ProfileKeyboard(){
             Panel(-edgeX,-edgeY,1920+2*edgeX,1080+2*edgeY,0,Shade(.68f));
             StudioPane(488,153,944,779,38,0,.97f);
             Letter("DRIVER ID",548,195,483,40,20,honey);
             DriverLabel("编辑车手名",546,231,452,67,36,frost);
             Type("中文最多六字，英文最多十二个字符",881,238,484,59,19,cloud,Face.Medium,Align.R);
-            Panel(545,314,830,85,23,Shade(.37f));
-            DriverLabel(entry+composition+(Mathf.Sin(interfaceClock*5)>0?"│":""),574,314,768,85,32,frost);
+            NameField();
             for(int i=0;i<characterGrid.Length;i++){
                 float x=546+i%10*84,y=433+i/10*79;
                 if(Button(x,y,75,67,characterGrid[i].ToString(),false,true,24))AddLetter(characterGrid[i]);
             }
             if(Button(1218,670,158,67,"空格",false,true,19))AddLetter(' ');
-            if(Button(546,784,147,70,"取消",false,true,21)){FinishName(false);return;}
-            if(Button(707,784,147,70,"清空",false,true,21))entry="";
-            if(Button(868,784,147,70,"删除",false,true,21))EraseName();
-            if(Button(1043,784,331,70,"确定",true,entry.Trim().Length>0,22))FinishName(true);
+            bool free=composition.Length==0;
+            if(Button(546,784,138,70,"取消",false,true,21)){FinishName(false);return;}
+            if(Button(698,784,138,70,"清空",false,free,21)){entry="";MoveCaret(0);}
+            if(Button(850,784,138,70,"删除",false,free,21))EraseName();
+            if(Button(1002,784,138,70,"粘贴",false,free,21))InsertName(NameClipboard);
+            if(Button(1154,784,220,70,"确定",true,free&&entry.Trim().Length>0,22)){FinishName(true);return;}
+            string command=Application.platform==RuntimePlatform.OSXPlayer||Application.platform==RuntimePlatform.OSXEditor?"Cmd":"Ctrl";
+            Word(free?command+" + A 全选      "+command+" + V 粘贴      Enter 确认":"请在系统输入法中选字，上屏后再确认。",548,877,18,cloud,805);
         }
         void ChooseDye(string title,float y,ref int channel){
             DriverLabel(title,1088,y,310,38,21,porcelain);
@@ -149,6 +102,7 @@ namespace SimGT
         }
         void ProfileScreen(){
             if(outfit==null||fittingRoom==null)return;
+            if(plateOpen){RegistrationPanel();return;}
             if(EditingName){ProfileKeyboard();return;}
             Chrome("车手资料","DRIVER STUDIO");
             if(page!=Page.Profile)return;
@@ -181,16 +135,17 @@ namespace SimGT
                 Type("头盔图案配色也用于衣领、袖口和手套饰条",1088,775,718,42,18,cloud);
             }
             Box(1085,836,717,1,Snow(.152f));
-            if(Button(1085,866,244,68,"撤销更改",false,!pilot.card.Same(outfit),21))outfit=pilot.card.Copy();
-            if(Button(1345,866,458,68,"保存资料",true,true,22)){CloseProfile(true);return;}
+            if(Button(1085,866,192,68,"撤销更改",false,!pilot.card.Same(outfit),21))outfit=pilot.card.Copy();
+            if(Button(1291,866,192,68,"车牌定制",false,true,21)){BeginPlate();return;}
+            if(Button(1497,866,306,68,"保存资料",true,true,22)){CloseProfile(true);return;}
             Image(fadeUp,-edgeX,764,1040+edgeX,310+edgeY,Shade(.72f));
             StudioPane(107,878,833,87,38,0,.807f);
             for(int i=0;i<3;i++)if(Tab(122+i*190,891,183,60,portraitViews[i],i==portrait,19))ChoosePortrait(i);
             bool rear=Mathf.Cos(fittingRoom.turn*Mathf.Deg2Rad)<0;
             if(Button(709,891,211,60,rear?"查看正面":"查看背面",false,true,19))fittingRoom.turn=rear?12:178;
             KeyHint(288,1013,controls.withPad?"RS":"拖动","旋转",72);
-            KeyHint(542,1013,controls.withPad?"LT / RT":"滚轮","缩放",102);
-            KeyHint(823,1013,controls.withPad?"LB / RB":"Q / E","切换分类",108);
+            KeyHint(542,1013,controls.withPad?"LT RT":"滚轮","缩放",102);
+            KeyHint(823,1013,controls.withPad?"LB RB":"Q  E","切换分类",108);
         }
     }
 }

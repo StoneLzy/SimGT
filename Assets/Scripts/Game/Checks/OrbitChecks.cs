@@ -61,7 +61,8 @@ namespace SimGT
             yield return WaitFrames(19);
             a.movement=Vector2.zero;
             yield return Expose("Mouse",16);
-            Verify(director.Sight.x<-120&&director.Sight.y>13,"no button required for pointer orbit in chase");
+            Verify(Mathf.Abs(director.Sight.x+63)<4&&Mathf.Abs(director.Sight.y-9.6f)<1.1f,
+                "reduced chase sensitivity, no button required");
             a.drag=false;
             yield return WaitFrames(100);
             Verify(director.Sight.magnitude<.23f,"live mouse timed return");
@@ -70,8 +71,16 @@ namespace SimGT
             a.rotate=new Vector2(.91f,.31f);
             yield return Expose("DriverSide",35);
             Verify(director.Sight.x>83&&director.Sight.x<=105,"can glance through driver window");
-            a.rotate=Vector2.zero;a.drag=false;a.movement=new Vector2(-33,-8);
+            var window=director.Sight;
+            a.rotate=Vector2.zero;a.drag=false;a.movement=new Vector2(-33,-10);
             yield return WaitFrames(54);
+            a.movement=Vector2.zero;yield return WaitFrames(18);
+            // From the right window, 54 reports at the lower default rate
+            // cross the centre but should no longer hit the opposite stop.
+            Vector2 expected=window+new Vector2(-33*.078f,-10*.065f)*54;
+            Verify(Vector2.Distance(director.Sight,expected)<3.1f,
+                $"reduced cockpit mouse response {director.Sight}, expected {expected}");
+            a.movement=new Vector2(-33,-10);yield return WaitFrames(32);
             a.movement=Vector2.zero;
             yield return Expose("CabinLimit",20);
             Verify(Mathf.Abs(director.Sight.x+105)<.3f&&Mathf.Abs(director.Sight.y+32)<.3f,"no button required for cockpit yaw and pitch limits");

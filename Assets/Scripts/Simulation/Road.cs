@@ -176,7 +176,9 @@ namespace SimGT
         public float GridPitch=>code=="FJ"?8.05f:GridLine>0?8:8.7f;
         public float PitSpeed => Superspeedway?55*.44704f:code=="PI"?40/3.6f:ClubApron||code=="BH"?13.89f:16.67f;
         public float MergeHold => ClubApron?26:code=="LS"?32:69;
-        public float EnduranceWear => code switch{"TC"=>4.1f,"LS"=>2.76f,"SZ"=>1.69f,"BH"=>2.42f,"MN"=>1.68f,"SP"=>1.38f,"RB"=>2.06f,"IM"=>1.93f,_=>2.15f};
+        // Short endurance events compress distance. A longer event on
+        // the same course must not extend the life of each set of tyres.
+        public float EnduranceWear=>SMath.Clamp(7450f/Max(1,length),1.15f,2.45f);
         public readonly string code;
         public float Stall(int car){
             if(code=="LS")return box+(car switch{0=>0,1=>-24,2=>25,_=>-24*(car-1)});

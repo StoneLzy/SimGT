@@ -71,7 +71,7 @@ namespace SimGT
             float w=390+180*bigMap,h=284+177*bigMap;
             float px=Mathf.Min(w,h*map.aspect)/map.metres;
             const float right=1867;
-            float top=242+(Player.penalty>0?33:0);
+            float top=242+(Player.penalty>0||race.TimeTrial?33:0);
             if(follow){w=394;h=389;px=Mathf.Lerp(2.82f,1.41f,Mathf.InverseLerp(30,77,v.Speed));}
             else w=Mathf.Clamp(Mathf.Min(w,h*map.aspect)+23,324,w);
             float x=right-w,y=top-36*bigMap;

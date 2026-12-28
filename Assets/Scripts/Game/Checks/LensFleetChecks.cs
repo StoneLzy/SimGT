@@ -84,6 +84,7 @@ namespace SimGT
                 }
                 try{
                     for(int id=0;id<Model.All.Length;id++){
+                        if(!sweep&&!IncludeTestModel(id))continue;
                         if(moving&&headlights&&id is not (3 or 5 or 23))continue;
                         if(moving&&!headlights&&id is not (0 or 5 or 7 or 29 or 36))continue;
                         if(detail&&id is not (4 or 6 or 12 or 16 or 17 or 23 or 29 or 30 or 33 or 35))continue;
@@ -91,7 +92,7 @@ namespace SimGT
                         using(var main=new RoadCar(transform,setup,true))
                         using(var traffic=new RoadCar(transform,setup,false)){
                             bool close=id==0||id==2||id==3||id==5||id==10||id==11||id==16||
-                                       id==23||id==29||id==30||id==31||id==34;
+                                       id==23||id==29||id==30||id==31||id==34||id>=38;
                             int[] metres=close&&!sweep?new[]{7,19,46,78}:new[]{sampleDistance};
                             bool paired=true;
                             foreach(int d in metres){

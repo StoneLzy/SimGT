@@ -1,6 +1,7 @@
 """A purpose-built service studio and scrutineering bay. Unit metres."""
 from pitkit import *
 from geometry import *
+from wordmark import wordmark
 from math import tau
 rng=Random(91352)
 silver=0x85898b;charcoal=0x3b4044;graphite=0x282a2d;slate=0x686f76
@@ -106,7 +107,8 @@ def studio():
         trolley(staff,f,5.29,2.275,0,-1,0xa52320,1)
         f.box(wall,-4.46,.667,4.073,2.768,.192,1.327,dark)
         decals.label('BAY   01',f(-4.461,.771,4.069),-f.r*1.394,Z*.369,0xd4d4cc)
-        decals.label('SIM GT   /   MOTOR  WORKS',f(1.3,.648,4.066),-f.r*5.51,Z*.304,0xb1b6bb,True)
+        wordmark(decals,f(3.31,.648,4.066),-f.r*1.51,Z,0xd3d8de)
+        decals.label('M O T O R   W O R K S',f(.392,.648,4.066),-f.r*3.451,Z*.218,0xb1b6bb)
     # Personal work bay at the opposite side. Shallow ceramic louvres and
     # in-wall luminous panels become a second set of specular accents.
     f=Local((-8.764,-.44,0),X)
@@ -120,7 +122,7 @@ def studio():
         f.box(steel,0,.382,h,11.33,.297,.109,black)
         f.box(edge,0,.537,h-.012,11.09,.017,.035,0xe6eef3)
     f.box(wall,-.806,.397,2.212,6.007,.117,1.703,0x282c30)
-    decals.label('SIM GT',f(-.806,.464,2.345),-f.r*2.875,Z*.654,0xe2e2de,True)
+    wordmark(decals,f(-.806,.464,2.345),-f.r*2.548,Z,0xe2e2de)
     decals.label('C L U B    C I R C U I T',f(-.803,.464,1.728),-f.r*2.633,Z*.142,0xb4b9bf)
     # Rubber pit guides and survey marks, shallow trench drain around the pad.
     for s in [-1,1]:

@@ -4,6 +4,7 @@ Shader "SimGT/Overlay"
     {
         _Mode("Drawing",Float)=0
         _Strength("Amount",Float)=1
+        _GuideProfile("Driving line",Float)=0
         _MainTex("Sprite",2D)="white"{}
     }
     SubShader
@@ -19,7 +20,7 @@ Shader "SimGT/Overlay"
             #pragma vertex vert
             #pragma fragment frag
             sampler2D _MainTex;
-            float _Mode,_Strength;
+            float _Mode,_Strength,_GuideProfile;
             struct app {float4 vertex:POSITION;float4 color:COLOR;float2 uv:TEXCOORD0;};
             struct vf {float4 pos:SV_POSITION;float4 color:TEXCOORD0;float2 uv:TEXCOORD1;float3 world:TEXCOORD2;};
             vf vert(app v){
@@ -29,6 +30,12 @@ Shader "SimGT/Overlay"
                 o.uv=v.uv;
                 o.color=float4(GammaToLinearSpace(v.color.rgb),v.color.a);
                 return o;
+            }
+            // Analytic coverage for both the paint and its narrow keyline.
+            float stroke(float phase,float footprint,float halfSpan){
+                float lo=phase-.5*footprint+.5+halfSpan,hi=lo+footprint;
+                return saturate((2.*halfSpan*(floor(hi)-floor(lo))
+                    +min(frac(hi),2.*halfSpan)-min(frac(lo),2.*halfSpan))/footprint);
             }
             half4 frag(vf i):SV_Target{
                 float2 st=i.uv*2.-1.;
@@ -85,10 +92,32 @@ Shader "SimGT/Overlay"
                     float rubber=lerp(.816,(.48+.52*grooves)*(.691+.503*rough),fade);
                     return half4(fogged(i.color.rgb,v/dis,dis),a*i.color.a*rubber);
                 }else if(_Mode==4){
-                    float chevron=frac(i.uv.y+abs(st.x)*.139);
-                    float a=(1.-smoothstep(.448,.456,chevron))*smoothstep(.07,.076,chevron);
-                    float edge=smoothstep(.71,.977,abs(st.x));
-                    return half4(i.color.rgb*1.38,i.color.a*(.246+.5*a+.24*edge));
+                    // Measure the footprint before wrapping. The distant part of a
+                    // dashed stroke tends to its mean coverage, without sparkling.
+                    float x=abs(st.x),dx=clamp(.59*fwidth(st.x),.023,.55);
+                    float wing=_GuideProfile<.5?0.:_GuideProfile<1.5?.184:.139;
+                    float phase=i.uv.y+x*wing;
+                    float footprint=clamp(fwidth(phase),.004,1.);
+                    float halfSpan=_GuideProfile<.5?.207:_GuideProfile<1.5?.054:.205;
+                    if(_GuideProfile<.5)halfSpan-=.019*smoothstep(.41,.72,x);
+                    float cover=stroke(phase,footprint,halfSpan);
+                    float side=_GuideProfile<.5?.71:.91;
+                    float inner=1.-smoothstep(side-dx,side+dx,x);
+                    float rim=1.-smoothstep(.98-dx,.98+dx,x);
+                    float shape,outline;
+                    if(_GuideProfile<1.5){
+                        shape=inner*cover;
+                        outline=rim*stroke(phase,footprint,halfSpan+.014);
+                    }else{
+                        shape=inner*(.34+.46*cover+.12*smoothstep(.68,.86,x));
+                        outline=shape+max(0.,rim-inner);
+                    }
+                    // Isolate the line from bright reflections and the red
+                    // bars. Composite both coverages in a single draw.
+                    float edge=.50*saturate(outline-shape);
+                    float alpha=saturate(shape+edge);
+                    float gain=lerp(1.37,.435,saturate(_RainState.z));
+                    return half4(i.color.rgb*(gain*shape/max(.001,alpha)),i.color.a*alpha);
                 }
                 return tex2D(_MainTex,i.uv)*i.color;
             }

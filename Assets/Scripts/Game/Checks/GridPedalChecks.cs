@@ -43,9 +43,9 @@ namespace SimGT
                     else if(!team)InputSystem.QueueStateEvent(controls.trialPad,new PadWire{rt=(byte)Mathf.RoundToInt(value*255)});
                 }
                 try{
-                    if(keys)controls.trialKeys=InputSystem.AddDevice<Keyboard>();
+                    if(keys)controls.trialKeys=TrialDevice<Keyboard>("Keyboard");
                     else if(!team){
-                        controls.trialPad=InputSystem.AddDevice(radio?"XboxGamepadMacOSWireless":"XboxGamepadMacOSNative") as Gamepad;
+                        controls.trialPad=TrialDevice<Gamepad>(radio?"XboxGamepadMacOSWireless":"XboxGamepadMacOSNative");
                         if(controls.trialPad==null){Verify(false,"missing "+take+" test pad");yield break;}
                     }
                     Report(0);
@@ -100,8 +100,7 @@ namespace SimGT
                     Change(Page.Pause);yield return ReturnToClub();
                 }finally{
                     if(take=="Wire")sound.FilmPrint(false);
-                    if(controls.trialKeys!=null&&controls.trialKeys.added)InputSystem.RemoveDevice(controls.trialKeys);
-                    if(controls.trialPad!=null&&controls.trialPad.added)InputSystem.RemoveDevice(controls.trialPad);
+                    DropTrialDevice(controls.trialKeys);DropTrialDevice(controls.trialPad);
                     controls.trialKeys=null;controls.trialPad=null;
                 }
             }

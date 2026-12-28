@@ -32,15 +32,37 @@ namespace SimGT
             var asset=Resources.Load<TextAsset>("Radiance/BodyFields");
             using var stream=new MemoryStream(asset.bytes,false);
             using var read=new BinaryReader(stream);
-            if(read.ReadInt32()!=0x31534753||read.ReadInt32()!=192||read.ReadInt32()!=180||
-               read.ReadInt32()!=336||read.ReadInt32()!=Model.All.Length||read.ReadSingle()!=.06f)
+            const int w=7*48,h=4*36,d=2*168;
+            int magic=read.ReadInt32(),width=read.ReadInt32(),height=read.ReadInt32(),depth=read.ReadInt32();
+            int models=read.ReadInt32();
+            bool legacy=width==192&&height==180&&depth==336;
+            bool club=width==240&&height==108&&depth==504;
+            bool launch=width==288&&height==108&&depth==504;
+            bool repack=legacy||club||launch;
+            if(magic!=0x31534753||(!repack&&(width!=w||height!=h||depth!=d))||
+               models!=Model.All.Length||models>=(width/48)*(height/36)*(depth/168)||read.ReadSingle()!=.06f)
                 throw new InvalidDataException("Lamp shadow volumes");
             using var unzip=new DeflateStream(stream,CompressionMode.Decompress);
             using var raw=new BinaryReader(unzip);
-            const int bytes=192*180*336;
+            int bytes=width*height*depth;
             var pixels=raw.ReadBytes(bytes);
             if(pixels.Length!=bytes)throw new InvalidDataException("Incomplete car shadow volumes");
-            var table=new Texture3D(192,180,336,TextureFormat.R8,false){
+            if(repack){
+                // Repack only old development catalogues once on load. The
+                // surface shader and the diagnostic compute kernel then share
+                // one constant page layout. The last tile is the 458 roof.
+                var expanded=new byte[w*h*d];
+                int across=width/48,rows=height/36;
+                for(int i=0;i<=models;i++){
+                    int src=i%across*48+(i/across%rows*36+i/(across*rows)*168*height)*width;
+                    int dst=i%7*48+(i/7%4*36+i/28*168*h)*w;
+                    for(int z=0;z<168;z++)
+                        for(int y=0;y<36;y++)
+                            Buffer.BlockCopy(pixels,src+(y+z*height)*width,expanded,dst+(y+z*h)*w,48);
+                }
+                pixels=expanded;
+            }
+            var table=new Texture3D(w,h,d,TextureFormat.R8,false){
                 name="Axle space visibility",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
             table.SetPixelData(pixels,0);
             table.Apply(false,true);

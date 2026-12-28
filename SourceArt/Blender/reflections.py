@@ -47,11 +47,40 @@ shell_budget={
     ('Hybrid','Paint'):1543,('Hybrid','Wrap'):1469}
 
 
+# Reflection geometry follows the visible material islands, not their
+# names alone. On GT cars, several "Interior" groups include the exterior
+# duct walls. A sparse cockpit budget leaves a hole through the car. Keep
+# the actual thin grilles and diffuser faces, including the GT's undertray.
+outer_panels={
+    'Turbo':{'Trim':3540,'Paint':3900,'Metal':1320},
+    'AMGGT':{'Trim':1250},'AMGGT16':{'Trim':2300,'Bottom':254},
+    'GRYaris':{'Trim':1520},
+    'MustangGT3':{'Wrap':4180,'Trim':520},
+    'M4GT3':{'Wrap':3770,'Trim':1040,'Badges@M4GT3_39':150},
+    'MaseratiGT3':{'Trim':1390,'Carbon':1540,'Badges@MaseratiGT3_42':320,'Paint':2890},
+    'AMGGT3':{'Wrap':3830,'Trim':960},
+    'SupraGT300':{'Interior@SupraGT300_8':780,'Interior@SupraGT300_3':770,
+        'Interior@SupraGT300_9':570,'Trim':766},
+    'CorvetteGT3':{'Trim':1780,'Interior@CorvetteGT3_12':1390,
+        'Interior@CorvetteGT3_9':370,'Wrap':3410},
+    'FerrariGT3':{'Trim@FerrariGT3_15':1360,'Wrap':3610},
+    'GT3RS':{'Trim':2220,'Carbon':1900},
+    'M3Comp':{'Trim':1500,'Carbon':5190,'Interior':620}
+}
+
+
 def policy(name,label,kind,n):
     s=kind.split('@')[0]
     if label.startswith(('Steer','Cabin','Mirror','Dial')):return
+    if label.startswith(name+'-'):
+        variant=int(label[-1])
+        assert 1<=variant<=6 and kind=='Carbon'
+        return 11,5+variant,(86,107,88,106,85,131)[variant-1]
+    if s=='Exhaust':return 5,0,145
     if kind in ('Badges@Hybrid_21','Decals@Hybrid_16','Decals@Kenmeri_22'):
         return 1,0,303
+    visible=outer_panels.get(name,{}) if label.startswith('Shell') else {}
+    if s=='Badges' and kind in visible:return 6,0,visible[kind]
     if s not in families:return
     tag,budget=families[s]
     if label.startswith('OEM'):
@@ -69,6 +98,8 @@ def policy(name,label,kind,n):
     if s=='Trim' and n>8000:budget+=min(680,n//96)
     if s=='Carbon' and n>4500:budget+=min(1290,n//48)
     if n>1900:budget=shell_budget.get((name,s),budget)
+    if kind in visible:budget=visible[kind]
+    elif n>1900 and s in visible:budget=visible[s]
     if label=='Plate':tag=12
     return tag,int(s in ('Factory','FactoryBase','StopBar')),budget
 
@@ -147,10 +178,13 @@ def tyre(name,index,p):
 
 def collect(name):
     tri=[];identifiers=[]
-    for source in (name,'Wheelhouses'):
+    hardware=(DEST/'RoadKits.sgmesh').exists()
+    for source in ((name,'Wheelhouses','RoadKits') if hardware else (name,'Wheelhouses')):
         for label,kind,pivot,v,f in detail.load(source):
             label=label.decode();kind=kind.decode()
             if source=='Wheelhouses' and label!=name:continue
+            if source=='RoadKits' and not label.startswith(name+'-'):continue
+            if hardware and label=='Splitter':continue
             ix=f.reshape(-1,3)
             rule=policy(name,label,kind,len(ix))
             if not rule:continue
@@ -168,6 +202,9 @@ def collect(name):
             if len(a):
                 tri.append(a)
                 identifiers.extend([(tag,condition)]*len(a))
+    if hardware:
+        active={k for _,k in identifiers if k>=6}
+        if active!=set(range(6,12)):raise RuntimeError((name,'Incomplete lower aero',active))
     return np.concatenate(tri),np.asarray(identifiers,dtype=np.int32)
 
 nodes=[]

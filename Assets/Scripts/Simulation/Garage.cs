@@ -23,7 +23,7 @@ namespace SimGT
         public bool DrumBrakes=>file=="Bug";
         public bool Turbo=>lag>0;
         public bool Electric=>cylinders==0;
-        public bool Competition=>file=="LeMans"||file=="LMP"||file=="GT1"||file=="LMS"||file=="Hybrid"||file=="EcoGT";
+        public bool Competition=>GTClasses.Name(file)!="ROAD";
         public readonly bool hasKers,hasPassenger,lapHybrid,sequential,dualClutch;
         public float BumperBias=>bumper-length*.5f;
         readonly float[] curve;
@@ -44,10 +44,11 @@ namespace SimGT
             this.shiftTime=shiftTime;this.ratios=ratios;this.peakTorque=peakTorque;this.curve=curve;
             lapHybrid=file=="Hybrid";
             hasKers=file=="LeMans"||lapHybrid;
-            sequential=hasKers||file=="LMP"||file=="LMS"||file=="GT1"||file=="EcoGT";
-            hasPassenger=file!="LMP"&&file!="LeMans"&&file!="GT1"&&file!="LMS"&&file!="Hybrid"&&file!="EcoGT";
-            dualClutch=!sequential&&!Electric&&file!="SVJ"&&file!="R8"&&shiftTime<.16f;
-            transmission=Electric?"单速":file=="SVJ"?"7 ISR":file=="R8"?"6 R tronic":ratios.Length+(sequential?"SEQ":dualClutch?"DCT":"MT");
+            sequential=Competition;
+            hasPassenger=!Competition;
+            dualClutch=!sequential&&!Electric&&file!="SVJ"&&file!="R8"&&file!="LC500"&&file!="Yaris"&&shiftTime<.16f;
+            transmission=Electric?"单速":file=="SVJ"?"7 ISR":file=="R8"?"6 R tronic":
+                file=="LC500"?"10AT":file=="Yaris"?"CVT · 7":ratios.Length+(sequential?"SEQ":dualClutch?"DCT":"MT");
         }
 
         // Piecewise torque samples, interpolated with a smooth monotone slope.

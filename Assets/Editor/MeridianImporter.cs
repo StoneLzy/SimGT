@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Text;
@@ -7,7 +8,7 @@ using UnityEditor;
 using UnityEditor.AssetImporters;
 namespace SimGT.Editor
 {
-    [ScriptedImporter(5,"sgmesh")]
+    [ScriptedImporter(6,"sgmesh")]
     public sealed class MeridianImporter : ScriptedImporter
     {
         static string Label(BinaryReader f)=>Encoding.UTF8.GetString(f.ReadBytes(f.ReadUInt16()));
@@ -24,6 +25,10 @@ namespace SimGT.Editor
             var parts=new List<Part>(count);
             bool track=!reduced&&System.Array.IndexOf(Tracks.Asset,data.name)>=0&&
                 ctx.assetPath=="Assets/Resources/Models/"+data.name+".sgmesh";
+            // SGD1 already has compact indices and first-use vertex order.
+            // Exclude tracks, props, mutable roads and accessory packages.
+            bool master=!reduced&&!track&&ctx.assetPath=="Assets/Resources/Models/"+data.name+".sgmesh"&&
+                Array.Exists(Model.All,m=>m.file==data.name);
             var layout=new[]{
                 new VertexAttributeDescriptor(VertexAttribute.Position,VertexAttributeFormat.Float32,3),
                 new VertexAttributeDescriptor(VertexAttribute.Normal,reduced?VertexAttributeFormat.SNorm16:VertexAttributeFormat.Float32,reduced?4:3),
@@ -72,7 +77,9 @@ namespace SimGT.Editor
                     ctx.AddObjectToAsset(i+"_"+part.name+(cell==0?"":"_cell"+cell),mesh);
                     cell++;
                 }
+                if(track&&part.surface=="Ranges")indices=ModelPacking.RangeIndices(vertices,indices);
                 if(track)TrackPartition.Split(part.name,part.surface,buffer,indices,Store);
+                else if(master)Store(ModelPacking.CarMaster(buffer,indices));
                 else Store(new TrackPartition.Piece(buffer,indices,u16,null,0));
             }
             if(f.BaseStream.Position!=f.BaseStream.Length)throw new InvalidDataException("Unexpected trailing data");
@@ -82,6 +89,40 @@ namespace SimGT.Editor
     }
     public sealed class TextureSettings : AssetPostprocessor
     {
+        // The badges, lamp cells and sponsor lettering share the original
+        // colour atlases. Filter their mip chain at source resolution. Leave
+        // normal maps, tyre grain and paint roughness out of this path.
+        static void PrintedDetail(TextureImporter tex,string map){
+            if(map is "Trueno_15" or "Trueno_18" or "Trueno_20" or "NSX_0" or "NSX_3" or
+                "FD_0" or "Turbo_12" or "Turbo_3" or "Roadster_0" or "E36_4" or "E36_2" or
+                "E30_3" or "E30_7" or "Corolla_4" or "Quattro_30" or "Quattro_9" or
+                "City_7" or "MR2_0" or "Abarth_0" or "Abarth_1" or "Fit_0" or "Civic_0" or
+                "Carrera_0" or "LeMans_0" or "GT1_0" or "LMS_0" or "Uno_0" or "R8_2" or
+                "Stingray_0" or "Stingray_18" or "Elise_0" or "Elise_1" or "Swift_0" or
+                "Hybrid_1" or "Hybrid_2" or "Hybrid_5" or "Hybrid_6" or "Hybrid_7" or "Hybrid_8" or
+                "Hybrid_10" or "Hybrid_12" or "Hybrid_13" or "Hybrid_15" or "Hybrid_16" or
+                "Hybrid_17" or "Hybrid_18" or "Hybrid_19" or "Hybrid_20" or "Hybrid_21" or "Hybrid_23" or
+                "MustangGT3_8" or "MustangGT3_16" or "MustangGT3_48" or "MustangGT3_51" or "MustangGT3_52" or
+                "M4GT3_15" or "M4GT3_18" or "M4GT3_22" or "M4GT3_29" or
+                "MaseratiGT3_9" or "MaseratiGT3_38" or "M4GT3_39" or "MaseratiGT3_42" or
+                "AMGGT3_1" or "AMGGT3_5" or "AMGGT3_6" or
+                "SupraGT300_2" or "SupraGT300_3" or "SupraGT300_4" or
+                "CorvetteGT3_15" or "CorvetteGT3_18" or "FerrariGT3_1" or "FerrariGT3_7" or
+                "FerrariGT3_5" or "FerrariGT3_14" or "FerrariGT3_16")
+                tex.mipmapFilter=TextureImporterMipFilter.KaiserFilter;
+            // These sheets each carry an entire printed livery.
+            // Keep their authored texel density without increasing the
+            // mechanical, plastic or tyre atlases on the rest of the fleet.
+            if(map is "M4GT3_15" or "AMGGT3_1" or "SupraGT300_4")tex.maxTextureSize=4096;
+            if(map is "Turbo_3" or "MustangGT3_16" or "M4GT3_22" or "MaseratiGT3_9" or
+                "M4GT3_39" or "MaseratiGT3_42" or "AMGGT3_5" or "MustangGT3_48"){
+                // Alpha-tested foil. Match the badge cutout in Coachwork.
+                tex.alphaIsTransparency=true;
+                tex.mipMapsPreserveCoverage=true;
+                tex.alphaTestReferenceValue=map=="MustangGT3_48"?.105f:.391f;
+            }
+        }
+
         void OnPreprocessTexture()
         {
             if(assetPath.StartsWith("Assets/Resources/Travel/")&&assetPath.EndsWith(".png")||assetPath.StartsWith("Assets/Resources/Insignia/")){
@@ -142,6 +183,8 @@ namespace SimGT.Editor
             tex.filterMode=FilterMode.Trilinear;
             tex.wrapMode=TextureWrapMode.Repeat;
             if(sky)tex.wrapModeV=TextureWrapMode.Clamp;
+            if(assetPath.StartsWith("Assets/Resources/CarMaps/"))
+                PrintedDetail(tex,Path.GetFileNameWithoutExtension(assetPath));
         }
     }
 }

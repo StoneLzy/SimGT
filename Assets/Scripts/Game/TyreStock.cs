@@ -7,7 +7,7 @@ namespace SimGT
         // Offline credits, one durable entitlement per chassis and compound.
         // A replacement set in a race never charges the driver's wallet.
         public int[] tyreStock=new int[Model.All.Length];
-        static readonly int[] prices={520,1080,3900,2450,1750,450,640,890,1320,3100,1460};
+        static readonly int[] prices={520,1080,3900,2450,1750,450,640,890,1320,3100,1460,1240};
         public static int RubberPrice(int id)=>prices[id];
         public static int DeliveryTyres(int model)=>1<<(int)Tyre.Rain|1<<Setup.Factory(model).tyre;
         public int Stock(int row)=>tyreStock[row];

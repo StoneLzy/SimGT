@@ -11,6 +11,7 @@ from Registry import cars
 import hashlib,json,detail,production,wetkit,wheeltravel
 from production import CRED,CAR_TEX,normalized,geometry,make_mesh
 from fitment import fits,classify
+import paddock
 from collections import defaultdict
 from scipy.spatial import cKDTree
 from components import Components
@@ -81,6 +82,12 @@ tints={'Carbon':0x24262a,'Signal':0xc71e24,'Trim':0x24262a,'DarkRoof':0x17191b,'
     'Seal':0x121418,'Metal':0xbfc2c7,'Hand':0x26282b,'Caliper':0xad3a26,'Indicator':0xd37e31,
     'Reflector':0x8f1012,'SideMirror':0x999b9f,'Cup':0xa9b3bf,'Stop':0xa90609,'Strip':0x8c0c09}
 def import_source(name):
+    if name=='SLS':
+        import gullwing
+        return gullwing.read(production.fetch(name),CAR_TEX)
+    if name=='Altezza':
+        import altezza_trd
+        return altezza_trd.read(production.fetch(name),CAR_TEX)
     reset()
     file,textures=production.extract(name)
     assert hashlib.sha256(file.read_bytes()).hexdigest()==CRED[name]['sha256'],name
@@ -93,6 +100,9 @@ def import_source(name):
         m=ob.data.materials[0].name if len(ob.data.materials) else 'material'
         family,k=classify(name,ob.name,m)
         if not k:continue
+        # The G80 discs have tiled colour UVs but a separate full stamp.
+        if name=='M3Comp' and m in ('3erg20_stitch_WHEEL.001_11','3erg20_stitch_WHEEL.001_10'):
+            ob.data.uv_layers.active_index=1
         p,n,u,idx=geometry(ob)
         p=p@matrix.T;n=n@matrix.T
         key=k.split('@')[0];col=tints.get(key,0xffffff)
@@ -119,6 +129,10 @@ def import_source(name):
         for fam,mat,g in separate(name,ob.name,m,family,k,data):
             if fam=='Wheels':rolling.append((mat,g))
             else:body[(fam,mat)].append(g)
+    if name=='M3Comp':
+        from moulding import bonnet
+        original,=body.pop(('Shell','BonnetStamp'))
+        body['Shell','Trim'].append(bonnet(original,body['Shell','Carbon']))
     if name=='Fit':
         # This single-atlas export was split at the GLB index limit. Join
         # the streams before locating complete wheels and steering islands.
@@ -177,6 +191,17 @@ def jazz(g):
 
 def separate(name,obj,src,family,k,g):
     p,n,u,ix,c=g
+    if name in paddock.series:
+        yield from paddock.separate(name,obj,src,family,k,g)
+        return
+    if name=='GRYaris':
+        import grfour
+        yield from grfour.separate(obj,src,g)
+        return
+    if name in ('Yaris','LC500'):
+        import roadfleet
+        yield from roadfleet.split(name,obj,src,family,k,g,subset,islands,tints,cars[name].colour)
+        return
     if name in ('Carrera','Bug','Savanna'):
         # Classification uses the original islands, before the metric fit.
         import roadparts
@@ -352,6 +377,9 @@ def spin(data,axis,angle):
     m=np.array(Matrix.Rotation(math.radians(angle),3,'X'))
     p[:]=(p-axis)@m.T+axis;n[:]=n@m.T
 def roll(body,rolling,name):
+    # Keep the SLS source in the showroom. Its distance layers do the
+    # simplification only once, preserving the shallow stamped details.
+    reduce_piece=(lambda data,*args:data) if name=='SLS' else compact
     dims=cars[name].metres
     L,W,H,wb,tf,tr,rf,rr,wf,wr=dims
     cfg=fits[name]
@@ -412,7 +440,7 @@ def roll(body,rolling,name):
             n[:]=normalized(n);p[:]=transform(p)
             if k=='Roof':c[:,:3]=[.931,.926,.906]
             if node=='Lift' and cfg.lift[2]:spin(data,pivots[node],cfg.lift[2])
-            arr[i]=compact(data,k,name)
+            arr[i]=reduce_piece(data,k,name)
     for i,wheel in enumerate(grouped_wheels):
         point,size=tires[i]
         side=(-1,1)[i%2];tire=rf if i<2 else rr
@@ -423,7 +451,7 @@ def roll(body,rolling,name):
         for k,data in wheel:
             p,n,u,ix,c=data
             p[:]=(p-point)*s+offset;n[:]=normalized(n/s)
-            body[(key,k)].append(compact(data,k))
+            body[(key,k)].append(reduce_piece(data,k))
     for (node,k),group in body.items():
         if node=='Shell':
             for p,n,uv,ix,c in group:wheeltravel.clear(name,cars[name].metres,p,n)
@@ -815,8 +843,13 @@ def equipment(name,body,bumper):
     st.wing2=Part('Blade','Carbon','Kits')
     st.aero=Part('Splitter','Carbon','Kits')
     st.aerokit()
+    make_dial=dial
+    if name=='SLS':
+        import gullwing
+        gullwing.fit_aero(st)
+        make_dial=gullwing.dial
     raceWing=next((k for group,k in body if group=='Shell' and k.startswith('Factory') and body[group,k]),None)
-    if name in ('LeMans','LMP','GT1','LMS','Hybrid','EcoGT'):
+    if name in ('LeMans','LMP','GT1','LMS','Hybrid','EcoGT') or name in paddock.series:
         assert raceWing,name+' has no adjustable flap'
         # The endplates belong to the main body. Replace only the original
         # adjustable flap, rotating it about its forward chord line.
@@ -842,8 +875,9 @@ def equipment(name,body,bumper):
     x,y,z=cfg.cockpit[:3]
     m=Part('Dial bezels','Interior','Cabin');g=Part('Gauge printing','Dials','Cabin')
     speed=200 if spec.power[1]<170 else 260 if spec.power[1]<310 else 340
+    if name in ('SLS','AMGGT','AMGGT16'):speed=360
     rpm=math.ceil(spec.power[5]/1000)+1
-    if name=='City' or name in telemetry_mounts:return speed,rpm*1000
+    if name=='City' or name in telemetry_mounts or ('Shell','Telemetry') in body:return speed,rpm*1000
     col=0xffb26f if name in ('E36','Kenmeri') else 0xe9ebdf
     depth,up={'Roadster':(.138,.082),'E36':(.119,.063),'Kenmeri':(.141,.097),
               'Abarth':(.127,.02),'Swift':(.12,.027),'Fit':(.14,.093),'Elise':(.092,.045),'Cooper':(.213,.047),'Corolla':(.221,.057),'Quattro':(.205,.067),
@@ -852,8 +886,10 @@ def equipment(name,body,bumper):
               'R8':(.114,.014),'SVJ':(.13,.011),'Carrera':(.201,.068),'Savanna':(.15,.047),'Bug':(.145,.046),
               'LMP':(.113,.018),'GT1':(.096,.043),'LMS':(.101,.036),'Hybrid':(.089,.039)}.get(name,(.169,.059))
     span=.071 if name=='Mustang' else .058
+    if name in ('AMGGT','AMGGT16'):
+        depth,up,span=.258,.0233,.1014
     for offset,title,maxVal in ((-span,'Speed',speed),(span,'Rev',rpm)):
-        dial(m,g,Vector((x+offset,y+depth,z+up)),.051,col,title,maxVal,10 if title=='Speed' else rpm,spec.power[5]/1000)
+        make_dial(m,g,Vector((x+offset,y+depth,z+up)),.0488 if name in ('AMGGT','AMGGT16') else .051,col,title,maxVal,(12 if speed==360 else 10) if title=='Speed' else rpm,spec.power[5]/1000)
     m.bake();g.bake()
     return speed,rpm*1000
 
@@ -872,11 +908,61 @@ def seat_lmp_lenses():
     mesh.update()
 
 
+def build_local(name,registry):
+    # These GLBs need their own lamp, axle and cabin extraction. Assemble
+    # in isolation so no temporary export path leaks into the next car.
+    import geometry as G
+    import tempfile,shutil
+    original=G.SOURCE,G.DEST,production.CAR_TEX
+    source=production.fetch(name)
+    with tempfile.TemporaryDirectory(prefix='simgt-') as folder:
+        out=Path(folder)
+        try:
+            if name=='AMGGT':
+                import c190
+                record=c190.build(source,out)
+            else:
+                if name=='Supra':
+                    import supra_oem
+                    supra_oem.build(source,out)
+                elif name=='AMGGT16':
+                    import amg2016,c190
+                    cabin=production.fetch('AMGGT')
+                    if not (production.CAR_TEX/'AMGGT_6.png').exists():
+                        production.CAR_TEX=out/'CarMaps'
+                        production.CAR_TEX.mkdir()
+                        c190.textures(cabin,production.CAR_TEX)
+                    amg2016.build(source,cabin,out)
+                else:
+                    raise KeyError(name)
+                record=json.loads((out/'Assembly.json').read_text())
+        finally:
+            G.SOURCE,G.DEST,production.CAR_TEX=original
+        copies=[(out/(name+'.blend'),G.SOURCE)]
+        copies.extend((out/(name+suffix+'.sgmesh'),G.DEST) for suffix in ('',*detail.levels))
+        copies.extend((file,production.CAR_TEX) for file in (out/'CarMaps').glob('*.png'))
+        for file,where in copies:
+            if not file.is_file():raise FileNotFoundError(file)
+        for file,where in copies:
+            where.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(file,where/file.name)
+        registry[name]=record
+        wetkit.glass[name]=record['pane']
+        META.write_text(json.dumps(registry,indent=2,default=float)+'\n')
+
 def build(name,registry):
+    if name in ('AMGGT','AMGGT16','Supra'):
+        return build_local(name,registry)
     spec=cars[name];cfg=fits[name]
     body,wheels=import_source(name)
     pivots,bumper=roll(body,wheels,name)
+    if name=='GRYaris':
+        import grfour
+        grfour.prepare(body)
     rig_cabin(name,body)
+    if name in ('Yaris','Altezza','LC500','Kenmeri'):
+        import roadfleet
+        roadfleet.finish(name,body,subset,islands,cfg)
     transfer(name,body)
     lining(name,body)
     if name in telemetry_mounts:wheel_screen(name,body)

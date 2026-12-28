@@ -73,16 +73,60 @@ partial class Probe
         Brake("wet",2,false,.88f,1);
         Brake("power",3,false,0,0,true,secs:8);
         Brake("turn",6,false,0,0,turn:true);
+        DriftAudio(dir,bank);
         MixerTests(dir,bank,rainBank);
         Complete();
     }
+    // Same controls, gearing, tyres and turn-in as the captured TC replay.
+    // Subtract a muted tyre bus with identical noise states and engine load.
+    static void DriftAudio(string dir,EngineOrders bank){
+        var setup=DriftTune("Trueno");
+        var car=new Vehicle(Course("TC"),setup,Setup.Sideways(true));
+        car.Reset(204,-1,16.75f);
+        var driver=new SlideTestDriver(1,16.75f,25,12,12,1,283,16.75f);
+        MotorDSP Feed(float gain)=>new MotorDSP{Orders=bank,car=setup.car,level=.7f,tyreMix=gain,
+            trackMic=1,exhaust=setup.exhaust,intake=setup.intake,turbo=setup.TurboFitted};
+        var full=Feed(.9f);var off=Feed(0);
+        const int length=audioRate*2/60;
+        var mix=new float[length*493];var patch=new float[mix.Length];
+        var buf=new float[length];
+        double bed=0,scrub=0,tail=0;
+        int count=0,end=0;
+        for(int i=0;i<493;i++){
+            for(int k=0;k<4;k++)car.Tick(driver.Sample(car,4*i+k));
+            var capture=ContactSound.Capture(car);
+            void Print(MotorDSP m){
+                m.rpm=car.rpm;m.throttle=car.throttle;m.speed=car.Speed;
+                m.shiftId=car.shifts;m.boost=car.boost;m.Tyres(capture);
+                m.Process(buf,2,audioRate);
+            }
+            Print(full);Array.Copy(buf,0,mix,i*length,length);Print(off);
+            for(int j=0;j<length;j++){
+                int at=i*length+j;
+                float d=patch[at]=mix[at]-buf[j];
+                if(i>=108&&i<310){bed+=buf[j]*buf[j];scrub+=d*d;count++;}
+                if(i>456){tail+=d*d;end++;}
+            }
+        }
+        float relative=10*Log10((float)(scrub/bed));
+        float release=10*Log10((float)((tail/end+1e-14)/(scrub/count)));
+        float peak=mix.Max(x=>Abs(x));
+        Console.WriteLine($"TC power slide: patch={10*Log10((float)(scrub/count)):F2} dBFS, vs bed {relative:F2} dB, release {release:F1} dB, peak={peak:F3}");
+        Check(peak<.92f&&mix.All(float.IsFinite),"power slide headroom");
+        Check(relative>-9&&relative<-4,"sustained powered slide cuts through without masking engine");
+        Check(release<-32,"slide voice releases when grip returns");
+        var fade=ContactSound.Blend(new ContactSound{driven=0xff8b0000},default,.5f);
+        Check(fade.driven==0x80460000,"replay fades rear scrub energy independently");
+        WritePcm(Path.Combine(dir,"Trueno.wav"),mix);WritePcm(Path.Combine(dir,"Trueno-patch.wav"),patch);
+    }
     static void MixerTests(string dir,EngineOrders bank,byte[] rainBank){
+        var cues=new ClubBank(File.ReadAllBytes("Assets/Resources/Audio/ClubCues.bytes"));
         // Use non-power-of-two blocks as well. The audio callback must not
         // rely on a particular device, frame size or channel layout.
         var timer=System.Diagnostics.Stopwatch.StartNew();
         double seconds=0;
         foreach(int hz in new[]{44100,48000,96000})foreach(int channels in new[]{1,2,6}){
-            var d=new MotorDSP{Orders=bank,DropSamples=rainBank,level=.7f,cueLevel=.7f,rpm=6550,throttle=.87f,
+            var d=new MotorDSP{Orders=bank,DropSamples=rainBank,Signals=cues,level=.7f,cueLevel=.7f,rpm=6550,throttle=.87f,
                 speed=51,fl=0x81739992,fr=0x842669a8,surface=0x42332a8d,wet=.51f,rain=.45f};
             d.left.rpm=4210;d.left.gain=.65f;d.left.pan=-.65f;d.left.car=3;
             d.right.rpm=5456;d.right.gain=.73f;d.right.pan=.74f;d.right.car=5;
@@ -91,7 +135,7 @@ partial class Probe
             float peak=0;
             for(int i=0;i<Model.All.Length;i++){
                 d.car=i;d.exhaust=i%4;d.intake=i%3;d.turbo=i%2==1;
-                d.impactId++;d.shiftId++;d.force=8;d.tickHz=1024;d.beepId++;
+                d.impactId++;d.shiftId++;d.force=8;d.Play(ClubCue.Go);
                 d.listening=i%2==1?.85f:1;
                 for(int chunk=0;chunk<6;chunk++){
                     d.Process(b,channels,hz);
@@ -118,7 +162,7 @@ partial class Probe
                 tyreMix=.9f};
             m.left.gain=.74f;m.left.car=4;m.left.pan=-.61f;m.left.rpm=5400;
             if(bus=="tyre")m.fr=m.rr=m.fl=m.rl=0x65307985;
-            if(bus=="cue"){m.beepId++;m.tickHz=1024;m.cueLevel=.7f;m.raceCue=true;}
+            if(bus=="cue"){m.Signals=cues;m.cueLevel=.7f;m.Play(ClubCue.Record);}
             float[] sample=new float[audioRate*4];m.Process(sample,2,audioRate);
             int start=bus=="cue"?0:audioRate*2;
             if(export)WritePcm(Path.Combine(dir,bus+(int)Round(100*blend)+".wav"),sample);

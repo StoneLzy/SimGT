@@ -7,8 +7,8 @@ namespace SimGT
         static readonly string[] RadioLabel={"常规","追击","超车","防守","保胎省油","进站"};
         static readonly string[] RadioKey={"1","2","3","4","5","P"};
         static readonly string[] Instruction={
-            "恢复常规节奏，按车距决定攻防","提升节奏，尽量缩短差距","寻找安全空隙，优先尝试超越",
-            "防住身后车辆，入弯前选定路线","提前收油，减少轮胎滑动","驶入维修区后可选胎和补给"
+            "恢复常规节奏，按车距决定攻防","提升节奏，尽量缩短差距","找空隙超车，完成后恢复原节奏",
+            "保护入弯线路，拉开距离后恢复原节奏","提前收油，减少轮胎滑动","驶入维修区后可选胎和补给"
         };
         static readonly Viewpoint[] TeamCameras={
             Viewpoint.Trackside,Viewpoint.Chase,Viewpoint.Near,Viewpoint.Cockpit,
@@ -19,6 +19,7 @@ namespace SimGT
         float confirmRadio,showIntent;
         int intentCar;
         Intention shownIntent;
+        DriverOrder radioMode;
         string radioStatus;
         readonly float[] radioLevels=new float[6];
 
@@ -35,8 +36,7 @@ namespace SimGT
                 if(h>0)Rim(x-2,y+2,177,51,23,A(ice,h),2.3f);
                 Type(directing?"车队指挥":"亲自驾驶",x,y+3,173,48,21.3f,Color.Lerp(pearl,carbon,z),Face.Medium,Align.C);
             }
-            Type(p.directing?"AI 驾驶你的车，听从攻防与进站指令。奖金照常结算。":
-                "亲自参赛，记录有效圈速。也可选择指挥 AI 车手。",471,y,522,55,18.2f,p.directing?ice:pearl,Face.Medium);
+            StartSelector(p,452,y,541,55);
         }
         void ResetRadio()
         {
@@ -57,8 +57,9 @@ namespace SimGT
             }
             if(!race.Order((DriverOrder)pick))return;
             confirmRadio=interfaceClock;
-            sound.Cue(704);
+            sound.Cue(ClubCue.Radio);
         }
+        static readonly Rect RadioLine=new Rect(1179,737,206,50);
         void TeamKeys()
         {
             if(controls.camera){
@@ -71,8 +72,16 @@ namespace SimGT
             if(controls.hud){hud=!hud;director.ResetHead();}
             if(controls.photo){PhotoMode();return;}
             if(Player.Guided){ChooseStop();return;}
+            if(controls.recover||hud&&PitClick(RadioLine)){
+                if(race.PreferSide(race.PassSide==0?-1:race.PassSide<0?1:0)){
+                    sound.Cue(ClubCue.Move);
+                    Notice(race.PassSide==0?"车手自主选择超车侧":
+                        (race.PassSide<0?"左侧":"右侧")+"优先，已并排时保持线路",1.7f);
+                }
+                return;
+            }
             int step=controls.prev?-1:controls.next?1:controls.rank?0:controls.navX;
-            if(step!=0){radioFocus=Roll(radioFocus,step,6);sound.Cue(451);}
+            if(step!=0){radioFocus=Roll(radioFocus,step,6);sound.Cue(ClubCue.Move);}
             if(controls.radioKey>0)SendTeam(controls.radioKey-1);
             else if(controls.box)SendTeam(5);
             else if(controls.accept)SendTeam(radioFocus);
@@ -106,6 +115,52 @@ namespace SimGT
                 order==DriverOrder.Attack?"寻找超车机会，缩短车距":
                 order==DriverOrder.Push?"提高节奏，争取更快圈速":"保持节奏，按车距调整线路";
         }
+        static string RaceReply(CallOutcome last)=>last switch{
+            CallOutcome.Passed=>"已完成超越，恢复原节奏",
+            CallOutcome.Clear=>"已拉开距离，恢复原节奏",
+            CallOutcome.LostPlace=>"后车已通过，重新跟进",
+            CallOutcome.Expired=>"本轮攻防结束，恢复原节奏",
+            CallOutcome.TargetOut=>"已脱离对手，恢复原节奏",
+            _=>null
+        };
+        string PaceReport(Driver ai){
+            if(race.Tactical){
+                int index=race.MarkedDriver;
+                string name=index>=0?race.field[index].name:"等待对手";
+                return RadioLabel[(int)ai.Order]+"    "+name+"   "+Mathf.CeilToInt(race.CallRemaining)+" s    /    之后"+RadioLabel[(int)race.PaceOrder];
+            }
+            return ai.Constraint switch{
+                RaceConstraint.Alongside=>"并排争位，预留车宽",
+                RaceConstraint.Braking=>"制动入弯，准备出弯",
+                RaceConstraint.Following=>"前车限速，保持间距",
+                RaceConstraint.Grip=>"抓地受限，控制滑移",
+                RaceConstraint.Saving=>"提前滑行，保护轮胎",
+                RaceConstraint.Recovery=>"恢复车身姿态",
+                RaceConstraint.Pit=>"进站限速",
+                _=>ai.car.throttle>.985f?"全油门加速":"按赛道状况调整油门"
+            };
+        }
+        void TeamStrip(Entrant e,bool pad){
+            var ai=e.ai;
+            int level=e.level;
+            int xp=0,need=0;
+            if(race.learning!=null)level=pilot.team.Level(0,out xp,out need);
+            Panel(437,737,731,50,21,A(nightInk,.91f));
+            Timing("LV  "+level,459,740,90,42,19.8f,frost);
+            Box(538,760,74,4,Snow(.208f));
+            Box(538,760,74*(need==0?1:(float)xp/need),4,mint);
+            Type("超越   "+race.CleanPasses,636,740,98,42,18.4f,pearl,Face.Medium);
+            Box(735,747,1,30,Snow(.215f));
+            string state=started?PaceReport(ai):"基础节奏    "+RadioLabel[(int)race.PaceOrder];
+            Type(state,752,740,396,42,17.5f,race.Tactical?mint:pearl,Face.Medium);
+            var b=RadioLine;
+            Panel(b.x,b.y,b.width,b.height,21,A(nightInk,.91f));
+            if(PitPoint(b))Rim(b.x,b.y,b.width,b.height,21,ice,1.6f);
+            Panel(b.x+13,b.y+11,29,28,pad?14:6,Snow(.159f));
+            Timing(pad?"X":"R",b.x+13,b.y+11,29,28,16,pearl,Align.C);
+            Type(race.PassSide==0?"超车侧   自动":race.PassSide<0?"超车优先靠左":"超车优先靠右",
+                b.x+46,b.y+2,147,45,18.1f,race.PassSide==0?frost:mint,Face.Medium,Align.C);
+        }
         void TeamBoard(Entrant e)
         {
             var driver=e.ai;var v=e.car;
@@ -114,14 +169,16 @@ namespace SimGT
             bool pad=controls.withPad,booked=e.service==Service.Booked;
             bool sent=interfaceClock-confirmRadio<1.59f;
             bool change=shownIntent!=driver.Intent||intentCar!=driver.Target;
-            if(radioStatus==null||change&&interfaceClock-showIntent>.84f||interfaceClock-confirmRadio<.18f){
+            if(radioStatus==null||change&&interfaceClock-showIntent>.84f||interfaceClock-confirmRadio<.18f||radioMode!=driver.Order){
+                radioMode=driver.Order;
                 shownIntent=driver.Intent;intentCar=driver.Target;
                 radioStatus=DriverMessage(shownIntent,driver.Order);
                 showIntent=interfaceClock;
             }
             float transfer=Smooth01((interfaceClock-showIntent)/.24f);
             float pulse=1-EaseOut((interfaceClock-confirmRadio)/.57f);
-            Image(pool,x-224,y-91,w+448,h+232,Shade(.779f));
+            Image(pool,x-224,y-133,w+448,h+274,Shade(.779f));
+            TeamStrip(e,pad);
             Panel(x,y,w,h,30,A(nightInk,.889f));
             Rim(x,y,w,h,30,Snow(.213f+pulse*.45f),1.4f);
             // Narrow telemetry rail. Use a fixed slot per figure and keep
@@ -131,11 +188,12 @@ namespace SimGT
             Timing("TEAM RADIO",x+23,y+49,159,39,16.5f,ice);
             Box(x+171,y+20,1,65,Snow(.215f));
             string message=sent?"收到，"+Instruction[issued]:radioStatus;
-            if(!started&&!sent)message="等待发车，可以提前下达指令";
+            if(!sent&&race.time-race.CallStamp<2.2f)message=RaceReply(race.LastCall)??message;
+            if(!started&&!sent)message=race.Forming?"编队行进，可以提前下达指令":"等待发车，可以提前下达指令";
             if(race.RescueDelay>0)message="能量耗尽，救援中    "+Mathf.CeilToInt(race.RescueDelay)+" s";
             Type(message,x+194,y+9,431,47,22.8f,sent?mint:A(frost,.72f+.28f*transfer),Face.Medium);
             bool contact=intentCar>=0&&intentCar==driver.Target&&Mathf.Abs(driver.Gap)<101&&started;
-            string rival=contact?(driver.Gap>=0?"前方  ":"后方  ")+race.field[intentCar].name+"    "+Mathf.Abs(driver.Gap).ToString("F1")+" m":"";
+            string rival=contact?(driver.Gap>=0?"前方  ":"后方  ")+race.field[intentCar].name+"    "+Mathf.Abs(driver.Gap).ToString("F1")+" m":driver.CoachLevel>=0?driver.Approach:"";
             Type(rival,x+195,y+53,220,32,17,pearl,Face.Medium);
             float range=e.Range*.001f;
             string left=range>=1000?"续航估算中":(race.CriticalRange?"续航不足   ":"预计续航   ")+range.ToString("F1")+" km";

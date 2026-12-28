@@ -55,4 +55,31 @@ void lowAero(float3 p,float3 n,float3 r,float3 l,float width,float lengthM,float
         ao*=lerp(1.,.432+.379*saturate(.49+.51*face.y),blockers);
     }
 }
+
+// The underside of a diffuser can share one atlas with the clear-coated
+// rear bodywork. Resolve its exposed strakes in chassis space at every LOD.
+// Using the surface orientation keeps painted rear aprons and decals intact.
+float diffuserCoverage(float3 p,float3 n,float width,float lengthM,float tail){
+    float fromTail=(p.z-tail)/max(1.,lengthM);
+    float inside=(1.-smoothstep(.305,.385,abs(p.x)/width))*
+                 (1.-smoothstep(.146,.209,fromTail))*(1.-smoothstep(.184,.268,p.y));
+    float3 face=mul((float3x3)unity_WorldToObject,n);
+    float fin=max(abs(face.x),-face.y);
+    return inside*smoothstep(.43,.78,fin)*(1.-_AeroStudy.w);
+}
+// Matte dielectric in the shadow of the floor. Reflect a broad lobe of
+// the actual probe rather than a sharp virtual image of the opposite kerb.
+float3 diffuserFinish(float3 surface,float mask,float3 world,float3 n,float3 r,float3 ambient,
+                      float3 direct,float nl,float nv,float3 baseColour,float3 headlamps){
+    float3 result=surface;
+    [branch]if(mask>.001){
+        float3 broad=simReflect(world,normalize(lerp(r,n,.29)),max(4.6,log2(max(1.,_ProbeWidth))-.94));
+        float3 albedo=clamp(baseColour,.011,.069);
+        float3 fibre=albedo*(ambient*.47+direct*nl*.338+headlamps*.47);
+        float edge=1.-nv;
+        float3 satin=fibre+broad*(.008+.041*edge*edge*edge);
+        result=lerp(surface,satin,mask);
+    }
+    return result;
+}
 #endif

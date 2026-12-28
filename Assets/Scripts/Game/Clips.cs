@@ -18,7 +18,7 @@ namespace SimGT
             Scrub(seconds);
             yield return WaitFrames(7);
             float initial=reelTime;
-            bool record=suite=="soundfilm"||suite=="lightfilm";
+            bool record=suite=="soundfilm"||suite=="lightfilm"||suite=="driftfilm";
             if(record){
                 sound.FilmPrint(true);
                 sound.Balance(pilot.audio,false);

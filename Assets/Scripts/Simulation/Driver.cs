@@ -113,6 +113,8 @@ namespace SimGT
         public readonly Vehicle car;
         public readonly Pace pace;
         public readonly float skill;
+        public readonly int level;
+        readonly float experience;
         public float lane,goal,deltaSteer,desired,lookahead;
         public bool recover;
         int passing=-1;
@@ -120,8 +122,10 @@ namespace SimGT
         public bool Passing=>passing>=0;
         float errorSum,gas,brake,updateGrip;
         readonly float patience,confidence;
-        public Driver(Vehicle v,float skill=1,int identity=0)
+        public Driver(Vehicle v,float skill=1,int identity=0,int learned=0)
         {
+            level=Limit(Session.DriverLevel(identity)+Limit(learned,0,99),0,99);
+            experience=level*.01f;
             this.skill=skill;car=v;pace=new Pace(v,skill);
             confidence=Sat((skill-.36f)/.653f);
             Profile(identity);
@@ -138,6 +142,10 @@ namespace SimGT
         public Command Race(float dt,Entrant me,Entrant[] field)
         {
             var v=car;var r=v.road;
+            // The licence instructor can borrow this controller to drive
+            // someone else's car. Preserve its certified reference trace.
+            bool competing=this==me.ai&&!me.done;
+            float spaceAhead=1;
             float speed=Max(0,v.GroundSpeed);
             float look=r.Superspeedway?Clamp(5.3f+speed*.292f,8,27):Clamp(4.8f+speed*.473f,7,32);
             var ahead=r.At(v.s+look);
@@ -159,7 +167,9 @@ namespace SimGT
             }
             float turn=Sat(curve*speed*speed/Max(1,G*v.Grip));
             float bendLoad=Max(.57f*centreK,curve)*speed*speed/Max(1,G*v.Grip);
-            bool grid=v.s<r.GridLine+86;
+            if(competing)
+                paceFactor=Lerp(1,paceFactor,Smooth((turn-.212f)/.493f));
+            bool grid=me.followGrid&&me.completed==0&&v.s<r.GridLine+86;
             float toPit=r.Signed(r.entry-v.s);
             bool entering=me.started&&me.service==Service.Booked&&toPit>=0&&toPit<(r.ClubApron?192:126);
             bool holdLine=entering;
@@ -194,10 +204,12 @@ namespace SimGT
                 // A car passing on the open racing line must not stop for
                 // a queue which is itself waiting for that same car.
                 if(e.service==Service.Exit&&
-                    r.side*side>.5f*(v.spec.model.width+o.spec.model.width)+1.24f&&
+                    r.side*side>.5f*(v.spec.fit.width+o.spec.fit.width)+1.24f&&
                     r.side*(o.d-o.current.line)>3.82f&&
                     r.PitArc(r.exit)-r.PitArc(o.s-e.station)>r.MergeHold-1.2f)continue;
                 float other=Max(0,o.GroundSpeed);
+                if(competing)
+                    spaceAhead=Min(spaceAhead,gap>0?Smooth((gap-8)/(11+speed*.38f)):Smooth((-gap-7)/9));
                 float direction=side>=0?-1:1;
                 if(gap>3&&Abs(side)<2)draft=Max(draft,Sat(1-gap/48)*(1-Abs(side)/2));
                 float pitDistance=r.Signed(r.entry-o.s);
@@ -231,7 +243,7 @@ namespace SimGT
                     float space=Max(0,gap-7-speed*.273f);
                     allowed=Min(allowed,Max(3,other+Min((gap-7-speed*.273f)*1.24f,Sqrt(7.2f*space))));
                 }
-                float width=.5f*(v.spec.model.width+o.spec.model.width);
+                float width=.5f*(v.spec.fit.width+o.spec.fit.width);
                 float margin=width+.666f+.36f*turn;
                 float lateral=o.velocity.Dot(o.current.t.Right)-drift;
                 float arrival=Clamp((gap-4.35f)/Max(3.6f,speed-other),.44f,1.36f);
@@ -285,6 +297,18 @@ namespace SimGT
                     float half=Min(track,1.93f);
                     float centre=Clamp(ahead.line,-track+half,track-half);
                     float reserve=1.66f+.27f*turn+.15f*(width-1.74f);
+                    if(competing&&!grid&&!peeling&&!r.Superspeedway&&arcGap<9&&speed>16&&bendLoad>.19f){
+                        // Reserve a door on the outside *before* the racing
+                        // line sweeps towards the edge. Waiting for measured
+                        // lateral closure is too late under heavy braking.
+                        var exit=r.At(v.s+look+speed*1.03f);
+                        float sweep=-direction*(exit.line-ahead.line);
+                        float exitRoom=exit.width+direction*exit.line;
+                        float need=Smooth((sweep-.32f)/1.53f)*Smooth((4.63f-exitRoom)/2.36f);
+                        float marginAhead=need*Smooth((9-arcGap)/3.91f)*Smooth((speed-16)/16);
+                        reserve+=.417f*marginAhead;
+                        avoidance+=direction*.85f*marginAhead;
+                    }
                     if(e.Human&&!grid&&!peeling){
                         // A player has made no promise to take half of a
                         // two-car corridor. Follow the observed line error
@@ -352,7 +376,13 @@ namespace SimGT
                 if(clear||gap<5.45f&&Abs(side)>width+.49f&&Abs(forward)>width+.38f&&side*future>0&&Abs(future)>width+.33f)continue;
                 float room=arcGap-.5f*(o.spec.model.length+v.spec.model.length)-.87f;
                 float headway=.162f+.191f*turn+.126f*(1-confidence)+patience*.018f+.061f*v.rain+.134f*caution;
-                if(e.id==passing&&!merging)headway*=.77f+.174f*turn;
+                if(e.id==passing&&!merging){
+                    // Only shorten the normal headway once a move has
+                    // started. The independent braking test above still
+                    // applies to every closing or merging pair.
+                    float established=Smooth((Abs(side)-.32f)/1.29f)*(1-Smooth(turn/.51f));
+                    headway*=.77f+.174f*turn-.341f*established;
+                }
                 float free=room-speed*headway;
                 float braking=Max(2.3f,(.58f-.196f*turn)*Min(v.Grip,pace.estimate+.04f)*G);
                 float closingLimit=Sqrt(2*braking*Max(0,free));
@@ -377,6 +407,8 @@ namespace SimGT
             }else if(field.Length>1||Order!=DriverOrder.Balance){
                 float straight=Sat(1-1.13f*bendLoad);
                 ReadRace(dt,me,field,speed,turn,bendLoad,holdLine,overlap,grid,straight);
+                ReferencePlan(dt,look,speed,bendLoad,grid||holdLine||overlap||passing>=0||guardTime>0||
+                    me.Guided||me.done||Order==DriverOrder.Save);
                 if(!grid&&!holdLine){
                     offset=FreeLine(r,ahead,v.s+look,speed,turn);
                     if(passing>=0){
@@ -384,8 +416,9 @@ namespace SimGT
                         float gap=r.Signed(leader.s-v.s);
                         float line=Clamp(leader.d-leader.current.line,-2.34f,2.34f);
                         delayedSide=Approach(delayedSide,line,dt*.88f);
-                        float separation=.5f*(v.spec.model.width+leader.spec.model.width)+1.27f+.14f*turn;
-                        float arc=Clamp(delayedSide+passSide*separation,-3.54f,3.54f);
+                        float separation=.5f*(v.spec.fit.width+leader.spec.fit.width)+1.27f+.14f*turn;
+                        float reach=Clamp(track-.24f,3.54f,4.37f);
+                        float arc=Clamp(delayedSide+passSide*separation,-reach,reach);
                         float room=track-passSide*ahead.line;
                         if(gap>9.4f){
                             var end=r.At(v.s+speed*(1.18f+.32f*v.rain));
@@ -406,7 +439,17 @@ namespace SimGT
                     }
                     offset=Clamp(offset,-track-ahead.line,track-ahead.line);
                 }
-                paceFactor*=PlanFactor(turn,bendLoad,speed,grid);
+                paceFactor*=PlanFactor(turn,bendLoad,speed,grid)*notesFactor;
+                if(CoachLevel>=0&&!grid&&!me.Guided){
+                    // Earlier braking and a more gradual throttle pick-up
+                    // leave a real exit-speed opportunity for the next car.
+                    // Avoid imposing a straight-line top-speed handicap.
+                    float cautionLevel=(1-experience)*(.61f+.39f*(1-confidence));
+                    float arc=Smooth((turn-.195f)/.443f);
+                    paceFactor*=1-.101f*cautionLevel*arc;
+                    float use=Smooth((Abs(v.lateralG)-.21f)/.415f);
+                    exitReserve=Max(use*cautionLevel,exitReserve-dt*.48f);
+                }else exitReserve=0;
             }
             if(overlap){
                 // A two-car corridor leaves less than one vehicle width
@@ -430,13 +473,18 @@ namespace SimGT
             v.draft=draft;
             if(!grid){
                 float takingLine=Smooth((Abs(lane)+.33f*Abs(offset-lane))*.513f);
-                if(field.Length==1)paceFactor*=1-takingLine*(.048f+turn*.075f+.017f*v.rain);
+                if(field.Length==1&&!competing)paceFactor*=1-takingLine*(.048f+turn*.075f+.017f*v.rain);
                 else paceFactor*=1-takingLine*(turn*.053f+.014f*turn*v.rain);
                 if(accelerating)paceFactor*=1+.008f*(1-turn);
             }
-            return Drive(dt,offset,allowed,paceFactor);
+            if(competing)
+                PlanArc(dt,spaceAhead,grid||holdLine||overlap||passing>=0||guardTime>0||me.cooldown>0);
+            return Control(dt,offset,allowed,paceFactor,competing,entering,overlap,me.cooldown>0);
         }
         public Command Drive(float dt,float offset=0,float speedLimit=100,float speedFactor=1)
+            =>Control(dt,offset,speedLimit,speedFactor,false,false,false,false);
+        Command Control(float dt,float offset,float speedLimit,float speedFactor,bool competing,
+            bool pit,bool overlap,bool returning)
         {
             var v=car;var r=v.road;var a=v.current;
             updateGrip-=dt;
@@ -448,8 +496,9 @@ namespace SimGT
             goal=offset;
             float effort=1-.36f*Smooth((speed-24)*.048f);
             bool racingLine=passing>=0||Intent==Intention.LeaveRoom||guardTime>0||Abs(lane)>.49f;
-            float rate=(1.84f+skill*.479f)*effort*(passing>=0?1.125f-.319f*v.rain:1);
+            float rate=(1.84f+skill*.479f)*effort*(passing>=0?1.375f-.296f*v.rain:1);
             float acceleration=effort*(4.1f+1.18f*skill);
+            if(competing&&passing>=0)acceleration*=1+.178f*(1-v.rain);
             float arrival=Min(rate,Sqrt(Max(0,1.76f*acceleration*Abs(offset-lane))));
             velocity=Approach(velocity,Clamp((offset-lane)*2.56f,-arrival,arrival),dt*acceleration);
             lane+=dt*velocity;
@@ -465,7 +514,22 @@ namespace SimGT
             lookahead+=hotRain*Min(9.5f,speed*.195f);
             float pred=v.s+lookahead;
             var b=r.At(pred);
+            float arc=competing?arcWeight:0;
+            if(arc>0){
+                a.line=ArcLine(r,v.s,a.line,arc);
+                b.line=ArcLine(r,pred,b.line,arc);
+            }
             float target=Clamp(b.line+lane,-b.width+1.32f,b.width-1.32f);
+            if(competing&&Order==DriverOrder.Attack&&passing>=0&&!overlap&&speed>15&&
+                passSide*velocity>0&&passSide*(offset-lane)>0){
+                // Aim at where the moving lane will be when the front axle
+                // reaches the look-ahead point. Waiting for the lane centre
+                // to settle first loses the speed advantage behind a rival.
+                float straight=1-Smooth((TurnDemand-.125f)/.243f);
+                float movement=Min(Abs(offset-lane),Min(1.03f,.58f*Abs(velocity)));
+                float advance=straight*movement*(1-.55f*v.rain);
+                target=Clamp(target+passSide*advance,-b.width+1.32f,b.width-1.32f);
+            }
             // At the bottom of a compression the transiently loaded front
             // axle can pull the car across the inside kerb. Give the apex
             // more clearance in proportion to the grade change ahead.
@@ -486,6 +550,8 @@ namespace SimGT
             float pursuit=2*Sin(turn-beta*.67f)/Max(2.1f,aim.Length);
             float steer=Atan(pursuit*v.spec.model.wheelbase);
             float preview=r.At(v.s+speed*.18f).lineK;
+            if(arc>0)
+                preview=Lerp(preview,ArcCurve(r,v.s+speed*.18f,arc),Smooth(arc/.38f));
             float yawTarget=preview*speed;
             float feed=Clamp(yawTarget*speed/(G*v.Grip),-1,1);
             if(r.Superspeedway){
@@ -528,7 +594,8 @@ namespace SimGT
             float fragile=load*Max(loose,v.rain*(1-v.spec.split)*Smooth((speed-18)/14)*.58f);
             steer+=fragile*(.456f*Clamp(slip,-.25f,.25f)+.048f*(yawTarget-v.yawRate));
             if(!r.Superspeedway&&(v.rain>.28f||hotRain>0)&&speed>12){
-                float delta=r.At(v.s+5).line-r.At(v.s-5).line;
+                float before=r.At(v.s-5).line,after=r.At(v.s+5).line;
+                float delta=arc>0?ArcLine(r,v.s+5,after,arc)-ArcLine(r,v.s-5,before,arc):after-before;
                 float headingError=angleErr+Atan2(delta,10*Max(.6f,1-a.line*a.k))-beta;
                 float settle=Smooth((Abs(v.d-a.line-lane)-.17f)/1.46f);
                 float gain=Max(v.rain,hotRain)*Smooth((speed-12)/16)*(.038f+.097f*settle);
@@ -573,6 +640,27 @@ namespace SimGT
             deltaSteer=steer/(34*Rad);
             float next=pace.At(v.s+Max(3.5f,speed*.175f));
             float future=pace.At(v.s+Max(7.5f,speed*.42f));
+            // Use corner entry, precision and exit timing to separate drivers.
+            // Unwind the corner reserve as the steering and yaw settle, while
+            // preserving the backwards-planned stopping distance into a turn.
+            float open=0;
+            if(competing&&!pit&&!returning&&!recover&&Order!=DriverOrder.Save&&
+                v.outside==0&&v.airborne<=0&&speed>8&&Abs(angleErr)<.31f){
+                float lateralUse=Max(Abs(v.lateralG),Abs(preview*speed*speed)/G);
+                open=1-Smooth((lateralUse-.292f+.041f*v.flood)/.132f);
+                open*=1-Smooth((Abs(beta)-.029f)/.025f);
+                open*=1-Smooth((protect-.021f)/.158f);
+                open*=1-Smooth((edgeReserve-.014f)/.131f);
+                open*=1-Smooth((Abs(v.d)-a.width+1.52f)/.61f);
+                open*=Smooth((speedLimit-speed-.64f)/2.51f);
+                open*=Smooth((future-speed-.07f)/.93f);
+                if(!r.Superspeedway)open*=1-Smooth((Abs(velocity)-1.33f)/.79f)*v.rain;
+                // Avoid compounding personality, skill and wet margins on
+                // a straight when the speed plan already covers braking.
+                float settled=1-Smooth((Abs(lane)-.54f)/1.23f);
+                float straight=settled*open*Smooth((future-speed)/3.77f);
+                speedFactor=Lerp(speedFactor,Max(speedFactor,1),straight);
+            }
             float preferred=next*speedFactor*(v.spec.model.drive==SimGT.Drive.MR?.973f:1f);
             float pickup=Max(Max(tyres[0].grit,tyres[1].grit),Max(tyres[2].grit,tyres[3].grit));
             preferred*=1-.114f*pickup-.078f*hotRain*Smooth((speed-18)/14);
@@ -653,6 +741,7 @@ namespace SimGT
                 if(lift>.63f&&Intent==Intention.Conserve)Intent=Intention.Lift;
             }
             cap*=1-.267f*pickup;
+            if(exitReserve>0)cap*=1-.61f*exitReserve;
             float driveDemand=Sat(.24f+error*.33f+errorSum*.12f-anticipate*.29f);
             driveDemand*=1-loose*load*Smooth((Abs(slip)-.031f)/.079f)*.935f;
             // Avoid keeping the throttle pinned in an uphill fishtail. A
@@ -662,6 +751,32 @@ namespace SimGT
             float tractionUse=Smooth((Max(tyres[2].utilisation,tyres[3].utilisation)-.58f)/.68f);
             float torqueShare=1-v.spec.split;
             driveDemand*=1-rearSlide*load*torqueShare*(.51f+.27f*v.rain+.144f*tractionUse);
+            if(competing){
+                // Rain alone is not a reason to lift. Keep the same tyre,
+                // transmission and TC model; release reserve only when all
+                // four wheels have settled and the lane ahead is clear.
+                float available=open*(1-Smooth((pickup-.017f)/.121f))*(1-rearSlide)*
+                    (1-Smooth((slideLoad-.023f)/.168f))*(1-Smooth((hotRain-.26f)/.53f));
+                available*=Smooth((error-.11f)/1.11f);
+                cap=Lerp(cap,1,available);
+                driveDemand=Lerp(driveDemand,1,available);
+                brakeDemand*=1-available;
+                if(r.Superspeedway&&Order!=DriverOrder.Save){
+                    float banked=Smooth((Abs(a.bank)-.188f)/.264f)*Smooth((speed-31)/20);
+                    cap*=1-.185f*Sq(1-confidence)*banked;
+                }
+                bool constrained=speedLimit<preferred&&speedLimit<speed+3.1f;
+                bool grip=protect>.18f||rearSlide>.16f||Abs(beta)>.065f||slideLoad>.11f||
+                    v.outside>0||v.airborne>0||pickup>.13f;
+                Constraint=returning||recover?RaceConstraint.Recovery:
+                    pit?RaceConstraint.Pit:
+                    overlap||edgeReserve>.09f?RaceConstraint.Alongside:
+                    constrained?RaceConstraint.Following:
+                    grip?RaceConstraint.Grip:
+                    Order==DriverOrder.Save?RaceConstraint.Saving:
+                    brakeDemand>.047f||error<1.4f&&anticipate>.55f?RaceConstraint.Braking:
+                    cap<.98f?RaceConstraint.Grip:RaceConstraint.Clear;
+            }
             if(rearSlide>.15f&&v.rain>.2f&&brakeDemand<.23f)brakeDemand*=1-.73f*rearSlide;
             if(protect>.29f&&speedLimit>speed-3&&future>.82f*speed)
                 brakeDemand=Min(brakeDemand,1-.54f*protect);

@@ -17,7 +17,7 @@ namespace SimGT
         public void LookAt(Vector2 deg){
             headDrag=new Vector2(Mathf.Clamp(deg.x,-105,105),Mathf.Clamp(deg.y,-32,38));
         }
-        public void Head(Actions controls,Viewpoint lens,bool replay,bool clear,float dt){
+        public void Head(Actions controls,Viewpoint lens,bool replay,bool clear,float dt,float mouseRate=1){
             if(dt<=0)return;
             bool orbit=lens.Orbits();
             bool free=!replay||clear;
@@ -37,7 +37,14 @@ namespace SimGT
             }
             if(mouse){
                 if(!pulling&&(!free||mouseHold<=0))headDrag=headAngle;
-                headDrag+=Vector2.Scale(delta,orbit?new Vector2(.35f,.139f):new Vector2(.158f,.125f));
+                // The pointer delta is already integrated over the frame
+                // and normalised to the UI reference resolution. Only cap
+                // outliers, e.g. the first report after a pointer warp.
+                if(replay)headDrag+=Vector2.Scale(delta,orbit?new Vector2(.35f,.139f):new Vector2(.158f,.125f));
+                else{
+                    var drag=Vector2.Scale(delta,orbit?new Vector2(.158f,.072f):new Vector2(.078f,.065f));
+                    headDrag+=Vector2.ClampMagnitude(drag*mouseRate,Mathf.Clamp(dt*1020f,7,43));
+                }
                 headDrag.x=orbit?Mathf.DeltaAngle(0,headDrag.x):Mathf.Clamp(headDrag.x,-yaw,yaw);
                 headDrag.y=orbit?Mathf.Clamp(headDrag.y,-8,27):Mathf.Clamp(headDrag.y,-up,down);
                 mouseHold=.54f;

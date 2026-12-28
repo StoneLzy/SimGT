@@ -1,4 +1,4 @@
-"""Validate the upper motion envelope on 38 stock and modified vehicles.
+"""Validate the upper motion envelope on all stock and modified vehicles.
 The last 96 scanlines of each capture are the actual lower road sample.
 Compare the moving wing to an otherwise identical short-shutter rendering.
 """
@@ -6,12 +6,12 @@ import argparse
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from Rolling import records,write
+from Rolling import records,write,fleet
 
 
 def envelopes(rows):
     names=set(r['model'] for r in rows)
-    assert len(names)==38 and len(rows)==len(names)*3
+    assert names==set(fleet()) and len(rows)==len(names)*3
     assert {(r['model'],int(r['wing'])) for r in rows}=={(name,i) for name in names for i in range(3)}
     for r in rows:
         assert float(r['clearance_mm'])>17.9 and float(r['lower_or_width_change_mm'])<.001,r

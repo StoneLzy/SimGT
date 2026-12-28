@@ -9,6 +9,25 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
+        // Standalone capture is normally launched without keyboard focus.
+        // Extend just the injected device, retaining the production HID
+        // layout. Never change the input settings of a real keyboard or pad.
+        T TrialDevice<T>(string source) where T:InputDevice{
+            if(!Pilot.Trial||!inspecting)throw new System.InvalidOperationException("Inspection devices require an isolated trial");
+            string layout="SimTrial"+source;
+            InputSystem.RegisterLayout($@"{{""name"":""{layout}"",""extend"":""{source}"",""runInBackground"":""enabled""}}");
+            T device=(T)InputSystem.AddDevice(layout);
+            Verify(device.enabled&&device.canRunInBackground&&!device.native,
+                $"isolated {source} enabled, focus={Application.isFocused}");
+            return device;
+        }
+        static void DropTrialDevice(InputDevice device){
+            if(device==null||device.native||!device.layout.StartsWith("SimTrial",System.StringComparison.Ordinal))return;
+            string layout=device.layout;
+            if(device.added)InputSystem.RemoveDevice(device);
+            InputSystem.RemoveLayout(layout);
+        }
+
         // Synthetic HID reports use the byte offsets of the installed Unity
         // Input System layouts. They never read, disable or vibrate a real pad.
         [StructLayout(LayoutKind.Explicit,Size=18)]
@@ -52,7 +71,7 @@ namespace SimGT
                 Verify(selected==id&&id>=0&&id<n,$"focus {page} {selected}/{n} to {id}");
             }
             try{
-                pad=InputSystem.AddDevice("XboxGamepadMacOSWireless") as Gamepad;
+                pad=controls.trialPad=TrialDevice<Gamepad>("XboxGamepadMacOSWireless");
                 if(pad!=null){
                     for(int j=0;j<=8;j++){
                         ushort raw=(ushort)((1023*j+4)/8);
@@ -61,10 +80,10 @@ namespace SimGT
                         Verify(controls.isXbox&&Mathf.Abs(controls.stop-raw/1023f)<.003f&&Mathf.Abs(controls.gas-1+raw/1023f)<.003f,
                             $"radio pedal {raw} LT {controls.stop:F4} RT {controls.gas:F4}");
                     }
-                    InputSystem.RemoveDevice(pad);pad=null;
+                    DropTrialDevice(pad);controls.trialPad=pad=null;
                     yield return null;
                 }
-                pad=InputSystem.AddDevice("XboxGamepadMacOSNative") as Gamepad;
+                pad=controls.trialPad=TrialDevice<Gamepad>("XboxGamepadMacOSNative");
                 if(pad==null){Verify(false,"Xbox device");yield break;}
                 Send();yield return WaitFrames(3);
                 yield return Tap(menu);
@@ -90,7 +109,10 @@ namespace SimGT
                 int map=selected;yield return Tap(right);
                 if(map==selected)yield return Tap(left);
                 Verify(map!=selected,"D-pad map move");
-                yield return Go(10);yield return Tap(a);yield return WaitPage(Page.Profile,100);
+                int profileButton=old.FindIndex(e=>e.rect.Contains(new Vector2(1160,42-edgeY)));
+                Verify(profileButton>=0,"driver profile reachable above all map destinations");
+                if(profileButton<0)yield break;
+                yield return Go(profileButton);yield return Tap(a);yield return WaitPage(Page.Profile,100);
                 if(page!=Page.Profile)yield break;
                 yield return WaitFrames(20);yield return Go(1);yield return Tap(a);
                 Verify(EditingName,"pad opens name keyboard");
@@ -110,8 +132,16 @@ namespace SimGT
                 if(page!=Page.Dealer)yield break;
                 yield return WaitFrames(24);
                 int stockId=catalogueCar.car;
-                yield return Tap(rb);yield return Expose("Pad-Dealer",24);
-                Verify(stockId!=catalogueCar.car,"stock changes");
+                yield return Tap(rb);yield return WaitFrames(8);
+                Verify(DirectoryOpen&&directoryMode==1&&catalogueCar.car==stockId,"RB opens manufacturer filter");
+                yield return Tap(rb);
+                Verify(DirectoryOpen&&directoryMode==2,"RB reaches class filter");
+                yield return Tap(b);yield return WaitFrames(12);
+                int list=old.FindIndex(item=>item.selector&&item.rect.width>1520);
+                Verify(list>=0,"stock rail available");
+                if(list<0)yield break;
+                yield return Go(list);yield return Tap(rb);yield return Expose("Pad-Dealer",24);
+                Verify(stockId!=catalogueCar.car,"RB browses vehicles when rail focused");
                 float radiusBefore=director.radius;
                 Send(0,245,0,0,0,16384);yield return WaitFrames(5);Send();yield return null;
                 Verify(director.radius<radiusBefore,"showroom RT zoom");
@@ -122,7 +152,7 @@ namespace SimGT
                 if(page!=Page.Parts)yield break;
                 yield return Tap(rb);Verify(partTab==1,"workshop RB");
                 int stockRubber=bench.Edit.tyre;
-                int family=Compound.All[stockRubber].family;
+                int family=Compound.All[stockRubber].DisplayRow;
                 int firstTile=6+Parts.Length+Compound.Families.Length;
                 yield return Go(firstTile+(Compound.Order[family*3]==stockRubber?1:0));
                 yield return Expose("Pad-Parts",28);
@@ -149,7 +179,9 @@ namespace SimGT
                 yield return Tap(b);yield return WaitPage(Page.Home,100);yield return WaitFrames(23);
                 yield return Go(1);yield return Tap(a);yield return WaitPage(Page.Garage,140);
                 if(page!=Page.Garage)yield break;
-                yield return Tap(rb);yield return Tap(lb);yield return Tap(b);
+                int scope=collectionMode;
+                yield return Tap(rb);Verify(collectionMode!=scope,"RB changes garage collection scope");
+                yield return Tap(lb);Verify(collectionMode==scope,"LB restores garage collection scope");yield return Tap(b);
                 yield return WaitPage(Page.Home,100);yield return WaitFrames(23);
                 yield return Go(0);yield return Tap(a);yield return WaitPage(Page.World,140);
                 if(page!=Page.World)yield break;
@@ -162,8 +194,11 @@ namespace SimGT
                 yield return Tap(a);yield return WaitPage(Page.Races,70);
                 if(page!=Page.Races)yield break;
                 int track=pilot.plan.course;
+                var priorMode=pilot.plan.mode;
                 yield return Tap(rb);
-                Verify(track!=pilot.plan.course,"next circuit");yield return Tap(lb);
+                Verify(track==pilot.plan.course&&pilot.plan.mode!=priorMode,"next discipline keeps circuit");
+                yield return Tap(lb);
+                Verify(track==pilot.plan.course&&pilot.plan.mode==priorMode,"previous discipline keeps circuit");
                 yield return Go(-1);yield return Tap(a);yield return WaitPage(Page.Grid,45);
                 if(page!=Page.Grid)yield break;
                 yield return Expose("Pad-Grid",24);
@@ -208,6 +243,11 @@ namespace SimGT
                 yield return Tap(view);Verify(page==Page.Photo,"View opens photo");
                 yield return WaitFrames(4);
                 var offset0=director.offset;
+                int reference=director.FocalMM;
+                yield return Tap(rb);Verify(director.FocalMM>reference,"RB fits longer lens in photo mode");
+                yield return Tap(lb);Verify(director.FocalMM==reference,"LB restores previous photo lens");
+                yield return Tap(lb);yield return Tap(y);
+                Verify(director.FocalMM==reference,"Y resets photo lens");
                 Send(0,0,0,24500);yield return WaitFrames(4);Send();yield return null;
                 Verify((director.offset-offset0).sqrMagnitude>.00001f,"photo pan");
                 yield return Tap(b);yield return WaitFrames(30);
@@ -226,10 +266,10 @@ namespace SimGT
                 yield return Expose("Pad-Replay",20);
                 yield return Tap(b);yield return Tap(menu);
                 Verify(page==Page.Run,"resume racing");
-                InputSystem.RemoveDevice(pad);pad=null;yield return WaitFrames(3);
+                DropTrialDevice(pad);controls.trialPad=pad=null;yield return WaitFrames(3);
                 Verify(page==Page.Pause&&controls.padDevice==null,"disconnect safety pause");
             }finally{
-                if(pad!=null&&pad.added)InputSystem.RemoveDevice(pad);
+                DropTrialDevice(pad);controls.trialPad=null;
             }
         }
     }

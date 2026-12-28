@@ -35,7 +35,7 @@ namespace SimGT
         public static string CardKey(Sky sky,DayPart part){
             if(part==DayPart.Cycle)part=DayPart.Dawn;
             if(sky==Sky.Sunset||sky==Sky.Day&&part==DayPart.Dusk)return "Sunset";
-            if(part==DayPart.Noon||((sky==Sky.Rain||sky==Sky.Storm)&&part!=DayPart.Night))return sky.ToString();
+            if(part==DayPart.Noon)return sky.ToString();
             return sky+"-"+part;
         }
         public static float Hour(DayPart part)=>part switch{

@@ -18,7 +18,7 @@ from circuitlight import chunks, dst, root
 W,H,D=48,36,96
 TAIL=36
 STEP=.06
-PACK=(4,5,2)
+PACK=(7,4,2)  # 55 cars and one hardtop. See BodyFields.cginc.
 SHIFT=np.array([W/2,3,D/2])
 SHAPE=np.array([W,H,D])
 PATH=dst/'BodyFields.bytes'
@@ -27,7 +27,7 @@ PATH=dst/'BodyFields.bytes'
 def garage():
     from reflections import settings
     names=[name for name in settings if (root/'Assets/Resources/Models'/(name+'.sgmesh')).is_file()]
-    assert len(names)<=39 and names[3]=='Ferrari'
+    assert len(names)<np.prod(PACK) and names[3]=='Ferrari'
     return names+['Ferrari']
 
 
@@ -82,7 +82,8 @@ def sdf(shell):
 
 
 def tile(i):
-    return (i%4,i//4%5,i//20)
+    x,y,_=PACK
+    return (i%x,i//x%y,i//(x*y))
 
 
 def build():

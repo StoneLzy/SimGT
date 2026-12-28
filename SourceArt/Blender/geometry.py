@@ -248,6 +248,10 @@ def export(dest):
             v['p']=p[:,[0,2,1]];v['n']=normal[:,[0,2,1]];v['color']=np.clip(np.rint(color*255),0,255).astype('u1')
             v['uv']=uv
             f.write(v.tobytes());f.write(idx[:,[0,2,1]].tobytes())
+    if dest in ('Civic','Fit','E36','Kenmeri'):
+        sys.path.insert(0,str(ROOT/'SourceArt'))
+        from plate_faces import export as export_tags
+        export_tags(dest,DEST)
     print(dest,'objects',len(objects),'vertices',verts,'triangles',ntris,flush=True)
 def save(dest,focus=(0,0,.7),distance=6):
     for area in bpy.context.screen.areas:

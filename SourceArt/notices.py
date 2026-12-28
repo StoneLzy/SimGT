@@ -13,7 +13,7 @@ credit=['# SimGT — Assets and references · 素材与实车资料','',
 'SimGT is an independent project. Vehicle designs and marks belong to their respective owners. Neither manufacturers nor circuit operators endorse this work. The author licences below relate to the respective artwork. No game assets were taken from Gran Turismo.','',
 '本项目以公开的实车尺寸、艺术家模型和赛道几何数据为基础独立制作。真实外观设计与商标归相应权利人所有。无厂商或赛道官方背书。','',
 '## Vehicle artwork · 车辆模型','',
-'The vehicle models are adaptations of third-party artwork under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). Attribution is retained below. Adaptations include scale correction, axle and wheel transforms, Blender reassembly, masks, lighting, occlusion, shaders, rigging, derived meshes for rendering, and custom equipment. The licence of the source artwork is unchanged.','']
+'The following publicly sourced models are adaptations of third-party artwork under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). Attribution is retained below. Adaptations include scale correction, axle and wheel transforms, Blender reassembly, masks, lighting, occlusion, shaders, rigging, derived meshes for rendering, and custom equipment. The licence of the source artwork is unchanged.','']
 changes={
 'FD':'Replaced interior and dashboard. Retained the artist spoiler, wheels and original headlamp covers. Added retractable lamp housings, hinge motion, dual sealed beams and registration plates.',
 'Civic':'Based on the credited artist’s rework of a widebody Civic by @Louweee___. Added gauges, split front and rear lens surfaces and rigged mirrors. EK9 dimensions are the engineering reference. The widebody kit and left-hand-drive cabin are an interpretation.',
@@ -26,7 +26,7 @@ changes.update({
  'Roadster':'Left-hand-drive open-top artist model fitted to the early 1.6 litre mechanical specification. Re-rigged the left-hand steering wheel, mirrors and pop-up headlamps.',
  'NSX':'Re-rigged projector housings. Supplementary interior uses adapted dashboard, steering and seat parts by Martin Trafas (Trueno above).',
  'E36':'Retained and separated the original steering wheel and seats. Calibrated to the Japanese market 3.0 litre coupé specifications and M3 driveline.',
- 'Kenmeri':'Reworked lamps, wheel assemblies and glass. Supplementary interior adapted from the licensed Trueno above. The artist wheels and arches differ from the factory vehicle.',
+ 'Kenmeri':'Reworked lamps, wheel assemblies and glass. Separated the four round headlamp covers, recessed their optics and the tail reflectors, separated side markers and restored the metal exhaust. Supplementary interior adapted from the licensed Trueno above. The artist wheels and arches differ from the factory vehicle.',
  'Stingray':'Rim, brake, lights, windscreen and axle pivots. Supplementary interior adapted from the credited Trueno above. LT1 dimensions from the European manual coupe.'
 })
 changes.update({
@@ -68,17 +68,39 @@ changes.update({
  'Carrera':'Calibrated the Aerokit body to the 992 Carrera 4S dimensions, re-rigged the alloys, optics, mechanical parts and cockpit for SimGT.',
  'Savanna':'Re-rigged the FC body, pop-up buckets, alloys and tail lamps. Additional cabin parts adapted from the credited Trueno.',
  'Bug':'Adapted to a 1964 1200 mechanical reference. New material assignments and road paint, separated the wheels, headlights, handles and bumpers. Additional cabin parts adapted from the credited Trueno.'})
+changes.update({
+ 'Yaris':'Indian-market VX sedan. Removed emergency-response display props and static wipers. Reassigned original cabin, steering, dial graphics, moving wheels and separate clear headlamp lenses, indicators, light guides and reverse housings. Seven virtual driving steps represent the CVT.',
+ 'Supra':'Adapted the artist’s left-hand-drive cockpit, custom alloys, splitter and wing to the 1993 RZ mechanical reference. Separated the steering wheel, lamp chambers and brake rotors. Added inner projector optics and a registration plate.',
+ 'AMGGT':'Separated the original interior, moving wheel assemblies and removable wing. Interpolated smooth panels. Added projector glass, closed the rear lens openings and fitted a reverse light and registration plates.',
+ 'LC500':'Adapted the artist’s custom body, wheels, left-hand-drive interior and optics to the 2017 S Package reference. Corrected the axle poses and handwheel proportions. Separated the three projector modules, light guides and reverse window.'})
+supplied=[]
 for key,v in models.items():
     if not (root/'Assets/Resources/Models'/(key+'.sgmesh')).exists():continue
     # Issues of the catalogue may stage later licensed downloads.
     if key not in ('FD','Civic','R34','Ferrari','Turbo','R35') and key not in cars:continue
+    if v.get('localOnly'):
+        supplied.append(v)
+        continue
     credit+=['- ['+v['title']+']('+v['source']+') — '+v['author']+'. '+changes[key]+' [Source package]('+v['file']+').']
+if supplied:
+    credit+=['','## Additional vehicle artwork · 新增车辆作品','',
+        'SimGT is distributed free of charge for non-commercial use. The following entries credit the supplied models and their adaptations. Each adaptation retains the licence linked in its entry, including the ShareAlike condition where applicable. The original GLB files are not distributed.','',
+        '以下条目列明原作者、作品来源、改编内容和适用许可。使用同一方式共享许可的改编作品沿用相同许可。游戏和开发资源包均不附带原始 GLB 文件。','']
+    for v in supplied:
+        assert v['localFile'] and v['changes'] and v['sha256'] and v['license'].split()[0] in ('CC-BY-NC-SA-4.0','CC-BY-NC-4.0','CC-BY-4.0')
+        credit+=['- ['+v['title']+']('+v['source']+') — '+v['author']+'. '+v['license']+'. '+v['changes']]
+        if v.get('profile'):
+            credit[-1]+=' [Current artist profile]('+v['profile']+').'
+        if v.get('additionalCredit'):
+            credit[-1]+=' '+v['additionalCredit']
+        credit[-1]+=' [Adaptation licence]('+v['adaptationLicense']+').'
+    credit+=['','## Shared components · 共用部件']
 credit+=['','The floor and wheelhouse assemblies on all cars are individually refitted from the [Honda e](https://sketchfab.com/3d-models/free-honda-e-detailed-interior-2021-814cf3f8cfd64594b1c4f96e873c3cef) by [Xlay3D](https://sketchfab.com/Xlay3D), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Interior wall geometry, floor height and axle clearance were adapted in Blender. Changes to the R34 include remapping the steering-wheel stitching. The fenders on low prototypes were refitted for tyre travel.']
-credit+=['','The original artist packages other than the 458 conversion were sourced through [Objaverse](https://huggingface.co/datasets/allenai/objaverse) ([ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/)). Individual models have their own licences. Source URLs are recorded in SourceArt/Vehicles/Credits.json.','',
+credit+=['','The publicly sourced packages above, except for the 458 conversion, were sourced through [Objaverse](https://huggingface.co/datasets/allenai/objaverse) ([ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/)). Individual models have their own licences. Source URLs are recorded in SourceArt/Vehicles/Credits.json.','',
 '## Survey and design · 赛道','',
 'World race atlas — made with public-domain [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) coastline, lakes, [shaded relief](https://www.naturalearthdata.com/downloads/50m-raster-data/50m-shaded-relief/) and [populated places](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/). The lights are stylised. Japan and Italy relief derived from [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), [sources and attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).',
 'Engine field recordings · 实录引擎声与改编说明 — [Trackside.txt](Legal/Trackside.txt) · see Notices/Trackside.txt in the game.', '',
-'Original menu music — Harbour Run. Generated for SimGT with Sound, edited, mastered and looped for the game. Apple Music tracks and covers are not distributed with SimGT.','',
+'SimGT original soundtrack · Menus — Harbour Hours, Harbour Run, Tidal Letters, Pine Terrace. Racing — Open Switchbacks, Skyline Local, Lantern Ferry, Midnight Loop, Forest Express, Crosswind. Harbour Run was generated for SimGT with Sound, edited, mastered and looped for the game. Apple Music tracks and covers are not distributed with SimGT.','',
 'Course layout and venue footprints © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Database under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The adapted course databases for TC, LS, SZ, FJ, BH, MN, SP, RB and IM (.json and .bytes) are available under ODbL 1.0 in Notices/CourseData. We used the four-wheel layouts, projected coordinates into metres, calibrated station lengths, interpolated slopes and widths, and added a reference line. See also the mapping for [Suzuka](https://www.openstreetmap.org/relation/284570) and [Fuji](https://www.openstreetmap.org/way/148622740). The scene meshes are produced works.','',
 'Laguna Seca and European surrounding-terrain elevation data from [Mapzen terrain tiles](https://registry.opendata.aws/terrain-tiles/), hosted on AWS. See [tile sources and attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Includes USGS elevation data. The elevation profiles, installation positions, corner radii and cambers are estimates. No venue was laser-scanned for this project.','',
 '铃鹿和富士的地形与高程来自日本国土地理院。出典：国土地理院。地理院タイル（標高タイル）を加工して作成。 [GSI DEM tiles](https://maps.gsi.go.jp/development/demtile.html) · [Tile list](https://maps.gsi.go.jp/development/ichiran.html) · [GSI terms](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html). We resampled terrain elevations, filled gaps and edited the road, bridge, slopes and distant ridgelines. The seasonal snow pattern, vegetation and atmospheric shading are original interpretations.','',

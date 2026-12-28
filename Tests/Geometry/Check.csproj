@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Assets/Editor/TrackPartition.cs" />
+    <Compile Include="../../Assets/Editor/ModelPacking.cs" />
     <Compile Include="Check.cs" />
   </ItemGroup>
 </Project>

@@ -35,6 +35,14 @@ white=0xffffff;alum=0xaeb4bd;metal=0xc7cbd1;smoke=0x435366;dark=0x17191c;matte=0
 def fetch(name):
     FOLDER.mkdir(parents=True,exist_ok=True)
     f=FOLDER/(name+'.glb')
+    if CRED[name].get('localFile'):
+        # The release includes adapted runtime data. Raw originals stay local.
+        # Never substitute a web mirror or silently fetch another version.
+        import hashlib
+        info=CRED[name]
+        if not f.is_file() or hashlib.sha256(f.read_bytes()).hexdigest()!=info['sha256']:
+            raise FileNotFoundError('Supply the credited local original '+info['localFile']+' as '+str(f))
+        return f
     if not f.exists():subprocess.run(['curl','-fsSL','--retry','3',CRED[name]['file'],'-o',str(f)],check=True)
     return f
 def extract(name):

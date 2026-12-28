@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/Scripts/Simulation/**/*.cs" />
+    <Compile Include="../Assets/Scripts/Game/Checks/SlideTestDriver.cs" />
     <Compile Include="*.cs" />
   </ItemGroup>
 </Project>

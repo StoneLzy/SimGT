@@ -34,7 +34,7 @@ namespace SimGT
                 legacy.hdrPaper==0&&legacy.hdrMeter==0&&legacy.hdrHighPeak==0,"existing settings and adaptive defaults");
             Debug.Log($"HDR LEVELS {HdrLevels.SceneWhite} {MenuWhite} {HUDWhite} {HdrLevels.Peak(0,0)} {HdrLevels.Peak(2,0)}");
             const int press=16,cancel=32,down=512,left=1024,right=2048;
-            var pad=UnityEngine.InputSystem.InputSystem.AddDevice("XboxGamepadMacOSNative") as UnityEngine.InputSystem.Gamepad;
+            var pad=TrialDevice<UnityEngine.InputSystem.Gamepad>("XboxGamepadMacOSNative");
             if(pad==null){Verify(false,"calibration pad layout");yield break;}
             IEnumerator Tap(int direction){
                 UnityEngine.InputSystem.InputSystem.QueueStateEvent(pad,new PadWire{buttons=(ushort)direction});
@@ -88,7 +88,7 @@ namespace SimGT
                 yield return Tap(cancel);yield return WaitFrames(19);
             }finally{
                 controls.trialPad=null;
-                if(pad.added)UnityEngine.InputSystem.InputSystem.RemoveDevice(pad);
+                DropTrialDevice(pad);
             }
             Verify(page==Page.Home&&rig.film.displayRange==2,"high brightness HDR applied");
             if(page!=Page.Home)yield break;

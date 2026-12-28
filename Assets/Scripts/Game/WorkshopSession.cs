@@ -36,7 +36,7 @@ namespace SimGT
                     if(undo.Count>=80)undo.RemoveAt(0);
                     undo.Add((slot,drafts[slot].Copy(),active));
                 }
-                var replacement=part.Copy();replacement.NormaliseGears();replacement.NormaliseEngineering();
+                var replacement=part.Copy();replacement.NormaliseGears();replacement.NormaliseEngineering();replacement.NormaliseDesign();
                 drafts[slot]=replacement;
             }
             active=slot;
@@ -76,7 +76,8 @@ namespace SimGT
                 a.bias==b.bias&&a.lsd==b.lsd&&a.finalDrive==b.finalDrive&&a.downforce==b.downforce&&
                 a.driveSplit==b.driveSplit&&a.centre==b.centre&&a.response==b.response&&
                 a.gear1==b.gear1&&a.gear2==b.gear2&&a.gear3==b.gear3&&a.gear4==b.gear4&&
-                a.gear5==b.gear5&&a.gear6==b.gear6&&a.gear7==b.gear7&&a.gear8==b.gear8&&a.SameEngineering(b);
+                a.gear5==b.gear5&&a.gear6==b.gear6&&a.gear7==b.gear7&&a.gear8==b.gear8&&a.gear9==b.gear9&&a.gear10==b.gear10&&
+                a.SameEngineering(b)&&a.SameBody(b)&&a.SameDesign(b);
         }
     }
 }

@@ -11,6 +11,10 @@ namespace SimGT
             public Vector4 lens;
             public int blocked,hidden;
             public bool high;
+            internal bool telephoto;
+            internal Framing framing;
+            internal int partner;
+            internal float enter,exit;
         }
         public readonly List<Shot> shots=new List<Shot>(80);
         public float TakeStart{get;private set;}
@@ -77,13 +81,17 @@ namespace SimGT
             if(tape.written<2)return;
             int first=Mathf.Max(0,tape.written-Replay.capacity);
             int cursor=first;
+            System.Span<int> rivals=stackalloc int[tape.cars];
             while(cursor<tape.written){
                 int k=cursor%Replay.capacity*tape.cars;
                 Motion lead=tape.samples[k+id];
                 var lens=Locate(road,lead,cursor/(float)Replay.frames,out var alternate);
+                uint key=TakeKey(road,lead,id,lens,out var reach,out float enter);
+                rivals.Clear();
                 bool hasOther=alternate.w>0&&alternate!=lens;
-                int start=cursor,a=0,b=0;
-                float riskA=0,riskB=0;
+                bool hasReach=reach.w>0;
+                int start=cursor,a=0,b=0,c=0;
+                float riskA=0,riskB=0,riskC=0;
                 bool service=lead.pit>=0;
                 do{
                     if(!service&&cursor%4==0){
@@ -92,16 +100,49 @@ namespace SimGT
                         riskA=Mathf.Max(riskA,PanRisk(lens,lead.pose,target));
                         if(hasOther)riskB=Mathf.Max(riskB,PanRisk(alternate,lead.pose,target));
                         if(hasOther&&Blocked(tape,k,id,alternate,target))b++;
+                        if(hasReach){
+                            riskC=Mathf.Max(riskC,PanRisk(reach,lead.pose,target));
+                            if(Blocked(tape,k,id,reach,target))c++;
+                        }
+                        if(key!=0)ComparePositions(tape,k,id,lead.pose.center,rivals);
                     }
                     if(++cursor>=tape.written)break;
                     k=cursor%Replay.capacity*tape.cars;lead=tape.samples[k+id];
                 }while((lead.pit>=0)==service&&Locate(road,lead,cursor/(float)Replay.frames,out _)==lens);
                 bool high=hasOther&&(a>=3&&b+1<a||b<=a+1&&riskA>1.9f&&riskB+.418f<riskA);
+                if(key!=0){
+                    // Never pay for a fresh camera by accepting more traffic
+                    // over the subject. Retain the entire original cut interval.
+                    high=hasOther&&b<=a&&(high||b+1<a||
+                        ((key>>8)&255)<58&&riskB<Mathf.Max(1.37f,riskA+.11f));
+                }
+                int best=high?b:a;
+                bool remote=hasReach&&c<=best&&riskC<1.6f&&
+                    ((key&255)<119||c+1<best||(high?riskB:riskA)>1.82f&&riskC<1.18f);
+                if(remote){high=false;best=c;}
+                Framing frame=Pattern(key,remote);
+                int partner=-1;
+                if(key!=0&&((key>>24)&255)<160){
+                    int score=Mathf.Max(8,(cursor-start)/11);
+                    for(int n=0;n<rivals.Length;n++){
+                        if(rivals[n]<=score)continue;
+                        score=rivals[n];partner=n;
+                    }
+                    if(partner>=0)frame=Framing.Pair;
+                }
                 if(high)CoverShots++;
-                PrimaryBlocks+=a;FinalBlocks+=high?b:a;
+                PrimaryBlocks+=a;FinalBlocks+=best;
                 float at=start/(float)Replay.frames;
+                float exit=1;
+                if(key!=0){
+                    // A partial take at either end of the rolling buffer gets
+                    // just its share of a zoom, not a seven-second move in .3 s.
+                    var last=tape.samples[(cursor-1)%Replay.capacity*tape.cars+id];
+                    TakeKey(road,last,id,lens,out _,out exit);
+                }
                 shots.Add(new Shot{start=at,end=Mathf.Min(tape.End,cursor/(float)Replay.frames),
-                    lens=high?alternate:lens,high=high,blocked=a,hidden=high?b:a});
+                    lens=remote?reach:high?alternate:lens,high=high,blocked=a,hidden=best,
+                    enter=enter,exit=exit,telephoto=remote,framing=frame,partner=partner});
                 // Avoid an accidental half-second shot at the beginning of an
                 // instant replay. Start a little earlier if the camera has
                 // only just changed, otherwise wait for the next full shot.
@@ -115,12 +156,16 @@ namespace SimGT
         // Evaluate the physical bounding box in the actual lens plane. Near
         // a crane the car's *length* can fill most of the vertical field.
         static float Fit(Vector3 eye,CarPose p,Vector3 focus,Model model,float aspect){
+            return FitBox(eye,p,focus,new Vector3(0,model.height*.5f,model.BumperBias),
+                new Vector3(model.width*.51f,model.height*.521f,model.length*.511f),aspect);
+        }
+        static float FitBox(Vector3 eye,CarPose p,Vector3 focus,Vector3 center,Vector3 size,float aspect){
             Quaternion inverse=Quaternion.Inverse(Quaternion.LookRotation(focus-eye));
             Quaternion car=inverse*p.Orientation;
-            Vector3 middle=inverse*(p.center-eye)+car*new Vector3(0,model.height*.5f,model.BumperBias);
-            Vector3 wide=car*Vector3.right*(model.width*.51f);
-            Vector3 tall=car*Vector3.up*(model.height*.521f);
-            Vector3 deep=car*Vector3.forward*(model.length*.511f);
+            Vector3 middle=inverse*(p.center-eye)+car*center;
+            Vector3 wide=car*Vector3.right*size.x;
+            Vector3 tall=car*Vector3.up*size.y;
+            Vector3 deep=car*Vector3.forward*size.z;
             float tan=0;
             for(int j=0;j<8;j++){
                 Vector3 corner=middle+((j&1)>0?wide:-wide)+((j&2)>0?tall:-tall)+((j&4)>0?deep:-deep);
@@ -145,13 +190,16 @@ namespace SimGT
             out Vector3 eye,out Vector3 aim,out float fov,ref bool jump){
             bool planned=tape!=null&&shots.Count!=0;
             var shot=planned?shots[ShotIndex(at)]:default;
-            var lens=planned?shot.lens:Locate(road,state,at,out _);
+            Framing framing=shot.framing;
+            float phase=planned?Mathf.Lerp(shot.enter,shot.exit,Mathf.InverseLerp(shot.start,shot.end,at)):0;
+            var lens=planned?shot.lens:LiveAngle(road,state,id,at,out framing,out phase);
             if(lastLens!=lens)jump=true;
             lastLens=lens;eye=lens;
             var p=state.pose;
             Vector3 center=FollowPoint(p,model);
             float distance=Vector3.Distance(center,eye);
-            float zoom=Coverage(eye,p,center,model,aspect,lens.w);
+            float nominal=Glass(framing,phase,lens.w,distance);
+            float zoom=Coverage(eye,p,center,model,aspect,nominal);
             float half=zoom;
             Vector3 target=center;
             Vector3 dir=p.Forward;
@@ -168,7 +216,7 @@ namespace SimGT
                     var point=FollowPoint(past,model);
                     if((point-center).sqrMagnitude>1100)continue;
                     float w=4-Mathf.Abs(j);
-                    sum+=Coverage(eye,past,point,model,aspect,lens.w)*w;weights+=w;
+                    sum+=Coverage(eye,past,point,model,aspect,nominal)*w;weights+=w;
                     if(Mathf.Abs(j)==1){
                         target+=(point-center)*.203f;
                         dir+=(past.Forward-p.Forward)*.224f;
@@ -179,8 +227,24 @@ namespace SimGT
             float lead=Lead(distance,p.speed);
             Vector3 stable=Vector3.ClampMagnitude(target-center,.148f);
             aim=center+stable+dir*lead;
-            half=RoundMax(half,Fit(eye,p,aim,model,aspect)*1.204f,.134f*half);
-            fov=Mathf.Clamp(2*Mathf.Atan(half)*Mathf.Rad2Deg,1.36f,80f);
+            if(framing==Framing.Pair&&planned&&shot.partner>=0){
+                float limit=Mathf.Max(0,Mathf.Min(at-tape.Start,tape.End-at));
+                aim+=PairAim(tape,shot.partner,at,limit,p,eye)*SMath.Smooth((distance-9)/21);
+            }
+            // The real upper extent includes the installed rear wing, hardtop
+            // and antennas. Keep a border around those, including in a pan
+            // on the far side of a banking. Do not change seed 0's old view.
+            float guard=Fit(eye,p,aim,model,aspect)*1.204f;
+            if(BroadcastSeed!=0&&rig.field!=null&&(uint)id<rig.field.Length&&rig.field[id]!=null){
+                var body=rig.field[id].MotionBounds;
+                float complete=FitBox(eye,p,aim,body.center,body.extents,aspect);
+                guard=RoundMax(guard,complete*1.1f,.046f*half);
+            }
+            half=RoundMax(half,guard,.134f*half);
+            // 36 mm horizontal gate. Limit a tight lens to about 1200 mm
+            // on wide and narrow displays, without cropping the car.
+            float minimum=framing==Framing.Standard?1.36f:1.72f/Mathf.Clamp(aspect,1.21f,2.4f);
+            fov=Mathf.Clamp(2*Mathf.Atan(half)*Mathf.Rad2Deg,minimum,80f);
         }
         public int ShotIndex(float clock){
             int l=0,r=shots.Count;

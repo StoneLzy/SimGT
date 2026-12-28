@@ -10,7 +10,7 @@ namespace SimGT
         public Vector3 center;
         public float yaw, pitch, roll, steer, brake, stopLight, speed, rpm, throttle, fuel, skid;
         public Vector4 heights, wheelSpin, wheelRate, wheelTurn, travel, water, film, residue, rotor;
-        public float lift,boost,lapClock,lampTravel,energy;
+        public float lift,boost,lapClock,lampTravel,energy,driftAngle;
         public Vector4 screenWater;
         public float wiperRate,wetFeed;
         public float frontShare,driveTorque,kerbAudio,looseAudio,impact;
@@ -29,6 +29,7 @@ namespace SimGT
             var v=e.car;
             var p=new CarPose{center=v.Mid.XYZ(v.height+v.pitch*v.bodyCenter),
                 roll=v.roll,pitch=v.pitch,yaw=v.yaw,steer=v.steer,brake=Mathf.Max(v.brake,v.handbrake),stopLight=v.stopLight,
+                driftAngle=v.spec.setup.driftControls&&v.vf>0?Mathf.Atan2(v.vr,v.vf)*Mathf.Rad2Deg:0,
                 rpm=v.rpm,speed=v.Speed,gear=v.gear,throttle=v.throttle,fuel=v.Remaining*34,energy=v.spec.model.hasKers?v.kers.Fill:v.Remaining,skid=v.skid,
                 screenWater=new Vector4(e.wipers.Turns,e.wipers.Gap,e.wipers.Film,e.wipers.Flow),
                 wetFeed=e.wipers.Incident,wiperRate=e.wipers.Frequency,
@@ -40,7 +41,7 @@ namespace SimGT
                 var w=v.wheels[i];
                 p.heights[i]=w.y+w.radius;p.rotor[i]=w.RotorTemperature;
                 p.water[i]=w.water*carry;
-                p.residue[i]=e.Guided||e.done?0:w.tread.smoke-w.tread.dust;
+                p.residue[i]=e.Guided||e.done?0:w.tread.Residue;
                 p.film[i]=e.Guided?v.rain*.83f*carry:w.contact.film;
                 p.wheelSpin[i]=w.angle;p.wheelRate[i]=w.omega;p.wheelTurn[i]=w.steer;p.travel[i]=w.travel;
             }
@@ -52,6 +53,7 @@ namespace SimGT
             if((a.center-b.center).sqrMagnitude>120)return b;
             var p=new CarPose{center=Vector3.LerpUnclamped(a.center,b.center,k),
                 yaw=Angle(a.yaw,b.yaw,k),pitch=Angle(a.pitch,b.pitch,k),roll=Angle(a.roll,b.roll,k),
+                driftAngle=Mathf.LerpUnclamped(a.driftAngle,b.driftAngle,k),
                 wheelRate=Vector4.LerpUnclamped(a.wheelRate,b.wheelRate,k),
                 rotor=Vector4.LerpUnclamped(a.rotor,b.rotor,k),
                 screenWater=Vector4.LerpUnclamped(a.screenWater,b.screenWater,k),
@@ -95,6 +97,17 @@ namespace SimGT
         public static readonly int[] rims={0x35373d,0xc8cbd1,0x737885,0xc79859,0xf2eee8,0x835c38,0xb3211c,0x38364a};
         public static Color Get(int i)=>VFX.Hex(colors[SMath.Limit(i,0,colors.Length-1)]);
         public static Color Rim(int i)=>VFX.Hex(rims[SMath.Limit(i,0,rims.Length-1)]);
+        public static int RGB(Setup t,int zone){
+            int ink=t.Ink(zone);
+            return ink!=0?ink-1:zone switch{
+                1=>colors[t.accent],2=>rims[t.rimPaint],3=>0xb92820,
+                4 or 5=>RGB(t,0),_=>colors[t.paint]
+            };
+        }
+        public static Color Pigment(Setup t,int zone){
+            if(zone>=3&&t.Ink(zone)==0)return Color.clear;
+            return VFX.Hex(RGB(t,zone));
+        }
         public static float Reference(int car)=>car>=MotorPool.First?MotorPool.Reference[car-MotorPool.First]:car switch{0=>208f/255f,1=>1,2=>188f/255f,3=>201f/255f,4=>162f/255f,_=>190f/255f};
     }
 
@@ -112,10 +125,20 @@ namespace SimGT
         static readonly int stopID=Shader.PropertyToID("_Brake");
         Setup setup;
         readonly bool ghost;
+        VinylPress press;
         float lamps;
         public CoachPaint(Setup setup,bool ghost,float head){this.setup=setup;this.ghost=ghost;lamps=head;}
+        public void FadeGuide(float strength){
+            if(!ghost)return;
+            foreach(var m in paints.Values)m.SetFloat("_Alpha",.28f*strength);
+            foreach(var m in windows)m.SetFloat("_Alpha",.091f*strength);
+        }
         public void Finish(Setup t){
             setup=t;
+            if(!ghost&&t.Layers>0){
+                press??=new VinylPress(true);
+                press.Bake(t);
+            }else if(press!=null){press.Dispose();press=null;}
             foreach(var m in paints.Values)Colours(m);
         }
         public void Headlight(float output){
@@ -133,11 +156,14 @@ namespace SimGT
             5 or 6 or 7 or 10 or 15 or 16 or >=20 and <=25 or >=34 and <=38=>null,
             _=>"SG_NOCUT"
         };
-        public void Rays(bool on){
+        public void Rays(bool on,bool hits){
             foreach(var mat in paints.Values){
                 float k=mat.GetVector("_Mat").x;
                 if(!Reflective(k))continue;
-                if(on)mat.EnableKeyword("SGTRACE");else mat.DisableKeyword("SGTRACE");
+                if(on&&!hits)mat.EnableKeyword("SGTRACE");else mat.DisableKeyword("SGTRACE");
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
+                if(on&&hits)mat.EnableKeyword("SG_HIT_MAP");else mat.DisableKeyword("SG_HIT_MAP");
+#endif
             }
         }
         public void Lights(float stop,bool reverse){
@@ -162,18 +188,47 @@ namespace SimGT
             foreach(var mat in windows)mat.SetFloat("_Alpha",cockpit?.069f:ghost?.091f:.953f);
             foreach(var mat in paints.Values)mat.SetFloat("_CabinView",cockpit?1:0);
         }
+        void Contour(Material mat,Model model){
+            var fit=new BodyFit(setup);
+            mat.SetVector("_Fender",new Vector4(fit.flareF,fit.flareR,model.wheelbase*.5f,model.width*.5f));
+            mat.SetVector("_Tub",new Vector4(model.radiusF,model.radiusR,
+                Mathf.Max(0,-setup.ride-30)*.00082f,Mathf.Max(0,-setup.RearRide-30)*.00082f));
+        }
         void Colours(Material mat){
             var model=Model.All[setup.car];
-            mat.SetColor("_CarPaint",ghost?new Color(.17f,.664f,.773f):Finishes.Get(setup.paint));
-            mat.SetColor("_Accent",Finishes.Get(setup.accent));
+            Contour(mat,model);
+            if(ghost)return;
+            mat.SetColor("_CarPaint",Finishes.Pigment(setup,0));
+            mat.SetColor("_Accent",Finishes.Pigment(setup,1));
+            if(mat.HasProperty("_Bonnet")){
+                bool roof=mat.name=="Roof"||mat.name=="DarkRoof";
+                if(roof){
+                    var p=mat.GetVector("_Mat");p.x=setup.canopy!=0?1:0;mat.SetVector("_Mat",p);
+                }
+                mat.SetColor("_Bonnet",Finishes.Pigment(setup,4));
+                mat.SetColor("_Canopy",Finishes.Pigment(setup,5));
+                mat.SetColor("_CaliperInk",Finishes.Pigment(setup,3));
+                // Preserve the source livery on delivery. Repainting uses a
+                // per-car base colour mask below the existing lettering.
+                float team=0;
+                if((model.file is "MustangGT3" or "M4GT3" or "AMGGT3" or "SupraGT300" or "CorvetteGT3" or "FerrariGT3")
+                    &&mat.GetVector("_Mat").x==2){
+                    int original=MotorPool.Paint[setup.car-MotorPool.First];
+                    team=setup.enamel!=0||setup.paint!=original||setup.bonnet!=0||setup.canopy!=0||setup.stripes!=0?2:1;
+                }
+                mat.SetVector("_CoatTuning",new Vector4(setup.clear*.0037f,setup.flake!=0?1:0,team,0));
+                mat.SetVector("_PanelFlags",new Vector4(press!=null?1:0,
+                    setup.bonnet!=0||setup.canopy!=0?1:0,model.BumperBias-model.length*.5f,roof?1:0));
+                mat.SetTexture("_Transfers",press?.Map);
+            }
             // Default paint recipes. A solid red, a metallic blue and a
             // high-aluminium silver must not share a white body highlight.
             float particles=setup.paint switch{7=>.94f,18 or 20=>.66f,
                 3=>setup.car==2?.738f:.54f,8 or 11 or 13 or 17 or 22=>.39f,
                 6 or 15 or 21=>.214f,10 or 14=>.49f,_=>0};
-            mat.SetFloat("_Aluminium",particles);
-            mat.SetColor("_Alloy",Finishes.Rim(setup.rimPaint));
-            mat.SetVector("_BrightPart",new Vector4(setup.rimPaint,
+            mat.SetFloat("_Aluminium",setup.flake>0?(setup.flake-1)*.01f:particles);
+            mat.SetColor("_Alloy",Finishes.Pigment(setup,2));
+            mat.SetVector("_BrightPart",new Vector4(setup.alloy!=0?8:setup.rimPaint,
                 .25f*(model.widthF+model.widthR),model.BumperBias-model.length*.5f,setup.rims));
             mat.SetVector("_Kit",new Vector4(setup.finish,setup.stripes,model.width,model.height));
             mat.SetFloat("_Reference",Finishes.Reference(setup.car));
@@ -195,9 +250,12 @@ namespace SimGT
             // front of the source. Shade its real silhouette as a lamp too.
             if(setup.car==30&&key=="Cup")key="Low";
             bool lamp=key=="Low"||key=="PopLamp";
-            m=VFX.Paint(lamp?"LampAssembly":"Coachwork");
+            m=VFX.Paint(ghost?"GhostCoach":lamp?"LampAssembly":"Coachwork");
             m.name=surface;
-            if(pieces.Length>1)m.mainTexture=Resources.Load<Texture2D>("CarMaps/"+pieces[1]);
+            if(!ghost&&pieces.Length>1)m.mainTexture=Resources.Load<Texture2D>("CarMaps/"+pieces[1]);
+            // This grille is authored as a translucent screen. Preserve
+            // its wire coverage and horse motif at the imported cutoff.
+            if(!ghost&&surface=="Badges@MustangGT3_48")m.SetFloat("_MaskClip",.105f);
             Vector4 prop=key switch{
                 "Roof" or "DarkRoof"=>new Vector4(0,.257f,.246f,0),
                 "Factory" when pieces.Length>1=>new Vector4(2,.229f,.238f,0),
@@ -212,6 +270,7 @@ namespace SimGT
                 "Metal" or "Tool"=>new Vector4(9,1,.209f,0),
                 "Exhaust"=>new Vector4(40,1,.217f,0),
                 "Badges"=>new Vector4(10,.19f,.314f,0),
+                "Registration"=>new Vector4(0,.105f,.303f,0),
                 "Mirror"=>new Vector4(11,1,.2f,0),
                 "SideMirror"=>new Vector4(30,1,.11f,0),
                 "Interior" or "Hand" or "Suit"=>new Vector4(12,.014f,.728f,.047f),
@@ -227,6 +286,7 @@ namespace SimGT
                 "Indicator"=>new Vector4(24,.235f,.296f,0),
                 "Projector"=>new Vector4(25,.73f,.214f,0),
                 "Insignia"=>new Vector4(26,.172f,.207f,.187f),
+                "Pressed"=>new Vector4(28,.473f,.211f,0),
                 "PopLamp"=>new Vector4(27,.413f,.223f,0),
                 "Ceramic"=>new Vector4(28,.084f,.289f,0),
                 "Polarised"=>new Vector4(29,.582f,.126f,0),
@@ -248,21 +308,31 @@ namespace SimGT
                 _=>new Vector4(0,.09f,.502f,.006f)
             };
             bool transparent=key=="Glass"||key=="Clear"||key=="ClearRed";
-            if(transparent||ghost){
+            if(ghost){
+                m.renderQueue=transparent?3005:3001;
+                m.SetFloat("_Alpha",key=="Glass"?.091f:.28f);
+            }else if(transparent){
                 m.SetInt("_Src",(int)BlendMode.SrcAlpha);m.SetInt("_Dst",(int)BlendMode.OneMinusSrcAlpha);
                 m.SetInt("_Depth",0);
                 m.SetOverrideTag("RenderType","Transparent");
                 m.renderQueue=transparent?3005:3001;
-                m.SetFloat("_Alpha",ghost?.28f:1f);
+                m.SetFloat("_Alpha",1f);
                 // The R35 uses closed, solid panes. Looking through both
                 // surfaces as unconnected sheets doubles the reflected sky.
-                if(ghost||key=="Glass"&&setup.car==5)m.SetInt("_Cull",(int)CullMode.Back);
+                if(key=="Glass"&&setup.car==5)m.SetInt("_Cull",(int)CullMode.Back);
             }
             if(key=="Glass")windows.Add(m);
             if(key=="Mirror"||key=="SideMirror")mirrors.Add(m);
             if(prop.x==34||prop.x==35||prop.x==37||prop.x==5||prop.x==6||prop.x==16||prop.x==19||prop.x==20)brakes.Add(m);
             if(prop.x==34||prop.x==36||prop.x==23||prop.x==6||prop.x==16){
                 reverseOptics.Add(m);m.SetFloat(reverseID,previousReverse?1:0);
+            }
+            if(ghost){
+                m.SetVector("_Mat",prop);
+                m.SetFloat("_Head",lamps);
+                Colours(m);
+                paints[surface]=m;
+                return m;
             }
             if(key=="Hand"||key=="Suit"||key=="Interior"||key=="Carbon"||key=="FactoryBase"){
                 string tile=key=="Suit"?"Nomex":(key=="Carbon"||key=="FactoryBase")?"Twill":"Hide";
@@ -281,6 +351,7 @@ namespace SimGT
             return m;
         }
         public void Dispose(){
+            press?.Dispose();press=null;
             foreach(var m in paints.Values)VFX.Drop(m);
             paints.Clear();
         }
@@ -341,13 +412,38 @@ namespace SimGT
         readonly List<Renderer> instruments=new List<Renderer>();
         readonly List<GameObject> hardtop=new List<GameObject>();
         ModelAsset detailClose,detailNear,detailFar;
-        Bands selected,applied;
+        Bands selected,applied,driving;
         int level=>selected.shell;
+        internal const int ChaseProbe=-2;
         internal int detailProbe=-1;
         internal int DrawnMesh=>applied.shell;
         internal int DrawnBands=>applied.Code;
         internal int LensBands=>selected.Code;
         bool detailLoaded;
+        // Lens edges and rim faces alias first. Some bodies also batch the
+        // chrome nameplate, door handles and exhaust lips into one winding.
+        // Preserve these on the first step, within a per-mesh budget.
+        static bool PreserveClose(Part p){
+            int cut=p.surface.IndexOf('@');
+            string kind=cut<0?p.surface:p.surface.Substring(0,cut);
+            int budget=kind switch{
+                "Badges" or "Insignia" or "StopBar" or "Lamp" or "LED" or "Stop" or "Brake" or
+                "TailClear" or "Tail" or "ClearRed" or "Clear" or "Indicator" or "Signal" or
+                "FogRear" or "Position" or "PopLamp" or "Cluster" or "RoundStop" or "Reverse" or
+                "Low" or "LensMap" or "Optic" or "Reflector" or "Cup" or "Seal" or "Projector" or
+                "Decals" or "Strip"=>14000,
+                "Metal" or "Chrome" when !p.name.StartsWith("OEM",StringComparison.Ordinal)&&
+                    !p.name.StartsWith("Steering",StringComparison.Ordinal)=>92000,
+                "Rim"=>9500,"Factory"=>21000,_=>0
+            };
+            return budget>0&&p.mesh.GetIndexCount(0)<=budget*3;
+        }
+        static int ChaseBand(List<Detail> parts,int threshold){
+            long saved=0;
+            foreach(var piece in parts)
+                saved+=(long)piece.At(0).GetIndexCount(0)-piece.At(1).GetIndexCount(0);
+            return saved>=threshold*3?1:0;
+        }
         List<Detail> DetailSet(Part p){
             if(p.name.StartsWith("OEM",StringComparison.Ordinal))return rims;
             if(p.name.StartsWith("Steering",StringComparison.Ordinal)||p.name.StartsWith("Cabin",StringComparison.Ordinal)||
@@ -371,6 +467,8 @@ namespace SimGT
                 var src=part.sharedMesh;
                 if(!src||!index.TryGetValue(src,out int i))continue;
                 var p=original.parts[i];
+                // Bolt-on hardware owns its mesh across all camera bands.
+                if(p.name=="Splitter")continue;
                 if(p.surface=="Dials"||p.surface=="Telemetry"||p.surface=="SweepA"||p.surface=="SweepB"||p.name.EndsWith("Needle",StringComparison.Ordinal)){
                     instruments.Add(part.GetComponent<MeshRenderer>());continue;
                 }
@@ -383,15 +481,21 @@ namespace SimGT
                 var a=close.mesh?close.mesh:src;
                 var b=mid.mesh?mid.mesh:a;
                 var c=low.mesh?low.mesh:b;
+                if(a!=src&&PreserveClose(p))a=src;
                 if(c!=src)DetailSet(p).Add(new Detail(part,src,a,b,c));
             }
+            // Keep the chosen road car stable over FOV changes, suspension
+            // movement and free-look. A lightly modelled group stays on the
+            // original if switching saves too few triangles to be worthwhile.
+            driving=new Bands(ChaseBand(panels,35000),ChaseBand(fixtures,48000),
+                ChaseBand(rims,32000),ChaseBand(cabin,8000));
         }
         // The rear bumper can be over 2 metres closer than the car centre.
         // Compute distance to the oriented metric envelope of the sprung body
         // so a tail-following camera and a pass from the side agree.
         float Projected(Vector3 eye,float resolution){
             var p=hull.InverseTransformPoint(eye);
-            float x=Mathf.Max(0,Mathf.Abs(p.x)-model.width*.5f);
+            float x=Mathf.Max(0,Mathf.Abs(p.x)-fit.width*.5f);
             float y=Mathf.Max(0,Mathf.Abs(p.y-model.height*.5f)-model.height*.5f);
             float z=Mathf.Max(0,Mathf.Abs(p.z-model.BumperBias)-model.length*.5f);
             return resolution/Mathf.Max(1,Mathf.Sqrt(x*x+y*y+z*z));
@@ -401,10 +505,11 @@ namespace SimGT
             if(size>tour*(last<=1?.835f:1))return intermediate?1:0;
             return field<=0||size>field*(last<=2?.835f:1)?2:3;
         }
-        public void SelectMesh(bool main,Vector3 eye,float resolution,bool intermediate=true,bool broadcast=false){
-            if(!detailLoaded&&(!main||broadcast||detailProbe>=0))LoadDetails();
+        public void SelectMesh(bool main,Vector3 eye,float resolution,bool intermediate=true,bool broadcast=false,bool chase=false){
+            if(!detailLoaded&&(!main||broadcast||chase||detailProbe!=-1))LoadDetails();
             Bands next;
             if(detailProbe>=0)next=new Bands(detailProbe);
+            else if(main&&(chase||detailProbe==ChaseProbe)&&intermediate)next=driving;
             else if(main&&(!broadcast||!intermediate))next=default;
             else {
                 float size=Projected(eye,resolution);
@@ -439,7 +544,9 @@ namespace SimGT
             Apply(panels,applied.shell,next.shell);
             Apply(fixtures,applied.trim,next.trim);
             Apply(rims,applied.wheel,next.wheel);
+            if(setup.rims>0)FitForging(next.wheel);
             Apply(cabin,applied.cabin,next.cabin);
+            if((next.trim==3)!=(applied.trim==3))ShowEmblems(next.trim<3);
             applied=next;
         }
         // Mirrors use their own lens footprint. Their temporary changes never
@@ -463,6 +570,7 @@ namespace SimGT
         public readonly bool ghost;
         public readonly Model model;
         public Setup setup{get;private set;}
+        public BodyFit fit{get;private set;}
         public CarPose pose{get;private set;}
         public bool Cockpit{get;private set;}
         public bool LowBeam{get;private set;}
@@ -471,7 +579,7 @@ namespace SimGT
         public Transform wing,lip,blade;
         // Dimensions in axle coordinates. Read before LOD selection so
         // a distant substitute never changes the contact footprint.
-        internal readonly Vector2 lipReach;
+        internal Vector2 lipReach;
         // The roof in the catalogue excludes antennas and bolted-on aero.
         // Cache upper supports once, before any distance-dependent swaps.
         // The shutter uses only the fitted parts. Neither width nor the
@@ -499,6 +607,7 @@ namespace SimGT
             root=VFX.Group(model.name,parent,layer);
             hull=VFX.Group("Chassis",root.transform,layer).transform;
             var data=VFX.Package(model.file);
+            MeshFilter fixedLens=null;
             if(!ghost)glazing=new Glazing(t.car);
             for(int i=0;i<4;i++){
                 hubs[i]=VFX.Group("Upright "+i,root.transform,layer).transform;
@@ -534,6 +643,7 @@ namespace SimGT
                     continue;
                 }
                 var tr=Make(p,hull);
+                if(!ghost&&ImportedTag(model.file,p))importedTags.Add(tr.gameObject);
                 tr.localPosition=p.pivot;
                 float top=p.mesh.bounds.max.y+p.pivot.y;
                 bool roof=p.name.StartsWith("Hardtop ",StringComparison.Ordinal);
@@ -545,6 +655,7 @@ namespace SimGT
                 }
                 if(p.name.StartsWith("Steering",StringComparison.Ordinal))steering.Add(tr);
                 if(p.name.StartsWith("Lift",StringComparison.Ordinal))lamps.Add(tr);
+                if(p.name.StartsWith("Shell Low",StringComparison.Ordinal))fixedLens=tr.GetComponent<MeshFilter>();
                 bool stock=p.surface=="Factory"||p.surface.StartsWith("Factory@",StringComparison.Ordinal)||p.surface=="FactoryBase"||p.surface=="StopBar";
                 if(stock){extra.Add(tr);stockTop=Mathf.Max(stockTop,top);}
                 else if(!roof&&p.name!="Spoiler"&&p.name!="Blade")fixedTop=Mathf.Max(fixedTop,top);
@@ -566,6 +677,7 @@ namespace SimGT
             }
             if(!ghost){
                 CompleteHubs();
+                MountEmblems(fixedLens);
                 // The fitted arch belongs to the body, not the removable
                 // rotating assembly. Both showroom mirrors and road cameras
                 // see the same recessed, opaque underbody.
@@ -608,12 +720,36 @@ namespace SimGT
         static bool FixedBrake(Part p)=>p.surface=="Caliper"||p.surface=="FixedBobbins"||
             p.surface.StartsWith("Caliper@",StringComparison.Ordinal)||p.surface.StartsWith("FixedBobbins@",StringComparison.Ordinal)||
             p.name=="Caliper"||p.name.EndsWith(" Caliper",StringComparison.Ordinal);
+        // Keep four mesh filters for the mounted rims, never one
+        // renderer per possible menu choice. Discs and hubs stay attached.
+        MeshFilter[] rimCentres;
+        Mesh[,] designs;
+        Mesh mounted;
+        void FitForging(int band){
+            if(rimCentres==null||setup.rims<=0)return;
+            var face=designs[setup.rims-1,Mathf.Max(0,band-1)];
+            if(ReferenceEquals(mounted,face))return;
+            mounted=face;
+            for(int i=0;i<4;i++)rimCentres[i].sharedMesh=face;
+        }
         void Forged(){
             var kit=VFX.Package("Wheel");
+            rimCentres=new MeshFilter[4];
+            designs=new Mesh[WheelDesign.All.Length-1,3];
+            foreach(var p in kit.parts){
+                if(!p.name.StartsWith("Rim",StringComparison.Ordinal))continue;
+                int level=p.name.EndsWith("Field",StringComparison.Ordinal)?2:p.name.EndsWith("Tour",StringComparison.Ordinal)?1:0;
+                int index=int.Parse(p.name.Substring(3,p.name.Length-3-(level==2?5:level==1?4:0)));
+                designs[index,level]=p.mesh;
+            }
+            for(int j=0;j<designs.GetLength(0);j++)for(int l=0;l<3;l++)
+                if(!designs[j,l])throw new InvalidOperationException("Missing wheel centre "+j+" LOD "+l);
             for(int i=0;i<4;i++){
                 float w=(i<2?model.widthF:model.widthR)/.248f,r=(i<2?model.radiusF:model.radiusR)/.334f;
                 foreach(var p in kit.parts){
+                    if(p.name.StartsWith("Rim",StringComparison.Ordinal)&&p.name!="Rim0")continue;
                     var tr=Make(p,FixedBrake(p)?hubs[i]:rollers[i]);
+                    if(p.name=="Rim0")rimCentres[i]=tr.GetComponent<MeshFilter>();
                     tr.localScale=new Vector3(i%2==0?-w:w,r,r);
                     if(!ghost&&p.name=="Rotor")RegisterRotor(tr,i,true);
                     spokes.Add(tr);
@@ -622,25 +758,33 @@ namespace SimGT
         }
         public void Fit(Setup t)
         {
-            setup=t.Copy();materials.Finish(t);
+            setup=t.Copy();setup.NormaliseBody();setup.NormaliseDesign();fit=new BodyFit(setup);materials.Finish(setup);
+            if(shadow)shadow.localScale=new Vector3(fit.width*1.59f,1,model.length*1.281f);
+            for(int i=0;i<4;i++){
+                float width=i<2?fit.widthF:fit.widthR;
+                hubs[i].localScale=new Vector3(width/(i<2?model.widthF:model.widthR),1,1);
+                if(tyreShade[i])tyreShade[i].localScale=new Vector3(width*2.348f,1,.707f);
+            }
             float highest=Mathf.Max(fixedTop,t.wing==2?bladeTop:t.wing==1?spoilerTop:stockTop);
             if(t.Hardtop)highest=Mathf.Max(highest,hardtopHeight);
             float ceiling=Mathf.Max(model.height+.125f,highest+.018f);
             MotionBounds=new Bounds(new Vector3(0,.5f*(ceiling-.003f),model.BumperBias),
-                                    new Vector3(model.width+.348f,ceiling+.003f,model.length+.326f));
+                                    new Vector3(fit.width+.348f,ceiling+.003f,model.length+.326f));
             if(wing)wing.gameObject.SetActive(t.wing==1);
             if(blade)blade.gameObject.SetActive(t.wing==2);
-            if(lip)lip.gameObject.SetActive(t.splitter!=0);
+            FitLowerParts();
             foreach(var piece in extra)piece.gameObject.SetActive(t.wing==0);
             foreach(var part in hardtop)part.SetActive(t.Hardtop);
             foreach(var part in fromWorks)part.SetActive(t.rims==0);
             if(t.rims!=0&&spokes.Count==0)Forged();
-            foreach(var part in spokes)part.gameObject.SetActive(t.rims!=0&&(!part.name.StartsWith("Rim",StringComparison.Ordinal)||part.name=="Rim"+(t.rims-1)));
+            if(setup.rims!=0)FitForging(applied.wheel);
+            foreach(var part in spokes)part.gameObject.SetActive(setup.rims!=0);
         }
         internal bool Traced{get;private set;}
-        public void Rays(bool on){
-            if(Traced==on)return;
-            Traced=on;materials.Rays(on);
+        bool hitMap;
+        public void Rays(bool on,bool hits=false){
+            if(Traced==on&&hitMap==hits)return;
+            Traced=on;hitMap=hits;materials.Rays(on,hits);
         }
         public void SeatDriver(DriverCard profile=null){
             if(driver!=null||steering.Count==0||ghost)return;
@@ -665,6 +809,7 @@ namespace SimGT
         void ApplyLights(float position){
             if(lampTravel==position)return;
             lampTravel=position;
+            if(retainer)retainer.enabled=applied.trim<3&&position>.02f;
             float travel=HeadlampLinkage.Angle(setup.car,lampTravel);
             float degrees=setup.car<MotorPool.First?31:MotorPool.Raise[setup.car-MotorPool.First];
             var spin=Quaternion.Euler(-degrees*travel,0,0);
@@ -690,7 +835,7 @@ namespace SimGT
             hull.SetPositionAndRotation(pos,VFX.Attitude(p.yaw,p.pitch+rake,p.roll));
             var right=p.Right;var fwd=p.Forward;
             float baseH=(p.heights.x+p.heights.y+p.heights.z+p.heights.w)*.25f-.5f*(model.radiusF+model.radiusR);
-            float tiltF=(p.heights.y-p.heights.x)/model.trackF,tiltR=(p.heights.w-p.heights.z)/model.trackR;
+            float tiltF=(p.heights.y-p.heights.x)/fit.trackF,tiltR=(p.heights.w-p.heights.z)/fit.trackR;
             float slope=((p.heights.x+p.heights.y-p.heights.z-p.heights.w)*.5f+model.radiusR-model.radiusF)/model.wheelbase;
             var ground=VFX.Attitude(p.yaw,slope,(tiltF+tiltR)*.5f);
             Vector3 axle=ground*Vector3.right;
@@ -710,7 +855,7 @@ namespace SimGT
                 bool front=i<2;int dir=i%2==0?-1:1;
                 var h=hubs[i];
                 if(!ghost)RotorColour(i,p.rotor[i]);
-                float x=.5f*dir*(front?model.trackF:model.trackR);
+                float x=.5f*dir*(front?fit.trackF:fit.trackR);
                 // The horizontal tyre span contracts on steep banking.
                 // Lift the hub along the road normal, preserving the
                 // contact patch and shadow at the measured road height.
@@ -754,6 +899,7 @@ namespace SimGT
         }
         public void Dispose(){
             root.SetActive(false);VFX.Drop(root);glazing?.Dispose();materials.Dispose();
+            VFX.Drop(lowerAssembly);VFX.Drop(panelMesh);VFX.Drop(imprint);
             VFX.Drop(ambient);VFX.Drop(patch);VFX.Drop(plane);VFX.Drop(readout);
         }
     }

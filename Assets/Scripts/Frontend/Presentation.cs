@@ -105,7 +105,9 @@ namespace SimGT
             Type(s,x,y,w,h,size,col,f,a);
         }
         float Measure(string label,int size,Face f=Face.Inter){
-            face.font=fonts[(int)f];face.fontSize=Mathf.Max(7,Mathf.RoundToInt(size*unit));
+            int pixels=Mathf.Max(7,Mathf.RoundToInt(size*unit));
+            if(UseMenuGlyphs(f)&&menuGlyphs.Layout(label,f,pixels,out float width))return width/unit;
+            face.font=fonts[(int)f];face.fontSize=pixels;
             caption.text=label;
             return face.CalcSize(caption).x/unit;
         }

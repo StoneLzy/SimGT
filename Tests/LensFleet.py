@@ -10,7 +10,7 @@ import argparse,csv
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from Rolling import records,write
+from Rolling import records,write,fleet
 
 
 def load(root,item):
@@ -58,7 +58,15 @@ def measure(root,on,off,kind,split=False):
                 centre_shift_px=round(max(shift),3) if shift else '')
 
 
-def compare(root,check=False):
+def samples(models):
+    order=fleet()
+    assert models and models.issubset(set(order))
+    close={order[i] for i in (0,2,3,5,10,11,16,23,29,30,31,34)}|set(order[38:])
+    return len(models)+3*len(close&models)
+
+
+def compare(root,check=False,models=None):
+    if models is None:models=set(fleet())
     rows=records(root,'lenses.csv')
     all_cases={}
     repeats=0;peak=0
@@ -98,15 +106,17 @@ def compare(root,check=False):
             yield item
     print('screens',len(rows),'repeat pairs',repeats,'largest repeat difference',peak)
     if check:
-        assert len(rows)==1512 and repeats==32 and peak<=1
-        assert len({r['model'] for r in rows})==38
+        extra=32 if 'R35' in models else 0
+        assert len(rows)==20*samples(models)+extra and repeats==extra and peak<=1
+        assert {r['model'] for r in rows}==models
 
 
-def summary(data):
+def summary(data,models=None):
+    if models is None:models=set(fleet())
     for weather in ('Day','Storm'):
         for kind in ('Head','Tail','Stop'):
             group=[row for row in data if row['sky']==weather and row['metres']==46 and row['lamp']==kind]
-            assert len(group)==38
+            assert len(group)==len(models) and {r['model'] for r in group}==models
             print(weather,kind,'46 m')
             for role in ('own','other'):
                 values=np.array([r[role+'_peak_min'] for r in group])
@@ -142,13 +152,15 @@ if __name__=='__main__':
     ap.add_argument('--out',type=Path)
     ap.add_argument('--reference',type=Path)
     ap.add_argument('--changes',type=Path)
+    ap.add_argument('--models',help='Exact comma-separated list passed to -simModels')
     ap.add_argument('--check',action='store_true')
     args=ap.parse_args()
-    table=list(compare(args.folder,args.check))
-    summary(table)
+    models=set(args.models.split(',')) if args.models else set(fleet())
+    table=list(compare(args.folder,args.check,models))
+    summary(table,models)
     write(args.out,table)
     if args.reference:write(args.changes,list(changes(args.reference,table)))
     if args.check:
-        assert len(table)==444
+        assert len(table)==6*samples(models)
         for row in table:
             assert min(row['own_peak_min'],row['other_peak_min'])>=12,row

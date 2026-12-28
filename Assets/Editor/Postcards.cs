@@ -10,7 +10,7 @@ namespace SimGT.Editor
     {
         // Shoot alternative views without touching the preview library.
         // One row per view: east, height, north, target XYZ, vertical fov.
-        static void Scout(string folder,int course,LightingRig rig,Scenery stage,Camera camera,Texture2D tex,RenderTexture rt){
+        static void Scout(string folder,int course,Road road,LightingRig rig,Scenery stage,Precipitation drops,Camera camera,Texture2D tex,RenderTexture rt){
             var code=Tracks.Code[course];
             var rows=File.ReadAllLines(Path.Combine(folder,code+".txt"));
             int j=0;
@@ -27,8 +27,7 @@ namespace SimGT.Editor
                 camera.transform.LookAt(new Vector3(row[3],row[4],row[5]));
                 camera.fieldOfView=row[6];
                 var wth=Weather.At(sky,2,Tracks.Temperate(course),part,p.x,p.z);
-                rig.AdvanceSky(wth,wth.water);rig.film.exposure=rig.metering;
-                rig.Capture(p,Vector3.up,true);camera.Render();
+                rig.TracksideExposure(road,wth,drops);camera.Render();
                 var prev=RenderTexture.active;
                 RenderTexture.active=rt;
                 tex.ReadPixels(new Rect(0,0,tex.width,tex.height),0,0);tex.Apply(false);
@@ -38,10 +37,12 @@ namespace SimGT.Editor
         }
         [MenuItem("SimGT/Render circuit photographs")]
         public static void Render(){
-            string output="Assets/Resources/Travel";
+            string output=Environment.GetEnvironmentVariable("SIMGT_CARD_DEST")??"Assets/Resources/Travel";
+            string filter=Environment.GetEnvironmentVariable("SIMGT_CARDS")??"";
             Directory.CreateDirectory(output);
             var root=new GameObject("Travel photography");
             var rig=new LightingRig(root.transform,3);
+            using var drops=new Precipitation(root.transform,null);
             int w=1600,h=900;
             var rt=RenderTexture.GetTemporary(w,h,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB,4);
             var camera=rig.camera;
@@ -53,14 +54,12 @@ namespace SimGT.Editor
                 var road=VFX.Course(course);
                 using var stage=new Scenery(root.transform,course);
                 var folder=Environment.GetEnvironmentVariable("SIMGT_SCOUT");
-                if(!string.IsNullOrEmpty(folder)){Scout(folder,course,rig,stage,camera,tex,rt);continue;}
+                if(!string.IsNullOrEmpty(folder)){Scout(folder,course,road,rig,stage,drops,camera,tex,rt);continue;}
                 foreach(var sky in Weather.Options)for(int tp=0;tp<Weather.Times;tp++){
                     var part=(DayPart)tp;
                     if(part==DayPart.Cycle)continue;
                     string key=Weather.CardKey(sky,part);
-                    // An overcast dome hides the solar disc throughout the day.
-                    // Reuse its noon view for the same static rain programme.
-                    if((sky==Sky.Storm||sky==Sky.Rain)&&part!=DayPart.Noon&&part!=DayPart.Night)continue;
+                    if(filter.Length>0&&Array.IndexOf(filter.Split(','),key)<0)continue;
                     rig.Conditions(course,sky,part);
                     stage.Animate(127.7f);
                     bool summit=course==3&&sky==Sky.Day&&part!=DayPart.Night;
@@ -94,27 +93,35 @@ namespace SimGT.Editor
                         12=>road.At(113).Point3(10,12),
                         _=>summit?new Vector3(-18121.5f,1880,-1135.7f):road.At(24).Point3(1,6.32f)
                     };
+                    // The corkscrew and the big wheel are unlit after dark.
+                    // Compose around lane lights and the actual timing gantry.
+                    bool night=part==DayPart.Night;
+                    if(night&&course==1){p=road.At(-71).Point3(5,7);aim=road.At(84).Point3(0,4.5f);}
+                    if(night&&course==2){p=road.At(65).Point3(-6,5);aim=road.At(230).Point3(0,4.3f);}
                     camera.transform.position=p;
                     camera.transform.LookAt(aim);
                     camera.fieldOfView=course switch{0=>35,1=>54,2=>41,4=>38,5=>31,6=>24,7=>31,8=>31,9=>39,10=>55.5f,11=>23,12=>34,_=>summit?23:32};
+                    if(night&&course==1)camera.fieldOfView=35;
+                    if(night&&course==2)camera.fieldOfView=31;
                     float t=sky==Sky.Dynamic?23:sky==Sky.Showers?47:sky==Sky.Clearing?68:2;
                     Weather wth=Weather.At(sky,t,Tracks.Temperate(course),part,p.x,p.z);
-                    rig.AdvanceSky(wth,wth.water);
-                    rig.film.exposure=rig.metering;
-                    rig.Capture(p,Vector3.up,true);
+                    rig.TracksideExposure(road,wth,drops);
+                    // Still-camera compensation only, before the film curve.
+                    // Nothing here modifies a player's on-track metering.
+                    if(night)rig.film.exposure*=course switch{1=>1.51f,2=>1.41f,11=>1.64f,_=>1};
                     camera.Render();
                     var prev=RenderTexture.active;
                     RenderTexture.active=rt;
                     tex.ReadPixels(new Rect(0,0,w,h),0,0);tex.Apply(false);
                     RenderTexture.active=prev;
                     string file=Path.Combine(output,road.code+"-"+key+".jpg");
-                    File.WriteAllBytes(file,ImageConversion.EncodeToJPG(tex,87));
+                    File.WriteAllBytes(file,ImageConversion.EncodeToJPG(tex,91));
                     Debug.Log("Captured "+file);
                 }
             }
             camera.targetTexture=null;RenderTexture.ReleaseTemporary(rt);
             rig.Dispose();UnityEngine.Object.DestroyImmediate(tex);UnityEngine.Object.DestroyImmediate(root);
-            AssetDatabase.Refresh();
+            if(output.StartsWith("Assets/"))AssetDatabase.Refresh();
         }
     }
 }

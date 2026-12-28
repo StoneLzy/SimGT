@@ -24,10 +24,10 @@ namespace SimGT
             // function across monitors. HDR trials opt in explicitly.
             if(suite!="meter")RequestRange(suite=="xdr"||suite.StartsWith("hdr-"));
             if(suite.StartsWith("hdr-"))suite=suite.Substring(4);
-            if(suite=="passing"||suite=="audiolab"||suite=="acoustics"||suite=="soundfilm"||suite=="lightfilm"||suite=="startfilm")mixCapture=rig.camera.gameObject.AddComponent<MixCapture>();
+            if(suite=="driftfilm"||suite=="laurels"||suite=="passing"||suite=="audiolab"||suite=="acoustics"||suite=="soundfilm"||suite=="lightfilm"||suite=="startfilm")mixCapture=rig.camera.gameObject.AddComponent<MixCapture>();
             // Paired component tests compare identical subpixel locations.
             // Driving, photo, motion and performance checks use the real preset.
-            if(suite is "aperture" or "sunpath" or "skyhours" or "focus" or "transport" or "reflectionAtlas" or "footprint" or "cloudfield"
+            if(suite is "aperture" or "sunpath" or "skyhours" or "focus" or "transport" or "reflectionAtlas" or "footprint" or "contactphase" or "suncontact" or "sunrange" or "cloudfield"
                 or "sunshadow" or "palette" or "lightparts" or "midnight" or "nightfall"
                 or "rainlight" or "bankmix" or "roadreturn" or "vault" or "axle" or "canopymeter" or "vergepass" or "coachmesh" or "grandlight" or "tkflank" or "tkglass" or "wetcoat"
                 or "wetspray" or "lensguard" or "mistcheck" or "beamcost" or "sheen" or "meter"
@@ -38,6 +38,11 @@ namespace SimGT
             Debug.Log($"CHECK {suite} {Screen.width}x{Screen.height} {SystemInfo.graphicsDeviceName} {Application.unityVersion}");
             rotate=false;
             yield return WaitFrames(25);
+            // Baseline optics for paired images before and after changing a single layer.
+            if(suite is "sunrange" or "sunfilm" or "suncontact" or "driftwake" or "driftfilm" or "citywake" or "beamorigin" or "beamdrive" or "beamload" or "wetspray" or "wetbudget" or "smokefleet" or "sprayfleet")
+                director.BroadcastSeed=0;
+            if(suite=="opening")yield return OpeningChecks();
+            if(suite=="codes")yield return ClubCodeChecks();
             if(suite=="pictures"||suite=="menus"){
                 yield return ClubInspections();
             }
@@ -51,6 +56,12 @@ namespace SimGT
             if(suite=="fujiroad"||suite=="fujidusk")yield return FujiRoadChecks();
             if(suite=="turfseam")yield return TurfSeamChecks();
             if(suite=="showreel"||suite=="reelscout"||suite.StartsWith("reel-",StringComparison.Ordinal))yield return ShowreelChecks();
+            if(suite is "betascout" or "betadrift")yield return BetaTrailerChecks();
+            if(suite=="fins")yield return RearFinChecks();
+            if(suite=="beamdrive"||suite=="duskdrive")yield return NightBeamDrive();
+            if(suite=="panelstudy")yield return PanelStudy();
+            if(suite=="platelook")yield return PlateStudy();
+            if(suite is "beamorigin" or "beamload")yield return BeamOriginChecks();
             if(suite=="nightreview"||suite=="nightseek"||suite=="nighttake")yield return NightReviewChecks();
             if(suite=="bankshade")yield return BankShadeChecks();
             if(suite=="bankmix")yield return BankMixChecks();
@@ -59,14 +70,22 @@ namespace SimGT
             if(suite=="finish"||suite=="latetape")yield return FlagChecks(suite=="latetape");
             if(suite=="team"||suite=="teamcup")yield return TeamChecks(suite=="teamcup");
             if(suite=="pad")yield return PadChecks();
+            if(suite=="padatlas")yield return AtlasPadChecks();
+            if(suite=="academy")yield return AcademyChecks();
+            if(suite=="ghosts")yield return GuideChecks();
+            if(suite=="linecheck")yield return LineChecks();
+            if(suite=="certificates")yield return CertificateChecks();
+            if(suite=="formation")yield return FormationChecks();
             if(suite=="vault")yield return VaultChecks();
             if(suite=="panel")yield return PanelChecks();
             if(suite=="adjustable")yield return LightCalibrationChecks();
             if(suite=="axle")yield return AxleChecks();
             if(suite=="wheelroll")yield return WheelRollChecks();
             if(suite=="wheelgrid")yield return FleetRollChecks();
+            if(suite=="kitfit")yield return KitFitChecks();
             if(suite=="aeroflow")yield return AeroFlowChecks();
             if(suite=="longlens")yield return LongLensChecks();
+            if(suite=="telephoto")yield return TelephotoChecks();
             if(suite=="raintrace")yield return RainTraceChecks();
             if(suite=="lensfleet")yield return LensFleetChecks();
             if(suite=="tailshift")yield return LensFleetChecks(true);
@@ -85,12 +104,12 @@ namespace SimGT
             if(suite=="scenecache")yield return SceneCacheChecks();
             if(suite=="cloudstride")yield return CloudStrideChecks();
             if(suite=="focus"||suite=="reflectionAtlas"||suite=="transport"||suite=="folio"||suite=="portraits"||suite=="boulevard"||suite=="port"||suite=="daylight"||suite=="colours")yield return RoadPhotography();
-            if(suite=="wetspray"||suite=="wetcoat"||suite=="lensguard")yield return SprayChecks();
+            if(suite is "wetspray" or "wetcoat" or "lensguard" or "citywake" or "sprayfleet")yield return SprayChecks();
             if(suite=="midnight"||suite=="nightfall")yield return MidnightChecks();
             if(suite=="flood")yield return ShadowVolumeChecks();
             if(suite=="lightfilm"||suite=="lightfolio")yield return OpticalReel();
             if(suite=="aaframe"||suite=="aaflow"||suite=="aawiper"||suite=="aacost"||suite=="aascope")yield return SamplingChecks();
-            if(suite=="footprint")yield return ContactChecks();
+            if(suite is "footprint" or "contactphase")yield return ContactChecks();
             if(suite=="coachmesh")yield return CoachMeshChecks();
             if(suite=="coachflow")yield return CoachFlowChecks();
             if(suite=="aperture")yield return SkyApertureChecks();
@@ -118,12 +137,22 @@ namespace SimGT
             if(suite=="acoustics"||suite=="soundfilm")yield return SoundChecks(suite=="soundfilm");
             if(suite=="passage")yield return PassageChecks();
             if(suite=="doors")yield return DoorChecks();
+            if(suite=="salon")yield return TunerChecks();
             if(suite=="retail")yield return RetailChecks();
+            if(suite=="shopping")yield return ShoppingChecks();
             if(suite=="metals")yield return MetalChecks();
             if(suite=="cards")yield return CardChecks();
             if(suite=="pitaccess")yield return PitControlTests();
             if(suite=="orbit")yield return OrbitChecks();
+            if(suite=="assistance")yield return AssistanceChecks();
+            if(suite=="uiflow"||suite=="uishots"||suite=="uirail"||suite=="uirailbase")yield return MenuFlowChecks();
+            if(suite=="uitrace")yield return MenuStateChecks();
+            if(suite=="uihud")yield return HudTextChecks();
+            if(suite=="fleetbench"||suite=="fleetdetail"||suite=="fleetgt"||suite=="fleetmix")yield return FleetBenchChecks();
             if(suite=="atlas")yield return AtlasChecks();
+            if(suite=="free")yield return FreeChecks();
+            if(suite is "sunrange" or "sunfilm" or "suncontact" or "driftview" or "driftfilm" or "driftwake" or "smokefleet" or "photolens")yield return DriftPractice();
+            if(suite=="brakepreview")yield return BrakeGuideChecks();
             if(suite=="dialogs"||suite=="quitdialog")yield return DialogChecks();
             yield return AdditionalChecks();
             yield return WaitFrames(4);
@@ -339,7 +368,12 @@ namespace SimGT
             if(suite=="fleet")yield return CheckMotorPool();
             if(suite=="ink"||suite=="inkmovie")yield return InkChecks();
             if(suite=="trim")yield return TrimCheck();
+            if(suite=="coach")yield return CoachChecks();
+            if(suite=="bay")yield return BayChecks();
+            if(suite=="circles")yield return WheelCatalogueChecks();
+            if(suite=="buildbook")yield return AllCoachChecks();
             if(suite=="driver")yield return DriverCheck();
+            if(suite=="plates")yield return RegistrationTests();
             if(suite=="profileio")yield return ProfileChecks();
             if(suite=="glossfilm")yield return ShowroomFilm();
             if(suite=="polish"||suite=="varnish")yield return PolishCheck();
@@ -354,10 +388,15 @@ namespace SimGT
             if(suite=="workshop")yield return WorkshopCheck();
             if(suite=="partsfilm")yield return PartFilm();
             if(suite=="itinerary"||suite=="mapmotion")yield return CampusCheck();
+            if(suite=="signing")yield return SigningChecks();
+            if(suite=="laurels")yield return PrizeChecks();
+            if(suite=="collection")yield return GarageIndexChecks();
+            if(suite=="linestyle")yield return GuideStyleChecks();
             if(suite=="rotor"||suite=="rotorfilm")yield return RotorCheck();
             if(suite=="lounge")yield return MenuReview();
             if(suite=="gridplan")yield return StartingPlan();
             if(suite=="cupclub"||suite=="cuprun"||suite=="cupfilm")yield return ClubTitles();
+            if(suite=="invites")yield return InviteChecks();
             if(suite=="worklab"||suite=="sectorfilm"||suite=="kerbfilm"||suite=="kerbshots")yield return RunLab();
             if(NewTrackCheck>=0&&!suite.EndsWith("pit")||suite=="europe"||suite=="alps"||suite=="ridges"||suite=="imola"||suite=="cycling")yield return Continental();
             if(NewTrackCheck>=0&&suite.EndsWith("pit")||suite=="grand"||suite=="eastfilm"||suite=="fujiroll"||suite=="clocked"||suite=="eastpit"||suite=="alpspit"||suite=="imolapit")yield return JapanRun();
@@ -374,6 +413,8 @@ namespace SimGT
             if(suite=="pace")yield return PaceCheck();
             if(suite=="lampfilm")yield return LampMontage();
             if(suite=="hinges")yield return Hinges();
+            if(suite=="emblems")yield return EmblemChecks();
+            if(suite=="lampscope")yield return LampStudy();
             if(suite=="lamps")yield return LampChecks();
             if(suite=="brakes")yield return BrakeCheck();
             if(suite=="canopymeter")yield return CanopyMeter();

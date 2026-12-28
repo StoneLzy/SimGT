@@ -80,7 +80,7 @@ def sample(grid,angle,height):
 
 
 def test(model,options):
-    original=load(model,'')
+    original=load(model,'',options.package)
     groups=[scene(model,original,t,options.package) for t in levels]
     p=options.ppm
     rows=np.zeros((3,6),np.int64)
@@ -130,10 +130,13 @@ def main():
                 outline,displaced,p90=limits
                 assert row[6]<outline and row[8]<displaced and row[11]<p90,row
                 assert row[12]<.03,row
-        # One budget for the entire grid. Tightening a troublesome mesh
-        # must not silently turn traffic into thirty-eight full models.
+        # One budget for the entire registered grid. Never count an
+        # omitted car as free headroom or accept stale unregistered assets.
         if not args.models:
-            assert len(data)==114
+            from Dimensions import references
+            measured={r[0] for r in data}
+            assert measured==set(references),sorted(measured^set(references))
+            assert len(data)==3*len(references)
             for tier,budget in enumerate((123000,58500,33500)):
                 assert np.mean([r[2] for r in data[tier::3]])<budget
 

@@ -6,15 +6,68 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
-        static readonly string[] Options={"驾驶辅助","画面设置","赛道信息","操作说明","音乐与声音","Xbox 手柄"};
+        static readonly string[] Options={"驾驶辅助","画面设置","视角与赛道","操作说明","音乐与声音","Xbox 手柄"};
         static readonly string[] Stages={"关闭","低","标准","高"};
         static readonly string[] Quality={"性能","均衡","高","最高"};
         static readonly string[] Shift={"手动","自动"};
-        static readonly string[] Hints={
-            "转向辅助会随车速收紧转向范围，并在车尾滑动时提供适量反打。",
-            "牵引力控制会在驱动轮空转时减小发动机扭矩。",
-            "稳定控制会抑制过大的偏航，帮助车尾恢复稳定。",
-            "防抱死制动会根据每个车轮的滑移率分别调整制动力。"};
+        static readonly string[] SlowingModes={"关闭","仅收油","轻制动","加强制动与跟车"};
+        static readonly string[] LineModes={"关闭","仅制动区","弯道引导"};
+        static readonly string[] GuideStyles={"分段短线","方向箭头","连续色带"};
+        static readonly string[] GuideColours={"绿黄红渐变","淡金至红"};
+        void GuideLegend(){
+            DisplayCN("行车提示与进站",1041,266,728,66,34,porcelain);
+            Panel(1044,348,749,110,19,A(carbon,.69f));
+            bool active=pilot.guide;
+            if(active){
+                int style=pilot.guideStyle;
+                float step=646f/10f;
+                for(int i=0;i<11;i++){
+                    float k=i*.1f,n=pilot.brakeLine?.15f+.85f*k:k;
+                    var col=GuidePaint.At(n,pilot.goldGuide);
+                    float x=1095+i*step;
+                    if(style==0)Panel(x-21,377,42,8,3,col);
+                    else if(style==1)Angle(x,381,31,1,col,5.4f);
+                    else{
+                        Box(x-step*.5f,368,step+.3f,26,A(col,.433f));
+                        Angle(x,381,21,1,A(col,.843f),5.4f);
+                    }
+                }
+                Type(pilot.brakeLine?"轻制动":"无需制动",1074,404,220,35,19,sand);
+                Type("重制动",1541,404,220,35,19,sand,Face.CN,Align.R);
+            }else Type("动态行车线已关闭",1050,350,735,105,23,slate,Face.CN,Align.C);
+            Word("起步和长直道隐藏行车线，接近弯道时淡入。",1044,482,21,honey);
+            Word("颜色随车速、坡度和抓地力变化。地面制动区可单独开关。",1044,523,21,sand);
+            Word("计时赛保存最快有效圈。四轮出界、撞墙、救援或进站时该圈无效。",1044,580,21,sand);
+            Word("比赛中四轮出界加罚 2 秒，赛道救援每次加罚 3 秒。",1044,621,21,sand);
+            Word("直接驶入维修区即可选胎。换胎时可取消加油，也能在暂停时预约。",1044,678,21,sand);
+            Word("补给时按 P 或方向键上，可提前结束加油。",1044,719,21,sand);
+            Box(1044,771,749,1,Snow(.14f));
+            Word("按 N 或左摇杆键加方向键右，切换全图与跟车地图。",1044,793,21,pearl);
+            Word("按 M 或左摇杆键加方向键下，切换天气雷达范围。",1044,836,21,pearl);
+        }
+        void GuideOptions(float x,float y,float w,float h){
+            int mode=pilot.guide?(pilot.brakeLine?1:2):0;
+            if(!Select(x,y,w,h,"动态行车线",ref mode,LineModes))return;
+            pilot.guide=mode!=0;
+            if(pilot.guide)pilot.brakeLine=mode==1;
+        }
+        // Presets leave the transmission, pit strategy and input device alone.
+        static readonly (string name,int corner,int slowing,int steering,int tc,int stability,bool abs)[] AidLevels={
+            ("标准",0,0,2,2,2,true),("入门",3,3,3,3,3,true),("均衡",2,2,2,2,2,true),
+            ("轻度",1,1,1,1,1,true),("全部关闭",0,0,0,0,0,false)};
+        void DrivingPreset(float x,float y,float w,float h,Assists a,bool editable){
+            int index=-1;
+            for(int i=0;i<AidLevels.Length;i++){
+                var p=AidLevels[i];
+                if(p.corner==a.corner&&p.slowing==a.slowing&&p.steering==a.steer&&
+                    p.tc==a.tc&&p.stability==a.stability&&p.abs==a.abs){index=i;break;}
+            }
+            int move=Cycle(x,y,w,h,"驾驶辅助预设",index<0?"自定义":AidLevels[index].name,editable);
+            if(move==0)return;
+            var next=AidLevels[Roll(index<0&&move<0?0:index,move,AidLevels.Length)];
+            a.corner=next.corner;a.slowing=next.slowing;a.steer=next.steering;
+            a.tc=next.tc;a.stability=next.stability;a.abs=next.abs;
+        }
         static readonly string[,] Bindings={
             {"转向","A   /   D","左摇杆"},{"油门","W","RT"},{"制动与自动倒挡","S","LT"},{"手刹","空格","A"},
             {"升挡   /   降挡","E   /   Q","RB   /   LB"},{"切换镜头","C","Y"},{"向后看","V   /   Shift","按住右摇杆"},
@@ -66,12 +119,18 @@ namespace SimGT
                 Word(controls.withPad?"右摇杆环顾，追车可绕车一周。回放按住左摇杆再按方向键选择座位，↑ 转播、← 驾驶、→ 副驾、↓ 中央。":(DrivingPassenger?"回放按 1 选转播、2 选驾驶位、3 选副驾驶、4 选中央车载。":"回放按 1 选转播、2 选驾驶位、4 选中央车载。")+"比赛中直接移动鼠标环顾，右键回正。自动挡下停车后继续制动即可倒车。",84,930,20,cloud);
             }else{
                 float x=76,w=877,h=71,y=262;
-                var a=pilot.aids;
+                var a=pilot.DriverSettings(race==null?Tune:Machine.spec.setup);
+                bool sideways=a!=pilot.aids;
                 StudioPane(x-6,246,w+12,674,33,-1,.713f);
                 StudioPane(993,246,857,674,33,-1,.595f);
                 x+=13;w-=26;
                 if(optionTab==0){
-                    Select(x,y,w,h,"转向辅助",ref a.steer,Stages);y+=h;
+                    bool editable=race==null||!race.guidanceLocked;
+                    h=58;
+                    DrivingPreset(x,y,w,h,a,editable);y+=h;
+                    Select(x,y,w,h,"弯道转向辅助",ref a.corner,Stages,editable);y+=h;
+                    Select(x,y,w,h,"减速辅助",ref a.slowing,SlowingModes,editable);y+=h;
+                    Select(x,y,w,h,sideways?"漂移回正与反打":"车速转向与反打",ref a.steer,Stages);y+=h;
                     Select(x,y,w,h,"牵引力控制  TCS",ref a.tc,Stages);y+=h;
                     Select(x,y,w,h,"稳定控制  ESC",ref a.stability,Stages);y+=h;
                     Toggle(x,y,w,h,"防抱死制动  ABS",ref a.abs);y+=h;
@@ -80,37 +139,56 @@ namespace SimGT
                     Toggle(x,y,w,h,"雨天自动换胎",ref pilot.automaticWet);y+=h;
                     Toggle(x,y,w,h,"手柄振动",ref pilot.feedback);y+=h;
                     Range(x,y,w,h,"振动强度",ref pilot.padStrength,0,100,"%",5,null,pilot.feedback);
-                    if(Button(1139,752,536,76,"恢复标准辅助")){
-                        pilot.aids=new Assists();pilot.automaticWet=pilot.feedback=true;pilot.padStrength=60;
-                        Notice("已恢复标准驾驶辅助");
+                    if(Button(1139,793,536,71,sideways?"恢复漂移辅助":"恢复标准辅助")){
+                        int corner=a.corner,slowing=a.slowing;
+                        if(sideways)pilot.driftAids=Setup.Sideways(a.automatic);
+                        else{pilot.aids=new Assists();pilot.automaticWet=pilot.feedback=true;pilot.padStrength=60;}
+                        if(!editable&&!sideways){pilot.aids.corner=corner;pilot.aids.slowing=slowing;}
+                        Notice(sideways?"已恢复漂移辅助":"已恢复标准驾驶辅助");
                     }
-                    DisplayCN("驾驶辅助",1041,292,725,66,34,porcelain);
-                    for(int j=0;j<4;j++){
-                        Box(1043,409+74*j,11,2,honey);
-                        Word(Hints[j],1068,394+74*j,20,sand);
+                    DisplayCN(sideways?"漂移驾驶辅助":"驾驶辅助",1041,275,725,66,34,porcelain);
+                    if(sideways){
+                        Word("独立保存，切回常规驾驶后恢复原辅助。",1044,358,21,honey);
+                        Word("起步后用二挡入弯，转向时点一下手刹。",1044,422,21,sand);
+                        Word("车尾开始外滑时松开手刹，向弯外反打，用油门调角。",1044,475,21,sand);
+                        Word("逐渐减小油门，车尾回正时同步回轮。",1044,528,21,sand);
+                        Word("关闭反打后，方向盘完全由你的输入控制。",1044,581,21,sand);
+                        Box(1044,643,730,1,Snow(.16f));
+                        Word("漂移默认关闭 TCS、ESC、自动转向和减速，保留 ABS。",1044,668,20,cloud);
+                        Word("在改装工坊的传动页可切换回常规驾驶辅助。",1044,718,20,cloud);
+                    }else{
+                    Word(editable?"先用“均衡”体验弯道辅助，也可以单独调整每一项。":"驾照测试期间暂停弯道转向和减速辅助。",1044,358,21,honey);
+                    Word("开始转向后辅助修正路线，反向操作可立即接管。",1044,422,21,sand);
+                    Word("入弯速度偏高时先收油，制动强度按轮胎和路面抓地力调整。",1044,475,21,sand);
+                    Word("加强制动也会在快速接近前车时减速。重刹仍须自己完成。",1044,528,21,sand);
+                    Word("需要超车时，松开油门再迅速踩到底可暂时接管减速。",1044,581,21,sand);
+                    Box(1044,643,730,1,Snow(.16f));
+                    Word("车速转向可减少高速时的过度转向，滑动时帮助反打。",1044,668,20,cloud);
+                    Word("TCS 限制驱动轮空转，ESC 稳定车尾，ABS 防止制动时抱死。",1044,718,20,cloud);
                     }
                 }else if(optionTab==1){
                     DisplaySettings(x,y,w);
                 }else if(optionTab==4){
                     ListeningRoom(x,y,w);
                 }else{
+                    h=49;
                     int nextCamera=Cycle(x,y,w,h,"驾驶镜头",DrivingAngles[ActiveView]);y+=h;
                     if(nextCamera!=0)StepDriveAngle(nextCamera);
-                    Toggle(x,y,w,h,"动态行车线",ref pilot.guide);y+=h;
-                    Toggle(x,y,w,h,"制动提示",ref pilot.braking);y+=h;
+                    Range(x,y,w,h,"鼠标环视灵敏度",ref pilot.mouseLook,25,200,"%",5);y+=h;
+                    Range(x,y,w,h,"赏车滚轮缩放",ref pilot.showcaseZoom,25,200,"%",5);y+=h;
+                    GuideOptions(x,y,w,h);y+=h;
+                    Select(x,y,w,h,"行车线样式",ref pilot.guideStyle,GuideStyles);y+=h;
+                    int hue=pilot.goldGuide?1:0;
+                    if(Select(x,y,w,h,"行车线配色",ref hue,GuideColours))pilot.goldGuide=hue==1;
+                    y+=h;
+                    Toggle(x,y,w,h,"地面制动区",ref pilot.brakeArea);y+=h;
+                    Toggle(x,y,w,h,"仪表制动提示",ref pilot.braking);y+=h;
                     Toggle(x,y,w,h,"踏板与转向输入",ref pilot.showInputs);y+=h;
                     Toggle(x,y,w,h,"计时赛幽灵车",ref pilot.ghost);y+=h;
                     Toggle(x,y,w,h,"对手与车距",ref pilot.rivals);y+=h;
                     Select(x,y,w,h,"赛道小地图",ref pilot.mapView,MapViews);y+=h;
                     Toggle(x,y,w,h,"后视镜",ref pilot.mirror);
-                    Word("按 N 或左摇杆键加方向键右，切换全图与跟车地图。",1044,748,21,pearl);
-                    Word("按 M 或左摇杆键加方向键下，切换天气雷达范围。",1044,808,21,pearl);
-                    DisplayCN("计时与进站",1041,292,725,66,34,porcelain);
-                    Word("计时挑战会保存有效的最快圈。再次驾驶时可与幽灵车比较。",1044,391,21,sand);
-                    Word("四轮出界、撞墙、救援和进站都会使该圈失去纪录资格。",1044,451,21,sand);
-                    Word("直接驶入维修区即可选胎，换胎时可取消加油，加油时能提前停止。",1044,511,21,sand);
-                    Word("暂停可选换胎与补给量。补给时按 P 或方向键上提前结束。",1044,571,21,sand);
-                    Word("四轮出界加罚 2 秒，赛道救援每次加罚 3 秒。",1044,631,21,sand);
+                    GuideLegend();
                 }
             }
             GUI.matrix=Matrix4x4.identity;opacity=Reveal(0,.216f);

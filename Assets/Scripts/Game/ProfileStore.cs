@@ -9,11 +9,34 @@ namespace SimGT
     // can replace the in-memory Pilot, but must never lift a write block.
     internal sealed class ProfileStore
     {
-        readonly string path;
+        readonly string path,seed;
         bool recovered,loaded;
         internal bool ReadOnly {get;private set;}
         internal string Message {get;private set;}
-        internal ProfileStore(string path){this.path=path;}
+        internal ProfileStore(string path,string seed=null){this.path=path;this.seed=seed;}
+
+        // Publish a complete snapshot on first launch. On an I/O failure
+        // Read() stays read-only and the next launch can retry the import.
+        // Never copy the gallery, write to the source or overwrite beta saves.
+        void PrepareDirectory(){
+            string target=Path.GetDirectoryName(path);
+            if(Directory.Exists(target))return;
+            if(seed==null||!Directory.Exists(seed)){Directory.CreateDirectory(target);return;}
+            string staging=target+".import-"+Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(staging);
+            try{
+                foreach(string entry in Directory.EnumerateFiles(seed)){
+                    string name=Path.GetFileName(entry);
+                    if(name!="Driver.json"&&name!="Driver.json.previous"&&name!="Driver.json.pending"&&
+                       !(name.StartsWith("Ghost-",StringComparison.Ordinal)&&name.EndsWith(".lap",StringComparison.Ordinal)))continue;
+                    if((File.GetAttributes(entry)&FileAttributes.ReparsePoint)!=0)continue;
+                    File.Copy(entry,Path.Combine(staging,name));
+                }
+                Directory.Move(staging,target);
+            }finally{
+                if(Directory.Exists(staging))Directory.Delete(staging,true);
+            }
+        }
 
         static Pilot NewDriver(){
             var fresh=new Pilot();fresh.Validate();return fresh;
@@ -22,7 +45,7 @@ namespace SimGT
         internal Pilot Read(){
             loaded=recovered=ReadOnly=false;Message=null;
             try{
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                PrepareDirectory();
                 bool damaged=false;
                 // A committed previous save wins over an uncommitted write.
                 foreach(var file in new[]{path,path+".previous",path+".pending"}){
@@ -78,7 +101,9 @@ namespace SimGT
                 // A pending file can be the only good copy after an interrupted
                 // first write. Never truncate it while recovering that state.
                 string tmp=path+(recovered?".recovery":".pending");
-                byte[] bytes=Encoding.UTF8.GetBytes(JsonUtility.ToJson(p,true));
+                // The garage persists every selection. Keep the atomic
+                // commit and disk flush, skip whitespace in the snapshot.
+                byte[] bytes=Encoding.UTF8.GetBytes(JsonUtility.ToJson(p));
                 using(var stream=new FileStream(tmp,FileMode.Create,FileAccess.Write,FileShare.None)){
                     stream.Write(bytes,0,bytes.Length);stream.Flush(true);
                 }

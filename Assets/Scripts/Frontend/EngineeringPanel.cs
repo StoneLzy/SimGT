@@ -82,7 +82,7 @@ namespace SimGT
                     Adjust(ref a.handForce,"手刹力度",-40,40);
                     Choice(ref a.splitter,"前部套件",Lips);
                     Adjust(ref a.frontAero,"前下压力修正",-30,60,a.FrontDevice);
-                    Choice(ref a.wing,"后部套件",Wings);
+                    Choice(ref a.wing,"尾翼",Wings);
                     Dial(ref a.downforce,"尾翼角度设定",y,0,100," %",null,a.wing>0,h);
                     help=a.pads==3?"耐力刹车片需要热起来。冷车时请预留更多制动距离。":
                          a.FrontDevice?"增加前下压力能改善高速转向，也会增加风阻。":"安装前部套件后可以调节前下压力。";

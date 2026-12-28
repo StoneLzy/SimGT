@@ -235,3 +235,154 @@ cars.update({
         (650,36,960,57,1440,72,1660,78,2440,79.5,2810,77,3190,72,3790,61,4090,51,4410,40,4920,28),
         10700,0x557d73,'Volkswagen 1200 · 34 PS engine','https://www.volkswagen-newsroom.com/en/engine-versions-beetle-kaefer-12001200l-profile-19586'),
 })
+
+# Preserve the existing save IDs. Gearsets are in the driven-axle domain,
+# including seven selectable virtual steps for the Indian-market Yaris CVT.
+cars.update({
+    'Yaris':RoadSpec(('TOYOTA','Yaris 1.5 VX','XP150',2018,'2NR-FE   1.5 L   I4  NA','FF',4),
+        (4425,1730,1455,2550,1475,1460,302,302,185,185),
+        (1130,107,140,4200,6000,6550),(.531,.607,.619,.007,1.276,0,.129),
+        (5.356,1.913,2.48,1.68,1.215,.908,.688,.516,.396),
+        (640,61,1050,88,1660,109,2530,125,3400,136,4990,137.5,5580,132,6320,117,6550,105,7070,67),
+        17800,0xaa0e1c,'Yaris 1.5 VX CVT · Toyota Kirloskar Motor, 2018',
+        'https://www.team-bhp.com/forum/attachments/official-new-car-reviews/1815852d1541525583-toyota-yaris-official-review-2018-07-20-yaris.pdf#page=22'),
+    'Supra':RoadSpec(('TOYOTA','Supra RZ','JZA80',1993,'2JZ-GTE   3.0 L   I6  TT','FR',6),
+        (4520,1810,1275,2550,1520,1525,316,326,225,245),
+        (1490,280,431.5,3600,5600,6900),(.468,.527,.638,.049,1.664,.263,.228),
+        (3.266,3.280,3.827,2.360,1.685,1.312,1,.793),
+        (670,117,1270,201,1980,308,2540,375,3110,423,3980,410,4450,424,4980,393,6100,314,6520,274,6900,220,7330,154),
+        49800,0xe5e4df,'Supra RZ · 6MT, 1993',
+        'https://toyota.jp/ucar/catalog/brand-TOYOTA/car-SUPRA/199305/1000910/'),
+    'Altezza':RoadSpec(('TOYOTA','Altezza RS200 Z Edition','SXE10',2001,'3S-GE   2.0 L   I4  NA','FR',4),
+        (4400,1725,1410,2670,1495,1485,313,313,215,215),
+        (1360,210,216,6400,7600,7900),(.493,.524,.654,.009,1.548,0,.249),
+        (4.300,3.672,3.874,2.175,1.484,1.223,1,.869),
+        (800,76,1600,123,2500,155,3500,174,4310,183,5210,201,6040,212,7100,208,7900,165,8550,100),
+        26400,0xb1b5bb,'Altezza RS200 Z Edition · May 2001, six-speed manual',
+        'https://toyota.jp/ucar/catalog/brand-TOYOTA/car-ALTEZZA/200105/1009947/'),
+    'AMGGT':RoadSpec(('MERCEDES-AMG','GT R','C190',2017,'M178   4.0 L   V8  TT','FR',8),
+        (4551,2007,1284,2630,1693,1681,338,352,275,325),
+        (1555,585,700,1900,6250,7000),(.449,.473,.745,.219,2.037,.131,.088),
+        (3.875,2.791,3.077,2.186,1.626,1.286,1.029,.839,.693),
+        (711,182,1090,308,1510,533,1820,663,2500,700,3400,700,4750,700,5500,700,5910,688,6520,620,6850,562,7000,522,7580,332),
+        173000,0x558e41,'Mercedes-AMG GT R · 2017, DIN mass',
+        'https://media.mercedes-benz.com/en/article/eb8672e7-c690-4615-84fc-37b82474fb32'),
+    'LC500':RoadSpec(('LEXUS','LC 500 S Package','URZ100',2017,'2UR-GSE   5.0 L   V8  NA','FR',8),
+        (4770,1920,1345,2870,1630,1635,365,363,245,275),
+        (1960,477,540,4800,7100,7300),(.484,.522,.735,.078,1.563,0,.123),
+        (2.937,5.169,4.923,3.153,2.349,1.879,1.462,1.193,1,.792,.640,.598),
+        (712,218,1150,313,1720,389,2380,438,3330,473,4110,515,5300,532,6020,521,6600,501,7300,432,7820,292),
+        128000,0x9e0f23,'LC 500 S Package · Direct Shift 10AT, 2017',
+        'https://toyota.jp/ucar/catalog/brand-LEXUS/car-LC/201704/10109790/'),
+    # GXPA16 iMT uses a second final drive for gears 5, 6 and R. The
+    # simulator takes one final drive, so fold that ratio into those gears.
+    'GRYaris':RoadSpec(('TOYOTA','GR Yaris RZ High Performance','GXPA16',2024,'G16E-GTS   1.6 L   I3  T','AWD',3),
+        (3995,1805,1455,2560,1535,1565,319,319,225,225),
+        (1280,304,400,3250,6500,7200),(.487,.588,.711,.036,1.811,.149,.205),
+        (3.941,3.831*3.350/3.941,3.538,2.238,1.535,1.162,1.081*3.350/3.941,.902*3.350/3.941),
+        (720,81,1310,132,1910,217,2460,325,3000,392,3520,400,4600,400,5120,387,5810,360,6820,302,7200,269,7650,187),
+        39100,0xf1efec,'GR Yaris RZ High Performance · 2024 Japanese 6iMT',
+        'https://toyota.jp/pages/contents/gryaris/001_p_002/5.0/pdf/spec/gryaris_spec_202403.pdf#page=1'),
+})
+
+# Local-only, SHA-256 pinned sources. Display names follow physical geometry.
+# Race outputs and masses are simulation balance presets. Geometry comes
+# from the manufacturer sheet where given and the scaled source elsewhere.
+# Public homologation data do not establish the torque curve or ratios.
+cars.update({
+    'MustangGT3':RoadSpec(('FORD','Mustang GT3','S650',2024,'COYOTE   5.4 L   V8  NA','FR',8),
+        (4993,2015,1300,2719,1660,1646,332,345,310,325),
+        (1288,553,594,5400,7350,8050),(.404,.514,.869,1.705,2.712,0,.073),
+        (3.624,2.841,2.794,2.037,1.593,1.307,1.118,.969),
+        (860,171,1690,298,2500,391,3350,461,4270,544,5100,579,6120,576,6750,555,7700,497,8100,448,8580,369),
+        529000,0x152c61,'Mustang GT3 · 2024 Multimatic',
+        'https://www.multimaticmotorsports.com/wp-content/uploads/2024/07/2024_07_24_Mustang-GT3-Specification-Sheet.pdf#page=1'),
+    'M4GT3':RoadSpec(('BMW','M4 GT3 EVO','G82',2025,'P58   3.0 L   I6  TT','FR',6),
+        (5020,2040,1308,2917,1676,1680,345,350,325,325),
+        (1288,590,660,4100,6750,7390),(.389,.505,.873,1.785,2.813,.146,.068),
+        (3.48,2.834,2.689,1.961,1.561,1.274,1.08,.932),
+        (903,148,1830,318,2530,435,3220,568,3860,651,4660,654,5410,642,6150,627,7010,587,7450,500,7820,373),
+        567000,0x153c75,'M4 GT3 EVO · BMW M Motorsport',
+        'https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html'),
+    'MaseratiGT3':RoadSpec(('MASERATI','GT2','MC20',2023,'NETTUNO   3.0 L   V6  TT','MR',6),
+        (4838,2029,1250,2700,1676,1668,332,350,305,325),
+        (1325,621,705,3550,7340,7990),(.392,.431,.802,1.309,2.565,.197,.082),
+        (3.519,2.871,2.83,2.064,1.589,1.296,1.092,.935),
+        (800,172,1420,247,2260,386,2870,540,3330,678,4570,698,5220,666,6170,637,6830,620,7660,564,8050,478,8470,357),
+        478000,0x2354a0,'Maserati GT2 · MC20-based competition car',
+        'https://www.maserati.com/global/en/corse/gt2/gt2-technical-specifications'),
+})
+
+# Local-only, SHA-256 pinned sources. Display names follow physical geometry.
+# Race outputs and masses are simulation balance presets. Geometry comes
+# from the manufacturer sheet where given and the scaled source elsewhere.
+# Public homologation data do not establish the torque curve or ratios.
+cars.update({
+    'AMGGT3':RoadSpec(('MERCEDES-AMG','GT3 EVO','C190',2020,'M159   6.2 L   V8  NA','FR',8),
+        (4746,2049,1238,2630,1660,1654,340,355,340,350),
+        (1285,550,635,4750,6540,7540),(.398,.501,.845,1.741,2.732,0,.067),
+        (3.69,2.813,2.659,1.932,1.474,1.227,1.012,.891),
+        (793,184,1640,339,2110,396,3130,516,3750,582,4440,621,5150,624,5700,603,6180,595,6840,553,7520,435,7950,366),
+        469000,0x084dc8,'Mercedes-AMG Customer Racing · GT3 2020',
+        'https://customerracing.mercedes-amg.com/dam/acr/dokumente/2020/2020_GT3-GT4_Brochure.pdf/_jcr_content/renditions/original.1596443534004./2020_GT3-GT4_Brochure.pdf#page=11'),
+    'SupraGT300':RoadSpec(('TOYOTA','GR Supra GT300','A90',2021,'2UR-G   5.4 L   V8  NA','FR',8),
+        (4490,1940,1106,2590,1610,1604,326,321,307,318),
+        (1250,520,580,4850,7010,7820),(.381,.484,.865,1.866,2.882,0,.075),
+        (3.866,2.810,2.645,1.939,1.507,1.235,1.046,.874),
+        (934,169,1760,269,2640,365,3330,470,3940,541,4340,569,5310,563,5940,547,6460,542,7210,498,7760,414,8170,335),
+        456000,0xc92728,'SUPER GT · GR Supra GT300',
+        'https://supergt.net/teams_and_drivers/old_team?team_id=4222'),
+    'CorvetteGT3':RoadSpec(('CHEVROLET','Corvette C8.R','GTD PRO',2022,'LT6.R   5.5 L   V8  NA','MR',8),
+        (4762,2050,1158,2709,1716,1702,340,351,317,333),
+        (1315,532,562,5520,7620,8380),(.375,.438,.848,1.824,2.795,0,.069),
+        (3.882,2.901,2.786,1.988,1.579,1.304,1.106,.955),
+        (920,139,1670,245,2530,336,3480,428,4280,498,5040,544,5960,545,6660,513,7300,506,7800,463,8320,396,8820,298),
+        527000,0xf2c513,'Corvette Racing · C8.R GTD PRO',
+        'https://news.chevrolet.com/newsroom.detail.html/Pages/news/us/en/2021/nov/1111-racing.html'),
+    'FerrariGT3':RoadSpec(('FERRARI','296 GT3','F171',2024,'F163   3.0 L   V6  TT','MR',6),
+        (4619,2050,1191,2660,1726,1710,340,355,325,331),
+        (1250,600,710,4750,7250,7940),(.384,.437,.858,1.846,2.825,.155,.069),
+        (3.657,2.841,2.734,1.965,1.562,1.294,1.113,.941),
+        (925,134,1540,243,2300,354,2910,480,3480,592,4270,692,5220,672,6020,631,6580,603,7000,589,7480,525,7910,447,8320,352),
+        605000,0xb7b7b4,'ADAC GT Masters · Ferrari 296 GT3',
+        'https://www.adac-motorsport.de/adac-gt-masters/news/2022/ferrari-zeigt-den-neuen-296-gt3/'),
+})
+
+# Local-only, SHA-256 pinned sources. Display names follow physical geometry.
+# Race outputs and masses are simulation balance presets. Geometry comes
+# from the manufacturer sheet where given and the scaled source elsewhere.
+# Public homologation data do not establish the torque curve or ratios.
+cars.update({
+    'GT3RS':RoadSpec(('PORSCHE','911 GT3 RS','992',2023,'MA2.75   4.0 L   F6  NA','RR',6),
+        (4572,1900,1322,2457,1630,1582,350,367,275,335),
+        (1450,525,465,6300,8500,9000),(.417,.391,.784,1.674,2.354,0,.064),
+        (4.27,3.42,3.75,2.38,1.72,1.34,1.11,.96,.84),
+        (925,153,1800,243,2900,347,3850,388,4860,423,5300,443,5860,454,6840,459,7290,451,7830,446,8260,439,8800,408,9010,390,9360,326),
+        286000,0xa6a79c,'Porsche Newsroom · 911 GT3 RS technical data',
+        'https://newsroom.porsche.com/dam/jcr%3A1d390f77-93c3-49c0-89c7-634f5f02b26a/S22_3515_en.pdf'),
+    'M3Comp':RoadSpec(('BMW','M3 Competition','G80',2021,'S58   3.0 L   I6  TT','FR',6),
+        (4794,1903,1433,2857,1617,1605,338,340,275,285),
+        (1730,510,650,2750,6250,7200),(.489,.533,.758,.138,1.923,.159,.095),
+        (3.154,3.478,5.,3.2,2.143,1.72,1.313,1.,.823,.64),
+        (761,125,1350,262,1850,409,2300,569,2600,636,3490,650,4620,650,5500,650,5920,602,6600,529,7040,463,7210,417,7620,317),
+        98500,0xb81722,'BMW Group · M3 Competition Sedan technical data',
+        'https://www.press.bmwgroup.com/global/article/attachment/T0321405EN/466906'),
+})
+
+# Local originals. Keep GT R (41) and the competition variant (47) distinct.
+cars.update({
+    'SLS':RoadSpec(('MERCEDES-AMG','SLS AMG','C197',2010,'M159   6.2 L   V8  NA','FR',8),
+        (4638,1939,1262,2680,1682,1653,334,343,265,295),
+        (1620,571,650,4750,6800,7200),(.465,.470,.748,.098,1.851,0.,.117),
+        (3.67,2.79,3.4,2.19,1.63,1.29,1.03,.84,.72),
+        (720,170,1150,315,1600,431,2300,531,3000,590,3800,621,4220,638,5150,643,5800,631,6300,614,7030,559,7200,518,7620,368),
+        192000,0xc4c6c8,'Mercedes-Benz · SLS AMG technical data, September 2009',
+        'https://www.ausmotive.com/2009/09/10/mercedes-benz-sls-amg-photo-gallery.html'),
+    'AMGGT16':RoadSpec(('MERCEDES-AMG','GT','C190',2016,'M178   4.0 L   V8  TT','FR',8),
+        (4546,1939,1288,2630,1680,1651,331,344,255,295),
+        (1540,462,600,1600,6000,7000),(.456,.470,.718,.107,1.883,.144,.099),
+        (3.67,2.79,3.38,2.19,1.63,1.29,1.03,.84,.63),
+        (700,151,1000,316,1300,483,1490,572,2100,600,3300,600,4400,600,5000,600,5530,572,5800,553,6300,503,6700,461,7000,418,7450,299),
+        122000,0xfaad17,'Mercedes-Benz · AMG GT coupé, technical data (UK, 2015)',
+        'https://xr793.com/wp-content/uploads/2022/12/2015-Mercedes-Benz-AMG-GT-V2-UK.pdf#page=40'),
+})

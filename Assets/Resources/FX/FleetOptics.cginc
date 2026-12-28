@@ -264,6 +264,40 @@ void fleetOptic(float k,float3 p,float3 v,float4 tex,inout float3 c,inout float3
             bright=1.-smoothstep(.68,1.055,length(internal));
             inv=0.;
         }
+        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=48.)){
+            // Real guide meshes separate the two Yaris bars, the GT R
+            // strip and the LC's stepped reflectors. The clear reverse
+            // inserts have their own k==36 surface on each of these cars.
+            float along=plane.x*97.+plane.y*19.;
+            if(layout==36.&&plane.y<.753)along=plane.y*113.+plane.x*17.;
+            bright=.858+.142*mould(along);
+            internal=float2(.21,.43);
+            inv=0.;
+        }
+        if(layout==33.){
+            // Twin red incandescent chambers inboard of the amber lens.
+            float d=min(abs(x.x),abs(plane.x-_Blades.z));
+            internal=float2(d/.040,x.y/.043);
+            bright=1.-smoothstep(.92,1.23,length(internal));
+            inv=0.;
+        }
+        if(layout==34.){
+            internal=x/float2(.074,.076);
+            bright=1.-smoothstep(.90,1.04,length(internal));
+            inv=0.;
+        }
+        if(layout==39.){
+            // M4 has separated inner and outer chambers. Read the recessed
+            // insert through the actual cover. Keep the clear slot unlit.
+            float u=plane.x-.57;
+            float ridgeY=.761+.038*u;
+            float stem=stripCoverage(plane.y-ridgeY,.006,.012);
+            float arc=stripCoverage(plane.y-.708-.053*u,.010,.018)*smoothstep(.53,.63,plane.x);
+            float turn=stripCoverage(plane.x-.763+.34*(plane.y-.73),.006,.013);
+            float guide=max(max(stem,arc),turn);
+            internal=float2(.2,.52);bright=.087+.913*guide;
+            inv=stripCoverage(plane.y-.744,.003,.006)*(1.-smoothstep(.04,.055,abs(plane.x-.494)));
+        }
         if(k==35){
             bright=1.;inv=0.;
             internal=layout==9.?x/float2(.048,.044):float2((plane.x-.51)*4.67,(plane.y-.845)*17.2);
@@ -281,6 +315,17 @@ void fleetOptic(float k,float3 p,float3 v,float4 tex,inout float3 c,inout float3
         // running circuit its own current, especially for fine LED rings.
         float running=layout==17.?.585:layout==27.?.448:layout==24.?.376:layout==10.?.265:.196;
         float rated=layout==17.?2.861:layout==27.?2.481:1.843;
+        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=48.)){
+            running=layout==35.?.441:.332;
+            rated=layout==35.?2.396:2.097;
+            if(layout==45.){
+                // Keep the full-width central light pipe a running light.
+                // Only the two outer chambers brighten under braking.
+                float shoulder=smoothstep(.413,.499,plane.x);
+                running=lerp(.204,.365,shoulder);
+                rated*=shoulder;
+            }
+        }
         e=signal*diffuse*bright*(running*_Head+rated*_Brake);
         e+=float3(.886,.019,.005)*bright*exp2(-13.6*radial)*(.073*_Head+.748*_Brake);
         e+=float3(1.,.947,.834)*cells*inv*_Reverse*3.71;

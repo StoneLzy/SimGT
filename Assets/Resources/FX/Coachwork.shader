@@ -5,6 +5,11 @@ Shader "SimGT/Multi-layer enamel"
         _MainTex("Map",2D)="white"{}
         _CarPaint("Body finish",Color)=(.7,.04,.02,1)
         _Accent("Stripe",Color)=(1,1,1,1)
+        _Bonnet("Bonnet",Color)=(0,0,0,0)
+        _Canopy("Roof",Color)=(0,0,0,0)
+        _CaliperInk("Caliper",Color)=(0,0,0,0)
+        _Transfers("Transfers",2D)="black"{}
+        _CoatTuning("Roughness, flake override",Vector)=(0,0,0,0)
         _Alloy("Rim",Color)=(.8,.8,.8,1)
         _Mat("Family, metal, roughness, emission",Vector)=(0,.2,.3,0)
         _Kit("Finish, graphics, width, height",Vector)=(0,0,1.76,1.3)
@@ -15,6 +20,7 @@ Shader "SimGT/Multi-layer enamel"
         _Reverse("Reversing lamps",Float)=0
         _CabinView("Optical mirrors",Float)=0
         _Alpha("Layer opacity",Float)=1
+        _MaskClip("Screen cutout",Float)=.391
         _Aluminium("Metal particles",Float)=0
         _Model("Model",Float)=0
         _BrightPart("Wheel finish and rear section",Vector)=(1,.12,-2,0)
@@ -35,7 +41,12 @@ Shader "SimGT/Multi-layer enamel"
             ZWrite [_Depth] Cull [_Cull]
             CGPROGRAM
             #pragma target 3.5
+            #if defined(SHADER_API_METAL)
+            #pragma multi_compile_local __ SGTRACE SG_HIT_MAP
+            #pragma target 4.5 SG_HIT_MAP
+            #else
             #pragma multi_compile_local __ SGTRACE
+            #endif
             #pragma multi_compile_local __ SG_NOCUT SG_ENAMEL SG_WINDOW SG_CABIN
             #if !defined(SG_NOCUT) && !defined(SG_ENAMEL) && !defined(SG_WINDOW) && !defined(SG_CABIN)
             #define SG_LIGHTS_AND_BADGES
@@ -46,6 +57,7 @@ Shader "SimGT/Multi-layer enamel"
             #pragma fragment frag
             #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
             #include "SimLight.cginc"
+            #include "CoachPanel.cginc"
             #define AUTO_SURFACE 1
             #include "Beams.cginc"
             #include "Fixtures.cginc"
@@ -56,11 +68,17 @@ Shader "SimGT/Multi-layer enamel"
             #include "Lacquer.cginc"
             #include "NightPaint.cginc"
             #include "LowerAero.cginc"
+            #if !defined(SG_PLANE_VIEW) && (defined(SG_WINDOW) || defined(SG_NOCUT))
+            #define SG_WAKE_GLASS
+            #include "WakeSampling.cginc"
+            #endif
             sampler2D _MainTex,_Numbers;
             // All three mirror cameras have identical edge and filtering modes.
             Texture2D<float4> _RearImage,_LeftImage,_RightImage;
             float4 _CarPaint, _Accent, _Alloy, _Mat, _Kit, _RotorHeat;
             float _Brake, _Head, _Reverse, _Alpha, _Reference,_CarLength,_Number,_CabinView,_Model;
+            float _MaskClip;
+            #include "PaintZones.cginc"
             struct app {
                 float4 vertex:POSITION;
                 float3 normal:NORMAL;
@@ -131,12 +149,15 @@ Shader "SimGT/Multi-layer enamel"
             }
             data vert(app v){
                 data o;
+                float3 reference=v.vertex.xyz;
+                sgWings(v.vertex,v.normal);
                 o.pos=UnityObjectToClipPos(v.vertex);
                 o.world=mul(unity_ObjectToWorld,v.vertex).xyz;
                 o.n=UnityObjectToWorldNormal(v.normal);
-                o.local=v.vertex.xyz;
+                o.local=reference;
                 o.uv=v.uv;
                 o.color=v.color;
+                #ifdef SG_LIGHTS_AND_BADGES
                 if(_Mat.x==34.)o.color.a=tailCoverage(v.vertex.xyz,o.pos);
                 if(_Mat.x==7.&&_Model==3.){
                     // 458 projector and marker LEDs share the same shader
@@ -145,6 +166,7 @@ Shader "SimGT/Multi-layer enamel"
                     o.color.a=v.vertex.z>1.98?
                         2.*o.pos.w/max(.5,abs(UNITY_MATRIX_P._m11)*_ScreenParams.y):0.;
                 }
+                #endif
                 TRANSFER_SHADOW(o)
                 return o;
             }
@@ -317,10 +339,16 @@ Shader "SimGT/Multi-layer enamel"
                 float3 R=reflect(-V,N);
                 float coatWidth=k==1||k==2?filmRoughness(_Kit.x,coverage):
                     k==3||k==8?.083:k==11||k==30?.042:.186;
-                float4 nearby=traceFleet(i.world,N,R,coatWidth);
                 float footprint=max(length(ddx(R)),length(ddy(R)));
+                // The plane pass always has _ReflectPass=1. Compile out
+                // the trace structures and lamp loops which return zero.
+                #if defined(SG_PLANE_VIEW)
+                float4 nearby=0.;
+                #else
+                float4 nearby=traceFleet(i.world,N,R,coatWidth);
                 if((k==1||k==2||k==3||k==8||k==9)&&_LensGrade>=1.5&&lensRange(dis)<162.)
                     R=panelRay(i.world,R);
+                #endif
                 float minLOD=clamp(log2(max(.001,footprint*_ProbeWidth*.368)),.034,6.21);
                 float light=saturate(dot(N,L));
                 OutdoorLight site=exterior(i.world,N,dis,SHADOW_ATTENUATION(i),.67);
@@ -342,8 +370,10 @@ Shader "SimGT/Multi-layer enamel"
                 bool glazed=k==3||k==8||k==19;
                 float finishLight=paint?(finish==2?.47:.91):glazed?.97:1.-rough;
                 BeamSample lamps=(BeamSample)0;
+                #ifndef SG_PLANE_VIEW
                 if(_LightCount>.5&&k!=12&&k!=31&&k!=26)
                     lamps=gatherLamps(i.world,N,V,finishLight,dis,0.,N);
+                #endif
                 // Keep this as one predicate. Updating a boolean across two
                 // nested branches breaks one of the Metal plane-view variants
                 // on HLSLcc, which then tries to bitcast a bool to float.
@@ -358,7 +388,7 @@ Shader "SimGT/Multi-layer enamel"
                     nearby=0.;
                 }else if(paint){
                     ao=pow(saturate(max(i.color.r,max(i.color.g,i.color.b))/_Reference),2.13);
-                    float3 paintC=graphics(p,_CarPaint.rgb);
+                    float3 paintC=graphics(p,sgPanels(p,panel,_CarPaint.rgb));
                     // Two-tone pigment lives below the colourless clear film.
                     if(_Mat.x==2){
                         float mask=smoothstep(.64,.9,min(tex.r,min(tex.g,tex.b)));
@@ -371,9 +401,34 @@ Shader "SimGT/Multi-layer enamel"
                         }else if(_Blades.y==16.){
                             mask=smoothstep(.17,.376,min(tex.r,min(tex.g,tex.b)))*(1.-smoothstep(.02,.19,tex.b-tex.r));
                         }
+                        if(_CoatTuning.z>1.5){
+                            // The private grids have no separate base coat
+                            // atlas. Keep vinyl, carbon and painted edges
+                            // on their original coordinates when tinting.
+                            float blue=tex.b-max(tex.r,tex.g);
+                            float baseTone=smoothstep(.005,.022,blue)*(1.-smoothstep(.18,.43,tex.b));
+                            float donor=lerp(.145,.95,saturate(tex.b*9.));
+                            if(_Blades.y==41.){
+                                baseTone=smoothstep(.048,.236,blue);
+                                donor=saturate(.49+tex.b*.67);
+                            }else if(_Blades.y==42.){
+                                baseTone=smoothstep(.42,.69,min(tex.r,min(tex.g,tex.b)));
+                                donor=saturate(.24+.89*tex.b);
+                            }else if(_Blades.y==43.){
+                                baseTone=smoothstep(.032,.16,min(tex.r,tex.g)-tex.b)*smoothstep(.22,.51,tex.r);
+                                donor=saturate(.155+.91*tex.g+.294*tex.r);
+                            }else if(_Blades.y==44.){
+                                float grey=min(tex.r,min(tex.g,tex.b));
+                                float red=max(tex.r,max(tex.g,tex.b))-grey;
+                                baseTone=smoothstep(.136,.263,grey)*(1.-smoothstep(.62,.797,grey))*(1.-smoothstep(.07,.144,red));
+                                donor=saturate(.34+grey*1.42);
+                            }
+                            mask=baseTone;
+                            paintC*=donor;
+                        }else if(_CoatTuning.z>.5)mask=0.;
                         paintC=lerp(tex.rgb,paintC,mask);
                     }
-                    c=paintC;
+                    c=sgTransfers(p,panel,paintC);
                 }else if(k==3||k==8||k==19){ // Laminated glass, headlight lenses
                     bool body=k==3&&!(p.z>1.4&&p.y<.819);
                     float3 env=simReflect(i.world,R,max(.697,minLOD));
@@ -406,7 +461,11 @@ Shader "SimGT/Multi-layer enamel"
                     }
                     result=lerp(result,result*.918+_SkyEnergy.rgb*.042,coverage*.692);
                     result=lerp(result,.347*result+.147*min(env,1.)+.08*_SkyEnergy.rgb,edgeWater);
-                    return half4(fogged(result,V,dis),opacity*glassA);
+                    result=fogged(result,V,dis);
+                    #ifdef SG_WAKE_GLASS
+                    result=veilAtGlass(result,i.pos.xy,dis);
+                    #endif
+                    return half4(result,opacity*glassA);
                 }else if(k==4){
                     c*=fibre*.966;
                     coat=.803;
@@ -564,7 +623,7 @@ Shader "SimGT/Multi-layer enamel"
                 // surface removal before expensive fragment lighting.
                 #ifdef SG_LIGHTS_AND_BADGES
                 }else if(k==10){
-                    clip(tex.a-.391);
+                    clip(tex.a-_MaskClip);
                 #endif
                 }else if(k==11||k==30){
                     float3 env=simReflect(i.world,R,max(minLOD,.754));
@@ -662,6 +721,9 @@ Shader "SimGT/Multi-layer enamel"
                 float nl=saturate(dot(N,L));
                 float nh=saturate(dot(N,H));
                 float vh=saturate(dot(V,H));
+                float fins=0.;
+                if(paint||k==4.||k==0.||k==10.)
+                    fins=diffuserCoverage(p,N,_Kit.z,_CarLength,_BrightPart.z);
                 if(paint){
                     float3 colour;
                     if(finish==4.)colour=plated(c,i.world,R,nearby,key,nv,nl,nh,vh,ao,minLOD);
@@ -671,6 +733,7 @@ Shader "SimGT/Multi-layer enamel"
                     float3 shine=illuminatedFinish(i.world,N,V,c,flakes,coatWidth,footprint,dis,ao,0.);
                     colour+=shine;
                     colour+=reflectLamps(lamps,c*.709,flakes,dis,0.)*ao;
+                    colour=diffuserFinish(colour,fins,i.world,N,R,ambient,key,nl,nv,tex.rgb*vertex,lamps.diffuse);
                     return half4(fogged(colour,V,dis),opacity);
                 }
                 bool hardware=alloy||k==9.||k==31.||k==39.||k==40.;
@@ -681,6 +744,7 @@ Shader "SimGT/Multi-layer enamel"
                     c=detail.f;metal=1.;rough=detail.rough;ao=detail.ao;
                     metalDiffuse=detail.base;machining=detail.brush;
                 }else if(k==41.){
+                    c=lerp(c,_CaliperInk.rgb*clamp(.6+dot(vertex,float3(.092,.218,.021)),.6,1.),_CaliperInk.a);
                     coat=.79;ao=.752;
                 }
                 float dielectric=k==13?.023:k==12?.017:.037;
@@ -750,10 +814,22 @@ Shader "SimGT/Multi-layer enamel"
                     float blocked=upper*(.946-.544*side)+.814*lower;
                     finalC*=1.-.865*saturate(blocked)*_RainState.z;
                 }
+                finalC=diffuserFinish(finalC,fins,i.world,N,R,ambient,key,nl,nv,tex.rgb*vertex,lamps.diffuse);
                 return half4(fogged(finalC,V,dis),opacity);
             }
             ENDCG
         }
-        UsePass "Legacy Shaders/VertexLit/SHADOWCASTER"
+        Pass
+        {
+            Tags{"LightMode"="ShadowCaster"}
+            ZWrite On ZTest LEqual Cull Back
+            CGPROGRAM
+            #pragma target 3.5
+            #pragma vertex sgShadow
+            #pragma fragment sgDepth
+            #pragma multi_compile_shadowcaster
+            #include "CoachShadow.cginc"
+            ENDCG
+        }
     }
 }

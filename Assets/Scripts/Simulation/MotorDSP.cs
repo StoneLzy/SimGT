@@ -6,7 +6,7 @@ namespace SimGT
 {
     // The audio thread only consumes scalar targets. No locks, Unity calls
     // or managed allocations in the render loop. All gains ramp per sample.
-    public sealed class MotorDSP
+    public sealed partial class MotorDSP
     {
         public volatile float rpm,throttle,speed,boost,wet,rain,level,cueLevel,cockpit;
         public volatile float engineMix=1,roadMix=1,tyreMix=1,trafficMix=1,alertMix=1;
@@ -20,10 +20,10 @@ namespace SimGT
         public EngineOrders Orders{set{engine.residual=value;foreach(var voice in voices)voice.texture=value;}}
         public byte[] DropSamples{set=>water.grains.samples=value;}
         readonly ServiceAudio crew=new ServiceAudio();
-        public volatile uint fl,fr,rl,rr,surface;
+        public volatile uint fl,fr,rl,rr,surface,driven;
         public volatile int car,exhaust,intake,shiftId,impactId,beepId;
-        public volatile bool turbo,raceCue;
-        public volatile float force,tickHz,impactPan;
+        public volatile bool turbo;
+        public volatile float force,impactPan;
         public const int Rivals=7;
         public readonly TrafficVoice[] voices=new TrafficVoice[Rivals];
         public TrafficVoice left=>voices[0];
@@ -40,10 +40,9 @@ namespace SimGT
         float high,air,roller,wind,side,low,low2,rumble,thump,roar;
         float grass,stones,sand,stoneTick,whirl;
         float hand=1,pan,muffle,airLoss,mainLow;
-        float hit,click,clunk,impactSide,shiftBody,bodyNoise,signal,tailCue,cuePhase,frequency,cueAttack;
+        float hit,clunk,impactSide,shiftBody,bodyNoise;
         float motorL,motorR,stoneSide,mix=1,tyreLowL,tyreLowR,compression;
-        int changes,hits,beeps,cut=-1;
-        bool warning;
+        int changes,hits,cut=-1;
         uint random=12735853;
         const float Tau=PI*2;
         static float Osc(float phase)=>Sin(Tau*phase);
@@ -52,7 +51,7 @@ namespace SimGT
             return (x&0xffff)/32768f-1;
         }
         public void Tyres(ContactSound capture){
-            fl=capture.fl;fr=capture.fr;rl=capture.rl;rr=capture.rr;surface=capture.surface;
+            fl=capture.fl;fr=capture.fr;rl=capture.rl;rr=capture.rr;surface=capture.surface;driven=capture.driven;
             joints.metres=capture.metres;joints.rate=capture.rate;
             joints.offsets=capture.offsets;joints.weights=capture.weights;
         }
@@ -72,14 +71,15 @@ namespace SimGT
             float curb=ContactSound.Part(floor,0),grassTarget=ContactSound.Part(floor,8);
             float sandTarget=ContactSound.Part(floor,16),rockTarget=ContactSound.Part(floor,24);
             bool ev=model.Electric;
-            a.Set(fl,dt,1.014f);b.Set(fr,dt,.967f);c.Set(rl,dt,1.039f);d.Set(rr,dt,.986f);
+            uint slip=driven;
+            a.Set(fl,dt,1.014f,ContactSound.Part(slip,0));b.Set(fr,dt,.967f,ContactSound.Part(slip,8));
+            c.Set(rl,dt,1.039f,ContactSound.Part(slip,16));d.Set(rr,dt,.986f,ContactSound.Part(slip,24));
             engine.Set(model,id,rpm,throttle,boost,dt,exhaust,intake,turbo);
             if(changes!=shiftId){changes=shiftId;clunk=ev?0:model.dualClutch?.42f:model.sequential?.94f:.67f;}
             if(hits!=impactId){hits=impactId;hit=Sat(force*.079f);impactSide=Clamp(impactPan,-.55f,.55f);}
-            if(beeps!=beepId){
-                beeps=beepId;tailCue=click;signal=1;cuePhase=0;cueAttack=0;
-                frequency=Clamp(tickHz,200,1510);warning=raceCue;
-            }
+            ReceiveCues();
+            float song=Sat(cueLevel)*Sat(musicMix);
+            float increment=signals==null?0:signals.rate*dt;
             // Skip expensive synthesis in the lounge, but keep the menu cue
             // independent of the vehicle fader so it is never cut off.
             bool live=output>0||amount>.00005f;
@@ -95,12 +95,14 @@ namespace SimGT
                 crew.Begin(service,feeding,model,fresh);
                 if(fresh){hit=0;clunk=0;}
             }
-            if(!live&&signal<.00012f&&Abs(tailCue)<.00002f){
+            if(!live&&active==0){
+                alerts=cue;musicGain=song;
                 Array.Clear(data,0,data.Length);return;
             }
             for(int i=0;i<data.Length;i+=channels){
                 float center=0,width=0;
                 alerts+=fast*(cue-alerts);
+                musicGain+=fast*(song-musicGain);
                 if(live){
                     amount+=slow*(output-amount);
                     mix+=dt*6.4f*(duck-mix);
@@ -199,18 +201,7 @@ namespace SimGT
                     room.Mix(mainLevel*(power+contact*.77f+attack*.87f+environment*.61f)+field*.66f,dt,ref center,ref width);
                     center*=amount;width*=amount;
                 }
-                // A short attack and an exponential tail keep fast menu
-                // navigation and retriggered countdowns free of clicks.
-                if(signal>.0001f||Abs(tailCue)>.00001f){
-                    float pitch=frequency*(warning?1:.776f+.044f*signal);
-                    cuePhase+=dt*pitch;cuePhase-=Floor(cuePhase);
-                    cueAttack+=dt*(warning?510:730)*(1-cueAttack);
-                    float tone=Osc(cuePhase)+.216f*signal*Osc(cuePhase*2+.016f);
-                    click=tailCue+tone*signal*cueAttack*(warning?.144f:frequency>700?.081f:.069f);
-                    center+=click*alerts;
-                    signal*=1-dt*(warning?12:frequency>700?19:33);
-                    tailCue*=1-dt*999;
-                }else click=0;
+                if(active>0)SignalMix(dt,increment,ref center,ref width);
                 motorL=center+width;motorR=center-width;
                 for(int ch=0;ch<channels;ch++){
                     float sample=channels==1?center:ch==0?motorL:ch==1?motorR:0;

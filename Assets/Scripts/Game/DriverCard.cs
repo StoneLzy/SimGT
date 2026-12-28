@@ -12,6 +12,7 @@ namespace SimGT
         public const int Count=16;
         public string name="DRIVER";
         public int number=7;
+        public Registration plate;
         public int helmet=0,decoration=1,ink=5,visor=0,overall=3,seams=0,gloves=2;
         public static readonly string[] PaintNames={
             "瓷白","冷银","石墨黑","深海蓝","钴蓝","热焰红","樱桃红","蜜橙",
@@ -25,22 +26,32 @@ namespace SimGT
         public static Color Paint(int n)=>VFX.Hex(Colors[n]);
         public Color Lens=>VFX.Hex(Lenses[visor]);
         public DriverCard Copy()=>(DriverCard)MemberwiseClone();
-        public bool Same(DriverCard other)=>other!=null&&other.name==name&&other.number==number&&other.helmet==helmet&&
+        public bool Same(DriverCard other)=>other!=null&&other.name==name&&other.plate.Equals(plate)&&other.number==number&&other.helmet==helmet&&
             other.decoration==decoration&&other.ink==ink&&other.visor==visor&&other.overall==overall&&other.seams==seams&&other.gloves==gloves;
-        public static string Filter(string s){
+        public const int MaxWidth=12;
+        internal static int Width(string s){
+            int used=0;
+            foreach(char c in s)used+=c<128?1:2;
+            return used;
+        }
+        public static string Filter(string s,int limit=MaxWidth){
             var line=new StringBuilder(12);
             int width=0;
-            foreach(char c in s??""){
+            foreach(char source in s??""){
+                // Chinese IMEs can commit Latin characters, digits and
+                // spaces in full width mode. Preserve their intended text.
+                char c=source=='\u3000'?' ':source>='\uff01'&&source<='\uff5e'?(char)(source-0xfee0):source;
                 bool ascii=c<128&&(char.IsLetterOrDigit(c)||" .-_".IndexOf(c)>=0);
-                bool glyph=c>=0x4e00&&c<=0x9fff||c>=0x3040&&c<=0x30ff||c>=192&&c<=687&&char.IsLetter(c);
+                bool glyph=c>=0x3400&&c<=0x9fff||c>=0x3040&&c<=0x30ff||c>=192&&c<=687&&char.IsLetter(c)||c=='·'||c=='々';
                 if(!ascii&&!glyph||c==' '&&(line.Length==0||line[line.Length-1]==' '))continue;
                 width+=ascii?1:2;
-                if(width>12)break;
+                if(width>limit)break;
                 line.Append(c);
             }
             return line.ToString();
         }
         public void Validate(){
+            plate.Validate();
             name=Filter(name).Trim();
             if(name.Length==0)name="DRIVER";
             number=Mathf.Clamp(number,0,99);helmet=Mathf.Clamp(helmet,0,Count-1);

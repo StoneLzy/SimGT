@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <SimSource Condition="'$(SimSource)' == ''">../../Assets/Scripts/Simulation</SimSource>
+    <DefineConstants Condition="'$(RaceInteractions)' == 'RACE_INTERACTIONS'">$(DefineConstants);RACE_INTERACTIONS</DefineConstants>
+    <DefineConstants Condition="Exists('$(SimSource)/BrakePreview.cs')">$(DefineConstants);BRAKE_PREVIEW</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SimSource)/**/*.cs" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+</Project>

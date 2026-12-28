@@ -7,6 +7,7 @@ namespace SimGT
     // A radio call changes the driver's risk budget. Grip, engine output,
     // pit speed, brake torque and the collision solver never depend on it.
     public enum DriverOrder { Balance, Push, Attack, Defend, Save }
+    public enum RaceConstraint { Clear, Braking, Following, Alongside, Grip, Pit, Recovery, Saving }
     public enum Intention
     {
         Launch, Pace, Tow, Prepare, PassLeft, PassRight, SideBySide,
@@ -15,6 +16,9 @@ namespace SimGT
     }
     public sealed partial class Driver
     {
+        public RaceConstraint Constraint{get;private set;}
+        internal void PitConstraint()=>Constraint=RaceConstraint.Pit;
+        internal int RequestedSide;
         public DriverOrder Order {get;private set;}
         public Intention Intent {get;private set;}
         public int Target {get;private set;}=-1;
@@ -28,24 +32,25 @@ namespace SimGT
         float attackTime,lookClock,retry,guardTime,guardLock,clearTime;
         float guardSide,guardRoad,delayedSide,sideInvestment,closeTime;
         int tail=-1,focus=-1;
-        float boldness,apexPhase,widthBias,preference;
+        float boldness,apexPhase,widthBias,preference,exitReserve;
         bool paired,accelerating;
         void Profile(int identity)
         {
             // Reproducible driving styles follow the driver across events.
             // Early turn-in, wide exits, passing appetite and tyre care need
             // not rank in the same order as qualifying pace.
-            int key=identity%8;
-            boldness=key switch{1=>.32f,2=>.72f,3=>.47f,4=>.81f,5=>.64f,6=>.94f,7=>.57f,_=>.76f};
-            apexPhase=key switch{1=>-.79f,2=>.73f,3=>-.32f,4=>.18f,5=>-.64f,6=>.95f,7=>-.02f,_=>0f};
-            widthBias=key switch{1=>-.36f,2=>.24f,3=>-.83f,4=>-.07f,5=>-.62f,6=>.47f,7=>-.19f,_=>0f};
-            preference=key switch{1=>.56f,2=>-.23f,3=>.81f,4=>-.52f,5=>.11f,6=>.72f,7=>-.74f,_=>0f};
+            int key=identity%12;
+            boldness=key switch{1=>.32f,2=>.72f,3=>.47f,4=>.81f,5=>.64f,6=>.94f,7=>.57f,8=>.39f,9=>.84f,10=>.58f,11=>.27f,_=>.76f};
+            apexPhase=key switch{1=>-.79f,2=>.73f,3=>-.32f,4=>.18f,5=>-.64f,6=>.95f,7=>-.02f,8=>-.52f,9=>.62f,10=>.27f,11=>-.71f,_=>0f};
+            widthBias=key switch{1=>-.36f,2=>.24f,3=>-.83f,4=>-.07f,5=>-.62f,6=>.47f,7=>-.19f,8=>.55f,9=>-.31f,10=>.49f,11=>-.75f,_=>0f};
+            preference=key switch{1=>.56f,2=>-.23f,3=>.81f,4=>-.52f,5=>.11f,6=>.72f,7=>-.74f,8=>.13f,9=>-.43f,10=>.48f,11=>-.26f,_=>0f};
             lookClock=.013f*key;
         }
         void ClearChoices()
         {
             retry=guardTime=clearTime=attackTime=closeTime=sideInvestment=0;
-            paired=accelerating=false;Target=tail=focus=-1;guardLock=0;lookClock=0;
+            exitReserve=0;paired=accelerating=false;Target=tail=focus=-1;guardLock=0;lookClock=0;
+            Constraint=RaceConstraint.Clear;arcWeight=0;
         }
         public void FinishRun(){
             Order=DriverOrder.Balance;
@@ -64,20 +69,20 @@ namespace SimGT
             // the route produces earlier and later apexes. Spend the
             // clearance on the wet side only when there is asphalt left.
             if(road.Superspeedway){
-                float baseLine=preference*1.85f-.53f*aim.line;
+                float baseLine=preference*1.85f-.53f*aim.line+notesOffset;
                 return baseLine*Lerp(1,.48f,car.rain*Smooth((speed-36)/25));
             }
             float attitude=Abs(aim.line)/Max(1,aim.width);
             float width=widthBias*aim.line*.183f;
             float phase=road.At(station+apexPhase*Clamp(3.7f+speed*.081f,4,7.7f)).line-aim.line;
             float side=preference*(.61f+car.rain*.62f)*(1-.72f*turn);
-            float shift=phase*.69f+width+side;
+            float shift=phase*.69f+width+side+notesOffset;
             float clearance=Max(.1f,aim.width-1.54f-Abs(aim.line));
             shift*=1-.41f*Smooth((turn-.34f)/.54f)-.21f*car.flood;
             if(shift*aim.line>0)shift*=Sat(clearance/.9f);
             if(car.rain>.26f&&attitude>.36f)
                 shift-=Sign(aim.line)*car.rain*(.14f+.43f*Abs(preference))*(1-.71f*turn);
-            return Clamp(shift,-1.49f,1.49f);
+            return Clamp(shift,-1.49f,1.49f)*(1-.42f*arcWeight);
         }
         float PlanFactor(float turn,float demand,float speed,bool launch)
         {
@@ -136,7 +141,7 @@ namespace SimGT
             float gap,float turn,float horizon,float desiredSide)
         {
             var v=car;var r=v.road;var rival=foe.car;
-            float width=.5f*(v.spec.model.width+rival.spec.model.width);
+            float width=.5f*(v.spec.fit.width+rival.spec.fit.width);
             float clearance=width+.83f+.193f*turn;
             float lead=Clamp(rival.d-rival.current.line,-2.75f,2.75f);
             float cost=0;
@@ -205,15 +210,20 @@ namespace SimGT
                 float closure=v.GroundSpeed-leader.GroundSpeed;
                 bool boxed=gap>7.1f&&(attackTime>6.42f&&closure<.64f||sideInvestment>4.24f&&closure<.12f);
                 bool missed=gap>50||gap>17&&closure< -3.63f&&attackTime>1.85f;
-                if(!overlap&&gap>7&&(Order==DriverOrder.Save||boxed||missed||
+                // Give up a distant pass before a wet bend uses up the
+                // lateral reserve needed to return to the braking line.
+                bool noExit=(v.rain>.53f||v.flood>.36f)&&gap>14.7f&&!paired&&speed>29&&
+                    demand>.207f&&passSide*Sign(v.current.k)<0&&passSide*lane>1.14f&&
+                    closure<Max(1.22f,(gap-8)*.246f);
+                if(!overlap&&gap>7&&(Order==DriverOrder.Save||boxed||missed||noExit||
                     demand>1.05f&&gap>14&&attackTime<1.29f)){
-                    ReleasePass(1.33f+(1-boldness)*1.77f,true);return;
+                    ReleasePass(.98f+(1-experience)*1.32f+(1-boldness)*1.19f,true);return;
                 }
                 Intent=paired?Intention.SideBySide:passSide<0?Intention.PassLeft:Intention.PassRight;
                 return;
             }
             if(lookClock>0)return;
-            float sample=.129f+(1-confidence)*.091f;
+            float sample=.093f+.083f*(1-experience)+(1-confidence)*.091f;
             lookClock=sample;
             int front=-1,behind=-1;
             float dist=58,back=46;
@@ -235,6 +245,9 @@ namespace SimGT
                 float curve=Abs(future.k)*(1-.06f*k);
                 if(curve>bend){side=Sign(future.k);bend=curve;}
             }
+            // Ignore survey noise when the two lanes are effectively
+            // straight. A tiny centreline kink is not an inside corner.
+            if(bend<.00172f)side=0;
             if(guardTime<=0)tail=-1;
             if(guardTime>0&&(behind!=tail||back>39||saving||overtake))guardTime=0;
             if(behind>=0&&!saving&&!overtake&&guardLock<=0&&turn<.36f&&demand<.62f
@@ -242,7 +255,9 @@ namespace SimGT
                 var rival=field[behind].car;
                 float gaining=rival.GroundSpeed-speed;
                 float sideShift=Abs(rival.d-v.d);
-                bool threat=gaining>.84f+(1-boldness)*1.8f||defend&&gaining>-.73f;
+                // Recognise a closing rival sooner. No second move, no
+                // cover alongside, and never shrink the passing corridor.
+                bool threat=gaining>.50f+(1-boldness)*.95f+(1-experience)*1.93f||defend&&gaining>-.73f;
                 if(threat&&sideShift<1.97f&&gaining<Min(8,back*.43f)){
                     guardSide=side!=0?side:Sign(rival.d-v.d);
                     if(guardSide==0)guardSide=1;
@@ -260,22 +275,37 @@ namespace SimGT
             if(front<0||saving||retry>0||speed<7)return;
             var leaderCar=field[front].car;
             float delta=speed-leaderCar.GroundSpeed;
-            float push=overtake?1:boldness*.584f+.213f*confidence+(Order==DriverOrder.Push?.21f:0);
+            float push=overtake?1:Sat(.34f*boldness+.15f*confidence+.51f*experience+
+                (Order==DriverOrder.Push?.21f:0));
             if(defend)push*=.61f;
-            float arrival=Max(0,delta)*1.8f;
-            float proximity=Clamp(10+speed*(.316f+.113f*push)+arrival,16,43);
+            // A real closure needs room for the whole lateral movement.
+            // A distant equal-speed car is still a tow, not a free pass.
+            float closing=Smooth((delta-.15f)/2.4f);
+            float arrival=Max(0,delta)*(2.09f+.46f*push);
+            float proximity=Clamp(10+speed*(.316f+.113f*push+.216f*closing)+arrival,16,49);
             if(dist>proximity+4){closeTime=0;return;}
             if(dist<proximity)closeTime+=sample;
             float gain=pace.At(v.s+dist+speed*.52f)-field[front].ai.pace.At(leaderCar.s+speed*.52f);
-            bool viable=delta>1.29f-.93f*push||gain>.814f&&delta>-.75f||
-                closeTime>1.65f-.98f*push&&delta>-.94f||overtake&&delta>-1.65f;
+            // Higher-rated drivers recognise a traction advantage before
+            // it shows up as closing speed. Safety checks below remain binding.
+            bool viable=delta>1.59f-1.36f*push||gain>1.36f-experience&&delta>-.75f||
+                closeTime>2.4f-1.93f*push&&delta>-.94f||overtake&&delta>-1.65f;
             Intent=dist<31?Intention.Tow:Intention.Prepare;
             if(!viable||dist>proximity)return;
+            // A rival pulling away at the same power is still worth
+            // following. Don't lose the tow for an unreachable gap.
+            float launch=Clamp((v.longitudinalG-leaderCar.longitudinalG)*G,-1.25f,1.36f);
+            float closingSoon=delta+.58f*launch+Clamp(gain,-.5f,2.4f)*.24f;
+            float moveTime=Max(0,2.85f-Abs(v.d-leaderCar.d))*(.596f+.197f*v.rain);
+            float approach=dist-Max(0,closingSoon)*moveTime;
+            if(!overtake&&approach>13.65f&&closingSoon<.11f*(approach-13.65f)-.32f*push)return;
             if(speed<11.5f&&demand>.34f){Intent=Intention.BrakeZone;return;}
             bool wet=v.rain>.54f||v.flood>.33f;
-            float loadLimit=.543f+.203f*push-(wet?.127f:0);
-            if(turn>loadLimit||demand>loadLimit+.13f||straight<.42f&&dist>18||
-                wet&&demand>.31f&&Abs(v.d-v.current.line)>1.73f&&speed>31){
+            float findGap=Smooth((closingSoon-.68f)/2.79f)*Smooth((24-approach)/8);
+            float loadLimit=.543f+.203f*push-(wet?.127f:0)+findGap*(wet?.042f:.085f);
+            if(turn>loadLimit||demand>loadLimit+.13f||straight<.42f&&approach>18||
+                wet&&demand>.31f&&Abs(v.d-v.current.line)>1.73f&&speed>31||
+                wet&&dist>18.3f&&demand>.235f&&closingSoon<(dist-9)*.214f){
                 Intent=wet?Intention.Wet:Intention.BrakeZone;return;
             }
             float timing=(dist-4.6f)/Max(1,delta);
@@ -284,8 +314,13 @@ namespace SimGT
             }
             float left=LaneScore(me,field[front],field,-1,dist,turn,horizon,side);
             float right=LaneScore(me,field[front],field,1,dist,turn,horizon,side);
-            if(Max(left,right)<.77f){Intent=Intention.NoGap;return;}
+            const float minimum=.77f;
+            if(Max(left,right)<minimum){Intent=Intention.NoGap;return;}
             passSide=left>right?-1f:1f;
+            // A radio request breaks a close call between two safe routes.
+            // It never reopens a closed corridor or changes a committed pass.
+            if(overtake&&RequestedSide!=0&&Min(left,right)>=minimum&&Abs(left-right)<=.45f)
+                passSide=Sign(RequestedSide);
             passing=front;Attempts++;attackTime=clearTime=sideInvestment=0;paired=false;
             delayedSide=Clamp(leaderCar.d-leaderCar.current.line,-2.45f,2.45f);
             Intent=passSide<0?Intention.PassLeft:Intention.PassRight;

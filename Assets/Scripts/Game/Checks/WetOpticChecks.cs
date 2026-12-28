@@ -40,8 +40,54 @@ namespace SimGT
         }
         // Keep every source and the ground wet. Only the suspended droplets
         // are hidden in the clean plate. Do not move exposure between samples.
+        IEnumerator WakePlates(string shot,bool wet){
+            var body=cars[Watch].wheelhouse;
+            var smoke=GameObject.Find("Tyre haze and verge dust")?.GetComponent<MeshRenderer>();
+            Verify(body&&(wet||smoke),"found body liner and wake for "+shot);
+            if(!body||!wet&&!smoke)yield break;
+            var eye=rig.camera;
+            var pos=Vector3.zero;
+            bool enabled=body.enabled,spray=effects.spray.enabled,muted=smoke&&smoke.forceRenderingOff;
+            var film=rig.film;
+            var air=effects.spray;
+            bool ambient=air.noLighting;
+            int samples=air.integration;
+            float gain=film.contact;
+            bool compare=wet?shot is "Near" or "Axle" or "Chase" or "Long":shot=="Smoke206";
+            var captures=wet&&shot=="Long"?
+                new[]{"Full","LinerOff","Bare","AirOff","Late","Before","BeforeOff","NoGrip","NoGripOff","NoAO","Ambient","Dense","Repeat"}:
+                compare?
+                new[]{"Full","LinerOff","Bare","AirOff","Late","Before","BeforeOff","NoGrip","NoGripOff","NoAO","Repeat"}:
+                new[]{"Full","LinerOff","Bare","AirOff","Repeat"};
+            try{
+                foreach(string pass in captures){
+                    air.noLighting=ambient||pass=="Ambient";
+                    air.integration=pass=="Dense"?48:samples;
+                    bool hide=pass is "AirOff" or "Bare" or "NoGripOff" or "BeforeOff";
+                    film.lateContactTest=pass is "Late" or "Before" or "BeforeOff";
+                    film.contact=pass=="NoAO"?0:gain;
+                    rig.passTest=pass.StartsWith("NoGrip")?"NoGrip":null;
+                    Shader.SetGlobalFloat("_TrialRawContact",pass.StartsWith("Before")?1:0);
+                    body.enabled=pass!="LinerOff"&&pass!="Bare";
+                    if(!wet)smoke.forceRenderingOff=hide;
+                    else effects.spray.enabled=!hide;
+                    director.Cut();yield return Expose(shot+"-"+pass,9);
+                    if(pass=="Full")pos=eye.transform.position;
+                    if(pass is "Full" or "Before" or "Repeat")
+                        Verify(film.surfacePrepared==(pass!="Before"),"ambient contact order "+shot+" "+pass);
+                    if(pass=="Repeat")Verify((pos-eye.transform.position).sqrMagnitude<.00001f&&
+                        (wet?effects.spray.wakes:effects.haze.Volumes)>0,"repeatable wake at "+shot);
+                }
+            }finally{
+                air.noLighting=ambient;air.integration=samples;
+                film.contact=gain;film.lateContactTest=false;rig.passTest=null;
+                Shader.SetGlobalFloat("_TrialRawContact",0);
+                if(smoke)smoke.forceRenderingOff=muted;
+                effects.spray.enabled=spray;body.enabled=enabled;
+            }
+        }
         IEnumerator SprayChecks(){
-            bool guard=suite=="lensguard";
+            bool guard=suite=="lensguard",fleet=suite=="sprayfleet";
             bool coat=suite=="wetcoat"||guard;
             pilot.quality=3;rig.SetQuality(3);FramePacer.Set(-1);
             pilot.guide=false;pilot.braking=false;pilot.speedBlur=true;pilot.art=0;
@@ -52,9 +98,10 @@ namespace SimGT
                 (3,Sky.Storm,DayPart.Noon,"Squall"),
                 (9,Sky.Rain,DayPart.Night,"Marina")}){
                 var (venue,sky,period,key)=item;
-                if(guard&&key!="City")continue;
+                if((guard||fleet||suite=="citywake")&&key!="City")continue;
                 pilot.plan=new WeekendPlan{laps=3,course=venue,mode=Discipline.Sprint,level=3,sky=sky,period=period};
                 int skin=coat&&(venue==10||key=="Squall")?5:2;
+                if(suite=="citywake"||fleet)skin=System.Array.FindIndex(Model.All,m=>m.file=="Trueno");
                 ChangeCar(skin);pilot.garage[pilot.SlotIndex]=Setup.Factory(skin);
                 inspectionDt=.1875f;
                 StartWeekend(true);yield return WaitPage(Page.Run,1800);
@@ -64,7 +111,17 @@ namespace SimGT
                 Change(Page.Pause);StartReplay();hidden=true;captureVideo=true;rate=1;
                 inspectionDt=1f/60;subject=0;
                 rig.film.fixedMeter=true;
-                if(guard)yield return PassingLens();
+                if(fleet)yield return WakeFleetChecks(true);
+                else if(suite=="citywake"){
+                    foreach(var (angle,yaw,sec,name) in new[]{
+                        (Viewpoint.Free,-30f,24.33f,"Quarter"),(Viewpoint.Free,147f,24.33f,"Rear"),
+                        (Viewpoint.Free,-150f,22.42f,"Left"),(Viewpoint.Free,166f,11.39f,"Axle"),
+                        (Viewpoint.Free,156f,28.39f,"Near"),
+                        (Viewpoint.Chase,0f,19.05f,"Chase"),(Viewpoint.Trackside,0f,16.6f,"Long")}){
+                        director.PhotoDefault();director.azimuth=yaw;director.elevation=4.1f;director.zoom=name=="Near"?.766f:.918f;
+                        SetAngle(angle);Scrub(sec);yield return WakePlates(name,true);
+                    }
+                }else if(guard)yield return PassingLens();
                 else if(coat){
                     int index=0;
                     foreach(var (yaw,pitch,zoom,t,car) in new[]{

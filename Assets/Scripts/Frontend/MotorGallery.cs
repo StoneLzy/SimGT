@@ -15,18 +15,40 @@ namespace SimGT
         readonly System.Collections.Generic.List<int> stock=new System.Collections.Generic.List<int>(36);
         float railMotion,railVelocity,rollTime;
         int railHot=-1;
+        // A step from a controller, key or wheel is a useful prediction. A
+        // pointer simply crossing the carousel isn't. Allow at most one
+        // unconsumed model per rail, never a queue of the entire collection.
+        int aheadStep,aheadFrame,garageAhead=-1,dealerAhead=-1;
+        bool showroomChanged;
+        void PrepareNeighbour(bool dealer,int index,int inList){
+            if(aheadStep==0||Time.frameCount<=aheadFrame)return;
+            int step=aheadStep;aheadStep=0;
+            if(SystemInfo.systemMemorySize<8192||stock.Count<2||stock[inList]!=index||
+               uiMeter!=null&&uiMeter.noReadAhead)return;
+            int row=stock[Roll(inList,step,stock.Count)];
+            int id=dealer?row:pilot.ChassisOf(row);
+            if(display==null||display.model==Model.All[id]||id==garageAhead||id==dealerAhead)return;
+            ref int reserved=ref (dealer?ref dealerAhead:ref garageAhead);
+            if(reserved>=0)return;
+            // Load the native mesh package only. No extra RoadCar, textures,
+            // materials, ray scene or thumbnail work on the render thread.
+            reserved=id;
+            Resources.LoadAsync<ModelAsset>("Models/"+Model.All[id].file);
+        }
         void Exchange(int next,int sign=0){
+            aheadStep=Math.Sign(sign);aheadFrame=Time.frameCount;
             if(page==Page.Dealer||page==Page.Garage){
                 if(displayIndex!=next)materialGlass?.Exchange(sign==0?next-displayIndex:sign);
             }
             displayIndex=next;
         }
-        Texture2D Profile(int id)=>Motif("Car"+Model.All[id].file);
+        readonly Texture2D[] modelPhotos=new Texture2D[Model.All.Length];
+        Texture2D Profile(int id)=>modelPhotos[id]??=Motif("Car"+Model.All[id].file);
         void ModelPhoto(int id,float x,float y,float width,Color color){
-            Texture2D tex=Profile(id);
+            Texture2D tex=InSalon&&(page==Page.Dealer||drivePlan!=null||factoryRun)?Motif(Edition.For(id,DriftShelf)?.portrait??"Car"+Model.All[id].file):Profile(id);
             if(tex){
                 Image(pool,x,y+width*.231f,width,width*.18f,Shade(.76f*color.a));
-                Image(tex,x,y,width,width*.39583333f,color);
+                Photo(tex,x,y,width,width*.39583333f,color);
             }else Stamp("Dealer",x+width*.5f,y+.19f*width,width*.38f,color);
         }
         // Stock and VIN-specific setups have separate caches. Only changed
@@ -35,6 +57,7 @@ namespace SimGT
         Spec[] rowBuilds=Array.Empty<Spec>();
         string[] rowRatings=Array.Empty<string>();
         string CardRating(bool dealer,int row){
+            if(dealer&&InSalon)return Edition.For(row,DriftShelf).rating;
             if(dealer)return stockRatings[row]??=new Spec(Setup.Factory(row)).PP.ToString("F2");
             if(row>=rowBuilds.Length){
                 Array.Resize(ref rowBuilds,pilot.slots.Length);
@@ -49,42 +72,54 @@ namespace SimGT
         }
         void PPBadge(string rating,float x,float y,bool selected,float scale=1){
             float w=111*scale,h=30*scale;
-            Panel(x,y,w,h,h*.5f,selected?honey:A(nightInk,.91f));
-            Rim(x,y,w,h,h*.5f,selected?Snow(.24f):A(aluminium,.21f),1.1f);
-            Letter("PP",x+8*scale,y,24*scale,h,14.3f*scale,selected?carbon:honey,Align.C);
-            Timing(rating,x+32*scale,y-.5f,w-41*scale,h,17.5f*scale,selected?carbon:frost,Align.R);
+            float radius=8*scale;
+            Panel(x,y,w,h,radius,selected?VFX.Hex(0x112649):A(carbon,.962f));
+            Rim(x,y,w,h,radius,Snow(selected?.326f:.232f));
+            Letter("PP",x+8*scale,y,24*scale,h,14.3f*scale,selected?pearl:cloud,Align.C);
+            Timing(rating,x+32*scale,y-.5f,w-40*scale,h,17.5f*scale,frost,Align.R);
         }
         void OpenDealer(){
+            tunerGroup=-1;compareFactory=false;offer=null;showroomReturn=null;
             catalogueFrom=page;displayIndex=-1;railStart=-1;
-            directoryMode=0;showroomShelf=ShowroomCatalogue.all;
-            PreviewStock(pilot.car);
+            ResumeDealer();
             Change(Page.Dealer,1);
         }
         void PreviewStock(int car,int sign=0){
+            if(InSalon){ShowEdition(car,sign);return;}
             if(page==Page.Dealer&&catalogueCar?.car==car)return;
-            Exchange(car,sign);
-            catalogueCar=Setup.Factory(car);
-            if(display==null||display.model!=Model.All[car]){
-                display?.Dispose();
-                display=new RoadCar(transform,catalogueCar,true,false,.16f);
-            }
-            ShowPreview(catalogueCar);
-            RotateStand();
+            DisplayStock(Setup.Factory(car),sign);
         }
         void ShowPreview(Setup settings){
-            spec=new Spec(settings);display.Fit(settings);display.Pose(CarPose.Static(Current));
+            spec=new Spec(settings);
+            if(garageAhead==settings.car)garageAhead=-1;
+            if(dealerAhead==settings.car)dealerAhead=-1;
+            if(display==null||display.model!=Current){
+                if(page==Page.Garage||page==Page.Dealer)showroomChanged=true;
+                display?.Dispose();
+                // The constructor already fits the build and places all four
+                // wheels. Repeating it was allocating a second set of trim
+                // and paint data on the very first frame of every new car.
+                display=new RoadCar(transform,settings,true,false,.16f);
+                display.Register(Registration.ForCar(pilot.card,settings.car,0));
+            }else{
+                display.Fit(settings);
+                display.Pose(CarPose.Static(Current));
+            }
         }
         void RotateStand(){
             director.azimuth=41.5f;director.elevation=8.75f;director.radius=7.27f;
             modelTime=interfaceClock;rotate=false;
         }
         void BrowseStock(int dx){
+            if(InSalon){
+                ShowEdition(customShelf[Roll(customShelf.IndexOf(catalogueCar.car),dx,customShelf.Count)],dx);return;
+            }
             int j=showroomShelf.Next(catalogueCar.car,dx);
             PreviewStock(j,dx);
         }
         void ReturnDealer(){
             ChangeCar(pilot.car,pilot.vin);RotateStand();
-            Change(catalogueFrom);
+            Save();Change(catalogueFrom);
         }
         void CollectVehicle(){
             var receipt=JsonUtility.ToJson(pilot);
@@ -97,7 +132,7 @@ namespace SimGT
             ChangeCar(pilot.car,pilot.vin);
             orderTime=interfaceClock;RotateStand();railStart=-1;
             collectionMode=0;Change(Page.Garage,1);
-            sound.Cue(1047);
+            sound.Cue(ClubCue.Purchase);
         }
         void BuyCurrent(){
             string price=ShowroomStock.Price(catalogueCar.car).ToString("N0");
@@ -120,17 +155,34 @@ namespace SimGT
             Begin(false);
         }
         void CreditLine(float x,float y,float width=320){
-            Letter("Cr.",x,y,width,38,19,honey);
+            Letter("Cr.",x,y,width,38,19,cloud);
             Title(pilot.credits.ToString("N0"),x+43,y,width-43,38,24,porcelain);
         }
+        // Use one uninterrupted backdrop for the stock, collection and tuned views.
+        // Fade into the bodywork instead of putting a rectangular wall over the car.
+        Texture2D galleryMask;
+        void GalleryShade(){
+            // The exhibition hall has a white wall behind the last column of specifications.
+            // Hold a flat toe under that text, then roll off before reaching the car.
+            if(!galleryMask)galleryMask=Pattern(256,2,(x,y)=>1-Smooth01((x-.341f)/.659f));
+            Image(galleryMask,-edgeX,-edgeY,944+edgeX,1080+2*edgeY,A(carbon,.892f));
+            Image(fadeRight,-edgeX,-edgeY,855+edgeX,1080+2*edgeY,A(carbon,.557f));
+            Image(fadeUp,-edgeX,463,1920+edgeX*2,303,A(carbon,.94f));
+            Box(-edgeX,766,1920+edgeX*2,314+edgeY,A(carbon,.94f));
+            Box(75,765,1770,1,Snow(.24f));
+        }
+        bool RailFocus=>selected>=0&&selected<old.Count&&old[selected].selector&&
+            old[selected].rect.width>1520&&old[selected].rect.y>700;
         void VehicleRail(bool dealer){
             int count=dealer?Model.All.Length:pilot.slots.Length;
-            int index=dealer?catalogueCar.car:pilot.Parked;
+            int index=dealer?catalogueCar.car:GarageRow;
             const float x=87,y=792,w=1746,h=165;
             stock.Clear();
-            if(dealer)stock.AddRange(showroomShelf.cars);
-            else for(int i=0;i<count;i++)if(collectionMode==1||pilot.Owned(i))stock.Add(i);
+            if(dealer&&InSalon)stock.AddRange(customShelf);
+            else if(dealer)stock.AddRange(showroomShelf.cars);
+            else for(int i=0;i<count;i++)if(EligibleRow(i)&&(collectionMode==1||pilot.Owned(i)))stock.Add(i);
             int visible=Mathf.Min(7,stock.Count),inList=Mathf.Max(0,stock.IndexOf(index));
+            PrepareNeighbour(dealer,index,inList);
             int first=Mathf.Clamp(inList-visible/2,0,Mathf.Max(0,stock.Count-visible));
             float step=w/Mathf.Max(6,visible),pad=0;
             if(visible<6){
@@ -141,7 +193,7 @@ namespace SimGT
             railStart=first;
             railMotion=Mathf.SmoothDamp(railMotion,first,ref railVelocity,.108f,34,uiDt);
             int go=-1,arrow=0;
-            bool request=Hit(new Rect(x,y,w,h),out bool focused,true);
+            bool request=Hit(new Rect(x,y-16,w,h+22),out bool focused,true);
             if(focused&&!keyboard&&Mathf.Abs(controls.wheel)>.13f)arrow=-Math.Sign(controls.wheel);
             if(focused&&keyboard)arrow=tweak;
             var pos=controls.pointer;
@@ -149,7 +201,6 @@ namespace SimGT
             var matrix=GUI.matrix;
             Push(0,(1-landing)*39);
             float oldAlpha=opacity;opacity*=landing;
-            StudioPane(23,764,1874,213,34,1,.883f);
             for(int j=Math.Max(first-2,0);j<Math.Min(stock.Count,first+visible+2);j++){
                 int row=stock[j],id=dealer?row:pilot.ChassisOf(row);
                 var car=Model.All[id];
@@ -166,23 +217,25 @@ namespace SimGT
                 float over=highlight?EaseOut((interfaceClock-rollTime)/.159f):0;
                 float z=active?EaseOut((interfaceClock-modelTime)/.31f):0;
                 float d=-(4*over+z*5)+(1-up)*28;
+                var cardInk=Color.Lerp(active||highlight?frost:cloud,carbon,z);
                 if(active||highlight){
-                    Panel(u+5,776,step-10,187,24,A(aluminium,.093f*z+.06f*over));
-                    Rounded(fadeDown,u+5,776,step-10,187,24,Snow(.076f*z));
-                    Rim(u+5,776,step-10,187,24,A(polar,.699f*z+.259f*over),1.8f);
+                    Panel(u+5,778,step-10,187,13,active?A(porcelain,z):Snow(.112f*over));
+                    Rim(u+5,778,step-10,187,13,Snow(.59f*over),1.6f);
                 }
 
-                bool registered=dealer?pilot.Copies(id)>0:pilot.Owned(row);
+                bool registered=dealer?InSalon?pilot.Licensed(Edition.For(id,DriftShelf)):pilot.Copies(id)>0:pilot.Owned(row);
                 float makeX=registered?36:20;
-                if(registered)Stamp("Tick",u+23,y+10,15,active?honey:cloud);
-                Letter(car.make,u+makeX,y-6,step-makeX-132,31,
-                    FitLabel(car.make,15,step-makeX-132),active?porcelain:mistGrey);
+                if(registered)LocationGlyph(44,u+23,y+10,19,cardInk);
+                float leftWidth=step-makeX-126;
+                Letter(car.make,u+makeX,y-6,leftWidth,31,FitLabel(car.make,15,leftWidth),cardInk);
                 float size=Mathf.Min(step-34,213)+z*6+over*5;
-                ModelPhoto(id,cx-size*.5f,y+33+d,size,Snow(active||highlight?1:.88f));
-                PPBadge(CardRating(dealer,row),u+step-125,y-6,active);
+                var tint=Snow(active||highlight?1:.91f);
+                if(dealer)ModelPhoto(id,cx-size*.5f,y+33+d,size,tint);
+                else GaragePortrait(row,cx-size*.5f,y+33+d,size,tint);
+                PPBadge(CardRating(dealer,row),u+step-122,y-5,active,.95f);
                 int serial=dealer?0:pilot.Serial(row);
                 string label=car.name+(serial==0?"":"  #"+serial.ToString("D2"));
-                Letter(label,u+10,y+117+d*.37f,step-20,32,FitLabel(label,19,step-28),active||highlight?frost:mistGrey,Align.C);
+                Letter(label,u+10,y+117+d*.37f,step-20,32,FitLabel(label,19,step-28),cardInk,Align.C);
             }
 
             opacity=oldAlpha;GUI.matrix=matrix;
@@ -201,15 +254,19 @@ namespace SimGT
             Letter((inList+1).ToString("D2")+"   /   "+stock.Count.ToString("D2"),1689,692,151,57,17.5f,pearl,Align.R);
         }
         void CycleGarage(int dx){
-            int row=pilot.Parked,count=pilot.slots.Length;
+            int row=GarageRow,count=pilot.slots.Length;
             for(int i=0;i<count;i++){
                 row=Roll(row,dx,count);
-                if(collectionMode==1||pilot.Owned(row)){DriveRow(row,dx);return;}
+                if(EligibleRow(row)&&(collectionMode==1||pilot.Owned(row))){DriveRow(row,dx);return;}
+            }
+            if(ChoosingCup&&collectionMode==0){
+                collectionMode=1;Notice("本组暂无已收藏车辆");
             }
         }
         void DriveRow(int row,int sign=0){
-            if(row==pilot.Parked)return;
+            if(row==GarageRow||!EligibleRow(row))return;
             Exchange(row,sign);
+            if(ChoosingEntry){PreviewEntry(row);return;}
             ChangeCar(pilot.ChassisOf(row),pilot.Serial(row));RotateStand();Save();
         }
         void GalleryDatum(float x,float y,string name,string value,string units,float u){
@@ -222,34 +279,37 @@ namespace SimGT
             opacity=keep;
         }
         void Market(bool dealer){
-            int id=dealer?catalogueCar.car:pilot.car;
+            int id=dealer?catalogueCar.car:pilot.ChassisOf(GarageRow);
             int price=ShowroomStock.Price(id);
             int copies=pilot.Copies(id);
-            if(displayIndex<0)displayIndex=dealer?id:pilot.Parked;
-            Image(fadeRight,-edgeX,-edgeY,858+edgeX,1080+2*edgeY,Shade(.687f));
-            Image(fadeUp,-edgeX,532,1920+edgeX*2,278,Shade(.709f));
-            StudioPane(29,93,536,657,35,0,.859f);
-            Image(fadeUp,-edgeX,916,1920+edgeX*2,164+edgeY,Shade(.89f));
-            Chrome(dealer?"汽车展厅":"车库",null);
+            if(displayIndex<0)displayIndex=dealer?id:GarageRow;
+            GalleryShade();
+            Chrome(dealer?"汽车展厅":ChoosingCup?"锦标赛选车":ChoosingEntry?"赛事选车":"车库",null);
+            if(!dealer&&page!=Page.Garage)return;
             CreditLine(1532,24);
             if(dealer){
                 if(page!=Page.Dealer)return;
                 ShelfSelector();if(DirectoryOpen)return;
+                if(Button(1584,109,275,62,"改装车商店",false,true,23)){OpenSalon();return;}
             }else{
-                Panel(69,110,304,56,28,Shade(.53f));
+                Panel(69,110,304,56,13,Snow(.064f));
                 if(Tab(69,110,144,56,"已收藏",collectionMode==0)){
                     collectionMode=0;railStart=-1;
-                    if(!pilot.Owned(pilot.Parked))CycleGarage(1);
+                    if(!pilot.Owned(GarageRow))CycleGarage(1);
                 }
                 if(Tab(215,110,158,56,"全部车型",collectionMode==1)){collectionMode=1;railStart=-1;}
-                Letter(pilot.CollectionCount+" CARS",393,116,105,46,16,honey,Align.R);
+                Letter(pilot.CollectionCount+" CARS",393,116,105,46,16,cloud,Align.R);
+                if(ChoosingEntry)Letter(ChoosingCup?pilot.tour.Group.title+"    /    仅显示可参赛车辆":"预览车辆，确认后选用",545,114,744,50,20,pearl);
+                if(Button(1536,109,322,62,"车辆总览",false,true,23)){OpenGarageIndex();return;}
             }
             float age=Mathf.Min(pageAge,interfaceClock-modelTime);
             float k=EaseOut(age/.31f);
             float u=75-(1-k)*26;
             float oldAlpha=opacity;opacity*=k;
-            Letter(Current.make+"    /    "+Current.year,u+2,200,422,39,20,mistGrey);
-            CourseName(Current.name,u-1,228,454,87,66,frost);
+            string maker=Current.make+"    /    "+Current.year;
+            if(!dealer&&pilot.Serial(GarageRow)>0)maker+="    /    #"+pilot.Serial(GarageRow);
+            Letter(maker,u+2,200,448,39,FitLabel(maker,20,446,Face.Medium),mistGrey);
+            CourseName(Current.name,u-1,228,499,87,73,frost);
             Letter(Current.code+"     ·     "+Current.drive+"     ·     "+Current.transmission,u+3,316,450,33,19,pearl);
             Box(78,375,422*EaseOut(age/.39f),1,Snow(.222f));
             GalleryDatum(77,402,"最大功率",spec.hp.ToString("F0"),"PS",EaseOut((age-.023f)/.342f));
@@ -266,9 +326,9 @@ namespace SimGT
                     float x=92+i*35.67f,y=626;
                     bool change=Hit(new Rect(x-17,y-21,34,43),out bool active);
                     Swatch(key,x,y,12.86f,Hover(active,change),Held(catalogueCar.paint==key),Finishes.Get(key));
-                    if(change){catalogueCar.paint=key;ShowPreview(catalogueCar);}
+                    if(change){catalogueCar.paint=key;ShowPreview(catalogueCar);RememberStock();}
                 }
-                Letter("Cr.",77,693,80,57,21,honey);Title(price.ToString("N0"),121,683,260,66,36,frost);
+                Letter("Cr.",77,693,80,57,21,cloud);Title(price.ToString("N0"),121,683,260,66,36,frost);
                 if(copies>0)Word("已收藏 "+copies+" 辆",320,704,18,pearl,179,Align.R);
                 if(Button(818,682,211,60,"全景赏车"))ViewCar();
                 if(Button(1042,682,207,60,"免费试驾"))TestModel();
@@ -277,27 +337,37 @@ namespace SimGT
                 }else Button(1262,682,279,60,"还差 "+(price-pilot.credits).ToString("N0")+" Cr.",false,false,20);
             }else{
                 Word("长度  "+(Current.length*1000).ToString("F0")+" mm       轴距  "+(Current.wheelbase*1000).ToString("F0")+" mm",78,566,19,mistGrey);
-                string tenure=pilot.Owned(pilot.Parked)?"已收藏":"自由试驾";
-                Word(tenure+"     /     调校方案  "+Slots[pilot.Slot],78,613,20,frost);
-                LightType(pilot.driven[pilot.Parked].ToString("N1")+" km",75,682,415,61,34,porcelain);
-                if(Button(816,682,199,60,"全景赏车"))ViewCar();
-                if(Button(1031,682,206,60,"前往展厅"))OpenDealer();
-                if(Button(1253,682,292,60,"进入改装工坊",true)){ChangePart(0);Change(Page.Parts,1);}
-                if(interfaceClock-orderTime<3.1f){
+                string tenure=pilot.Owned(GarageRow)?"已收藏":"自由试驾";
+                Word(tenure+"     /     调校方案  "+Slots[pilot.slots[GarageRow]],78,613,20,frost);
+                LightType(pilot.driven[GarageRow].ToString("N1")+" km",75,682,415,61,34,porcelain);
+                if(Button(816,682,199,60,"全景赏车")){ViewCar();return;}
+                if(ChoosingEntry){
+                    if(Button(1031,682,206,60,"取消换车")){CloseEntryGarage(false);return;}
+                    if(Button(1253,682,292,60,"确认选用",true)){CloseEntryGarage(true);return;}
+                }else{
+                    if(Button(1031,682,206,60,"前往展厅")){OpenDealer();return;}
+                    if(Button(1253,682,292,60,"进入改装工坊",true)){ChangePart(0);Change(Page.Parts,1);return;}
+                }
+                if(!ChoosingEntry&&interfaceClock-orderTime<3.1f){
                     float a=Smooth01((interfaceClock-orderTime)*4)*Smooth01((orderTime+3.1f-interfaceClock)*3);
                     Panel(1014,137+24*(1-a),388,57,28,A(nightInk,.84f*a));Stamp("Tick",1071,165+24*(1-a),24,A(honey,a));
                     Type("车辆已交付至车库",1090,138+24*(1-a),282,55,23,Snow(a),Face.CN,Align.C);
                 }
             }
             VehicleRail(dealer);
-            KeyHint(287,1013,controls.withPad?"LB RB":"Q  E","切换车型",76);
-            if(dealer)KeyHint(505,1013,controls.withPad?"X":"R","筛选车型",52);
+            KeyHint(287,1013,controls.withPad?"LB RB":"Q  E",RailFocus||ChoosingEntry?"切换车型":dealer?"切换筛选":"切换收藏范围",76);
+            KeyHint(505,1013,controls.withPad?"X":"R",dealer?"筛选车型":"车辆总览",52);
+            if(ChoosingEntry){
+                string key=controls.withPad?RailFocus?"A":"START":RailFocus?"ENTER / SPACE":"SPACE";
+                KeyHint(762,1013,key,"确认选用",153);
+            }
             Foot(true);
         }
         void GarageScreen(){
-            if(!pilot.Owned(pilot.Parked))collectionMode=1;
+            if(InGarageIndex){GarageIndexScreen();return;}
+            if(!pilot.Owned(GarageRow))collectionMode=1;
             Market(false);
         }
-        void DealerScreen(){if(DirectoryOpen)DealerDirectory();else Market(true);}
+        void DealerScreen(){if(InSalon)SalonScreen();else if(DirectoryOpen)DealerDirectory();else Market(true);}
     }
 }

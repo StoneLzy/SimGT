@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="#f9fcff">
+  <title>SimGT</title>
+  <g transform="translate(121 119) scale(2.706 2.706) skewX(-8.5) translate(0 0)" stroke="#f9fcff" stroke-width="1.69" stroke-linejoin="round">
+    <path d="M5 76H37C48 76 54 73 54 64C54 57 50 54 40 52L26 50Q2 46 2 27C2 10 14 2 33 2H70L63 16H33C23 16 18 19 18 26C18 32 22 35 31 37L46 39Q70 43 70 63C70 81 58 90 38 90H-2Z"/>
+    <path d="M79 23H98V90H79Z"/><path fill="#ff3927" stroke="#ff3927" d="M78 2H104L96 17H70Z"/>
+    <path d="M109 90V2H131L152 49L174 2H195V90H177V34L158 75H146L127 34V90Z"/>
+  </g>
+  <g transform="translate(104.764 411.248) scale(3.28 3.283) skewX(-8.5) translate(-212 0)" stroke="#f9fcff" stroke-width="2.31" stroke-linejoin="round">
+    <path d="M292 84C282 89 269 91 257 91C229 91 212 74 212 47C212 19 230 2 259 2H286L279 16H259C240 16 229 28 229 47C229 66 239 77 258 77C265 77 271 76 277 74V54H250L257 40H292Z"/>
+    <path d="M294 2H363L356 16H330V90H314V16H287Z"/>
+  </g>
+</svg>

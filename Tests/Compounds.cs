@@ -18,7 +18,7 @@ partial class Probe
             ("Dampers",a=>a.damping=72),("Springs",a=>a.springR=62),("Circuit",a=>a.Preset(1))};
         var order=Compound.Order;
         Check(order.Distinct().Count()==Compound.All.Length&&order.Length==Compound.All.Length,"unique compound IDs");
-        Check(Compound.All.Select(t=>t.code).Distinct().Count()==11,"compound codes");
+        Check(Compound.All.Select(t=>t.code).Distinct().Count()==Enum.GetValues(typeof(Tyre)).Length&&Compound.All[(int)Tyre.Drift].code=="DR","compound codes");
         outPP.WriteLine("Model,Stock,"+string.Join(",",parts.Select(x=>x.name))+","+string.Join(",",order.Select(i=>Compound.All[i].code)));
         foreach(int id in Enumerable.Range(0,Model.All.Length)){
             var setup=Setup.Factory(id);var stock=new Spec(setup);var name=stock.model.code;

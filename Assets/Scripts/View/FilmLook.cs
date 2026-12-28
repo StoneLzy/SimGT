@@ -10,9 +10,19 @@ namespace SimGT
         readonly Diffraction diffraction=new();
         internal readonly EdgeResolve edges=new();
         internal RainVolume rainAir;
+        internal SurfaceOcclusion surface;
+        internal bool lateContactTest;
+        internal bool surfacePrepared{get;private set;}
+        // No extra colour pass in a showroom, on the low tiers or in a
+        // clear, dry race. The original pass remains the fallback there.
+        internal void ContactBeforeAir(bool suspended){
+            if(surface)surface.enabled=suspended&&exterior&&processing&&!referenceChart&&
+                quality>=2&&contact>.001f&&!lateContactTest;
+        }
         internal readonly SunColumns sunlight=new();
         float priorExposure,priorAperture,priorFocus;
         void OnPreCull(){
+            surfacePrepared=false;
             if(!lens)lens=GetComponent<Camera>();
             // The car can be parked while photo controls are moving.
             // A new exposure or focus rack invalidates an exact hold.
@@ -267,7 +277,7 @@ namespace SimGT
                             var hub=car.hubs[j];
                             Vector3 spindle=orientation*(hub.position-eye);
                             Vector3 axis=view.InverseTransformDirection(hub.right);
-                            float r=j<2?m.radiusF:m.radiusR,w=j<2?m.widthF:m.widthR;
+                            float r=j<2?m.radiusF:m.radiusR,w=j<2?car.fit.widthF:car.fit.widthR;
                             wheelHub[id]=new Vector4(spindle.x,spindle.y,spindle.z,(r+.015f)*(r+.015f));
                             shaft[id]=new Vector4(axis.x,axis.y,axis.z,w*.5f+.021f);
                         }
@@ -351,23 +361,11 @@ namespace SimGT
             negative=defocused=null;
         }
         RenderTextureFormat depthFormat;
-
-        void OnRenderImage(RenderTexture src,RenderTexture dst)
-        {
-            encoding=src.format;
-            if(referenceChart){
-                outputEncoding=dst?dst.graphicsFormat.ToString():"swapchain";
-                Graphics.Blit(referenceChart,dst);return;
-            }
-            if(!processing){Graphics.Blit(src,dst);return;}
-            if(!film)film=VFX.Paint("Film");
-            if(!lens)lens=GetComponent<Camera>();
-            var proj=edges.TemporalFrame?edges.Original:lens.projectionMatrix;
-            sunlight.Render(lens,film,proj,quality,exterior&&art==0);
+        RenderTexture BuildOcclusion(RenderTexture src,Matrix4x4 proj,bool active){
             film.SetVector("_ClipTransform",new Vector4(1/proj.m00,1/proj.m11,proj.m02,proj.m12));
             RenderTexture contactMap=null;
-            film.SetFloat("_OcclusionStrength",quality>=2?contact:0);
-            if(quality>=2&&contact>0){
+            film.SetFloat("_OcclusionStrength",active&&quality>=2?contact:0);
+            if(active&&quality>=2&&contact>0){
                 int w=Mathf.Max(32,src.width/2),h=Mathf.Max(32,src.height/2);
                 contactMap=RenderTexture.GetTemporary(w,h,0,RenderTextureFormat.RGHalf);
                 contactMap.filterMode=FilterMode.Bilinear;
@@ -382,6 +380,36 @@ namespace SimGT
                 RenderTexture.ReleaseTemporary(geometry);
                 film.SetTexture("_Occlusion",contactMap);
             }
+            return contactMap;
+        }
+        internal bool PrepareSurface(RenderTexture src,RenderTexture dst){
+            if(!exterior||!processing||referenceChart||quality<2||contact<=0||lateContactTest)return false;
+            if(!film)film=VFX.Paint("Film");
+            if(!lens)lens=GetComponent<Camera>();
+            var proj=edges.TemporalFrame?edges.Original:lens.projectionMatrix;
+            var map=BuildOcclusion(src,proj,true);
+            try{
+                // This pass writes only surface visibility. The regular
+                // camera and the defocus path must both skip the late copy.
+                Graphics.Blit(src,dst,film,17);
+                surfacePrepared=true;
+            }finally{if(map)RenderTexture.ReleaseTemporary(map);}
+            return true;
+        }
+
+        void OnRenderImage(RenderTexture src,RenderTexture dst)
+        {
+            encoding=src.format;
+            if(referenceChart){
+                outputEncoding=dst?dst.graphicsFormat.ToString():"swapchain";
+                Graphics.Blit(referenceChart,dst);return;
+            }
+            if(!processing){Graphics.Blit(src,dst);return;}
+            if(!film)film=VFX.Paint("Film");
+            if(!lens)lens=GetComponent<Camera>();
+            var proj=edges.TemporalFrame?edges.Original:lens.projectionMatrix;
+            sunlight.Render(lens,film,proj,quality,exterior&&art==0);
+            var contactMap=BuildOcclusion(src,proj,!surfacePrepared);
             film.SetFloat("_Outdoor",exterior?1:0);
             Adapt(src);
             RenderTexture disk=null;

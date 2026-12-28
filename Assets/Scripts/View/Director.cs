@@ -17,9 +17,10 @@ namespace SimGT
         readonly LightingRig rig;
         Camera Camera=>rig.camera;
         public float azimuth=40, elevation=13, radius=7.65f;
+        internal float rangeCheck; // Fixed framing across the cascades, player QA only.
         public float press,zoom=1,exposure=1,aperture,tilt;
         public Vector2 offset;
-        float direction,height,forwardPitch,bank;
+        float direction,height,forwardPitch,bank,slideView;
         Vector3 lastCenter;
         int lastMode=-99;
         string site;
@@ -45,6 +46,22 @@ namespace SimGT
             Cut();
         }
         static float Blend(float dt,float k)=>1-Mathf.Exp(-dt*k);
+        // Each detent changes apparent size by the same ratio. A return
+        // stroke undoes it, and close views keep precise lamp framing.
+        float scrollTime,scrollBudget=2,scrollSign;
+        internal float DetailZoom(float steps,int percent,float now){
+            if(steps==0)return 0;
+            // A long inertial gesture can deliver full-scale events on
+            // every frame. Accept isolated detents immediately, but limit
+            // sustained travel. Do not queue motion after finger release.
+            if(scrollSign*steps<0)scrollBudget=2;
+            scrollSign=Mathf.Sign(steps);
+            scrollBudget=Mathf.Min(2,scrollBudget+14*Mathf.Max(0,now-scrollTime));
+            scrollTime=now;
+            float accepted=Mathf.Min(scrollBudget,Mathf.Abs(steps));
+            scrollBudget-=accepted;
+            return radius*(1-Mathf.Exp(-accepted*scrollSign*percent*.00081f))/.428f;
+        }
         public void Turn(float dx,float dy,float wheel,bool studio){
             if(studio)directTime=.33f;
             azimuth+=dx*(studio?.226f:.252f);
@@ -69,7 +86,21 @@ namespace SimGT
             standYaw=azimuth+swing;
             feature=Vector3.zero;
         }
-        public void Studio(RoadCar car,float slide,float dt,bool autoRotate,bool detail,bool gallery=false){
+        // Measure zoom on the visible surface. When circling from a nearby
+        // hub to the opposite bumper, the old focal point is behind the
+        // entire car. Apply a continuous dolly to the inspection distance
+        // so movement, pitch and wheel zoom stay under the user's control.
+        internal static float OpticalDistance(Bounds hull,Vector3 aim,Vector3 axis,float requested){
+            Vector3 extent=hull.extents,offset=aim-hull.center;
+            float foremost=extent.x*Mathf.Abs(axis.x)+extent.y*Mathf.Abs(axis.y)+
+                extent.z*Mathf.Abs(axis.z)-Vector3.Dot(offset,axis);
+            float gap=requested*.456f-foremost;
+            // Smooth positive part with a continuous derivative through the
+            // transition, negligible above the normal working distance.
+            return requested+.5f*(Mathf.Sqrt(gap*gap+.043f)-gap);
+        }
+        public void Studio(RoadCar car,float slide,float dt,bool autoRotate,bool detail,bool gallery=false,bool dark=false){
+            rig.RoomLights(detail&&dark);
             rig.FocusCar(car);car.Inside(false);
             float d=car.model.BumperBias;
             if(autoRotate)azimuth+=dt*4.7f;
@@ -98,18 +129,17 @@ namespace SimGT
             float span=Mathf.Abs(Mathf.Sin(yaw))*car.model.length+Mathf.Abs(Mathf.Cos(yaw))*car.model.width;
             float limit=detail?5.04f:slide>.16f?4.02f:5.31f;
             float distance=standRange*Mathf.Max(1,span/limit);
-            var room=rig.gallery?11.23f:8.387f;
             Vector3 beam=Boom(standYaw,standPitch);
-            Vector3 eye=aimAt+beam*distance;
-            if(rig.gallery)eye=Vector3.ClampMagnitude(eye,room);
-            else {
-                eye.x=Mathf.Clamp(eye.x,-8.185f,9.46f);
-                eye.z=Mathf.Clamp(eye.z,-room,room);
-            }
+            var envelope=car.MotionBounds;
+            envelope.center=car.hull.TransformPoint(envelope.center);
+            envelope.Expand(new Vector3(.04f,.17f,.06f));
+            float optic=OpticalDistance(envelope,aimAt,beam,distance);
+            Vector3 eye=aimAt+beam*optic;
             cam.transform.position=eye;
             cam.transform.LookAt(aimAt);
             float aspect=Mathf.Clamp(cam.aspect,1.21f,2.5f);
-            cam.fieldOfView=standAngle*Mathf.Max(1,1.75f/aspect)*distance/(eye-aimAt).magnitude;
+            float framing=standAngle*Mathf.Max(1,1.75f/aspect);
+            cam.fieldOfView=framing;
             cam.nearClipPlane=.064f;
             // A subtle off-axis composition leaves the vehicle in the clean
             // portion of the frame without distorting the lens.
@@ -125,8 +155,61 @@ namespace SimGT
             rig.film.motion=0;rig.film.rain=0;rig.seeBehind=false;
             rig.Capture(Vector3.zero,Vector3.up);
         }
+        // A 36 mm horizontal gate keeps focal lengths meaningful on both
+        // 16:9 and 16:10 displays. Moving the eye with a lens change keeps
+        // the car's scale while distant objects grow relative to it.
+        static readonly int[] photoLenses={24,35,40,50,70,85,105,135,200};
+        const int normalLens=2;
+        int photoLens=normalLens;
+        internal int FocalMM=>photoLenses[photoLens];
+        internal void StepLens(int direction){
+            int next=Mathf.Clamp(photoLens+direction,0,photoLenses.Length-1);
+            if(photoLens==next)return;
+            photoLens=next;
+            Cut();
+        }
         public void PhotoDefault(){
+            photoLens=normalLens;
             azimuth=137;elevation=10;zoom=1;offset=Vector2.zero;aperture=.81f;exposure=1;tilt=0;
+            Cut();
+        }
+        float PhotoArm(RoadCar car,Vector3 drift,Vector3 target){
+            float range=6.861f*zoom*FocalMM/photoLenses[normalLens];
+            // Clear the visible body on a wide lens, including an angled,
+            // low shot. Preserve the user's azimuth and the pan offset.
+            var bounds=car.MotionBounds;
+            var inv=Quaternion.Inverse(car.hull.rotation);
+            Vector3 d=inv*drift,localAim=inv*(target-car.hull.position),e=bounds.extents;
+            float near=Vector3.Dot(bounds.center-localAim,d)+Mathf.Abs(d.x)*e.x+
+                       Mathf.Abs(d.y)*e.y+Mathf.Abs(d.z)*e.z+.23f;
+            float gap=range-near;
+            return near+.5f*(gap+Mathf.Sqrt(gap*gap+.011f));
+        }
+        // At 135-200 mm the eye can be well beyond a second kerb. Trace
+        // the line to the tyre, not just the height at the end of the arm.
+        // Raise the eye only as the segment approaches a retaining fence.
+        static void PhotoSight(Road road,Motion state,Vector3 target,ref Vector3 eye){
+            Vector3 ray=eye-target;
+            float flat=Mathf.Sqrt(ray.x*ray.x+ray.z*ray.z);
+            if(flat<8.5f)return;
+            int steps=Mathf.CeilToInt(flat*.69f);
+            float station=state.station,required=eye.y;
+            for(int j=1;j<=steps;j++){
+                float t=(float)j/steps;
+                if(t*flat<3)continue;
+                var spot=target+ray*t;
+                station=road.Project(new V2(spot.x,spot.z),station,out float off,out var patch);
+                float edge=(off>0?patch.right:patch.left)-Mathf.Abs(off);
+                float fence=SMath.Smooth((2.4f-edge)/2.6f)*(1-SMath.Smooth((-edge-2.5f)/5f));
+                float deck=patch.Elevation(Mathf.Clamp(off,-patch.left,patch.right));
+                float foot=target.y-.64f;
+                float safe=deck+.23f+fence*5.73f;
+                // Very close edges shade the foreground, but should not
+                // suddenly send the eye vertically above the vehicle.
+                float rise=Mathf.Min((safe-foot)/t,flat*.87f);
+                required=Mathf.Max(required,foot+rise*SMath.Smooth((flat*t-3)/3f));
+            }
+            eye.y=Mathf.Lerp(eye.y,required,SMath.Smooth((flat-8.5f)/5));
         }
         // Independent service links can pass many metres above or below
         // the asphalt. Constrain an orbit in the local cross-section of
@@ -159,7 +242,7 @@ namespace SimGT
             }
             return true;
         }
-        public void Track(Road road,Motion state,RoadCar car,Pilot pilot,Viewpoint mode,bool backwards,float dt,bool photo=false,float hit=0,bool pitCamera=true,Replay tape=null,int subject=0,float launch=0)
+        public void Track(Road road,Motion state,RoadCar car,Pilot pilot,Viewpoint mode,bool backwards,float dt,bool photo=false,float hit=0,bool pitCamera=true,Replay tape=null,int subject=0,float launch=0,float formation=0)
         {
             rig.FocusCar(car);
             var pose=state.pose;
@@ -233,18 +316,23 @@ namespace SimGT
             }else if(mode==Viewpoint.Free){
                 var drift=pose.Heading*Boom(azimuth,elevation);
                 aim=pos+pose.Orientation*new Vector3(0,.661f,car.model.BumperBias);
-                eye=aim+drift*(6.861f*zoom);
+                eye=aim+drift*(photo?PhotoArm(car,drift,aim):6.861f*zoom);
                 var orient=Quaternion.LookRotation(aim-eye);
                 aim+=orient*new Vector3(offset.x,offset.y,0);
-                roll=tilt;fov=28;
+                roll=tilt;fov=photo?2*Mathf.Rad2Deg*Mathf.Atan(18/(cam.aspect*FocalMM)):28;
                 // Clamp an orbit camera to the inside of retaining walls.
                 if(!ServiceLens(road,state,ref eye,.145f)){
                     V2 flat=new V2(eye.x,eye.z);
-                    road.Project(flat,state.station,out float off,out Sample patch);
+                    // Project() refines the station by at most 15 m. Start
+                    // distant telephoto views at their predicted road position.
+                    float guess=state.station;
+                    if(photo)guess+=sample.t.Dot(flat-sample.p);
+                    road.Project(flat,guess,out float off,out Sample patch);
                     eye.y=Mathf.Max(eye.y,patch.Elevation(off)+.137f);
                     float margin=(off>0?patch.right:patch.left)-Mathf.Abs(off);
                     float over=SMath.Smooth((1.66f-margin)/1.53f);
                     eye.y+=over*Mathf.Max(0,patch.height+4.66f-eye.y);
+                    if(photo)PhotoSight(road,state,pos+pose.Orientation*new Vector3(0,.661f,car.model.BumperBias),ref eye);
                 }
                 ClearLens(car,ref eye,snap,dt);
             }else if(inside){
@@ -272,11 +360,27 @@ namespace SimGT
                 if(!high)cam.cullingMask&=~(1<<VFX.Own);
             }else{
                 bool far=mode==Viewpoint.Chase;
+                // In a drift tune let the chase boom follow part of the path
+                // angle. Keep the exit and the sliding rear axle in view,
+                // then hand the full orbit back to manual look immediately.
+                float slip=Mathf.Abs(pose.driftAngle);
+                float sliding=SMath.Smooth((slip-6f)/14f)*SMath.Smooth((pose.speed-5)/8f)*
+                    SMath.Smooth((63f-slip)/24f);
+                float desired=Mathf.Clamp(pose.driftAngle*.51f,-15,15)*sliding;
+                slideView=snap?desired:Mathf.Lerp(slideView,desired,Blend(dt,7.2f));
+                if(Mathf.Abs(slideView)>.001f)
+                    frame=Quaternion.Euler(-forwardPitch,direction+slideView*(1-OrbitWeight),0);
                 float distance=(far?6.13f:4.93f)+.226f*speed;
                 var target=new Vector3(pos.x,height,pos.z);
                 eye=target+frame*new Vector3(0,far?1.94f:1.481f,-distance+car.model.BumperBias);
                 aim=target+frame*new Vector3(0,far?.637f:.599f,far?3.046f:2.552f);
                 fov=(far?51.5f:52.61f)+speed*5.241f+pilot.fov;
+                if(formation>.52f){
+                    float approach=SMath.Smooth((formation-.52f)/(Session.RollIn-.52f))*(1-OrbitWeight);
+                    eye+=frame*(new Vector3(.56f,1.42f,-1.84f)*approach);
+                    aim+=frame*(new Vector3(0,.23f,3.9f)*approach);
+                    fov+=3.6f*approach;
+                }
                 OrbitEye(road,state,car,frame,target,distance,far,dt,ref eye,ref aim);
                 roll=(bank*.56f+(road.Superspeedway?Mathf.Atan(pose.roll)*Mathf.Rad2Deg*.273f:0))*(1-OrbitWeight);
                 if(!ServiceLens(road,state,ref eye,.64f)){
@@ -296,6 +400,10 @@ namespace SimGT
                     rig.Behind(pos+pose.Orientation*new Vector3(0,1.15f,-1.719f),pose.Orientation*Quaternion.Euler(2,180,0));
             }
             if(hit>.01f&&!photo)eye+=UnityEngine.Random.insideUnitSphere*Mathf.Min(.103f,hit*.007f);
+            if(rangeCheck>0){
+                eye=aim+(eye-aim).normalized*rangeCheck;
+                fov=2*Mathf.Atan(3.81f/rangeCheck)*Mathf.Rad2Deg;
+            }
             Quaternion rot=Quaternion.LookRotation(aim-eye,up)*Quaternion.AngleAxis(roll,Vector3.forward);
             cam.transform.SetPositionAndRotation(eye,rot);
             cam.fieldOfView=fov;
@@ -310,7 +418,8 @@ namespace SimGT
             rig.film.rain=shot==0&&!photo&&(mode==Viewpoint.Bumper||mode==Viewpoint.Bonnet)?.486f*rig.climate.shower*(1-rig.shelter):0;
             CutThisFrame=jump;
             rig.film.Shutter(cam,rig.field,dt,rig.climate.clock,jump,!photo&&pilot.speedBlur);
-            rig.Capture(pos,normal,jump,shot>0||editorial);
+            bool chase=mode==Viewpoint.Chase&&tape==null&&!photo&&!backwards&&!inPit&&(shot==0||glide);
+            rig.Capture(pos,normal,jump,shot>0||editorial,chase);
             lastCenter=pos;lastMode=variant;reset=false;
         }
     }

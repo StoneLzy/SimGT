@@ -66,7 +66,7 @@ Bright resolveBright(float k,float3 p,float3 vertex,float3 tex,float3 tint,
             float side=dot(r,axle)*sign(p.x);
             float throat=(1.-smoothstep(-.596,.242,side));
             float pattern=lerp(.58,1.,smoothstep(.002,.071,metalLuma(tex)));
-            float painted=_BrightPart.x==4.||_BrightPart.x==6.?1.:0.;
+            float painted=_BrightPart.x==4.||_BrightPart.x==6.||_BrightPart.x==8.?1.:0.;
             float bright=_BrightPart.x==1.?.929:_BrightPart.x==2.?.356:
                 _BrightPart.x==0.?.071:_BrightPart.x==5.?.338:_BrightPart.x==7.?.107:.722;
             // Cast five-spokes have visibly satin centres and a skim-cut lip.
@@ -87,6 +87,15 @@ Bright resolveBright(float k,float3 p,float3 vertex,float3 tex,float3 tint,
             a.base=painted*_Alloy.rgb*.683;
             a.f=lerp(a.f,.048,painted);
             a.rough=lerp(a.rough,.218+recess*.052,painted);
+            // The G80's enamel centre is part of the supplied OEM rim,
+            // separate from the alloy powder coat and its brushed lip.
+            if(_Model==52.&&_BrightPart.w<.5&&radius<.033){
+                float enamel=(1.-smoothstep(.029,.033,radius))*face;
+                a.base=lerp(a.base,vertex*.83,enamel);
+                a.f=lerp(a.f,float3(.048,.048,.048),enamel);
+                a.rough=lerp(a.rough,.194,enamel);
+                a.brush*=1.-enamel;
+            }
         }
     }
     return a;

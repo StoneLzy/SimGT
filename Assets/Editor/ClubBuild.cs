@@ -53,7 +53,9 @@ namespace SimGT.Editor
         }
         [MenuItem("SimGT/Build macOS player")]
         public static void Player(){
-            string path=Environment.GetEnvironmentVariable("SIMGT_BUILD")??"Builds/SimGT.app";
+            string path=Environment.GetEnvironmentVariable("SIMGT_BUILD")??$"Builds/SimGT-{ClubGame.Version}.app";
+            if(string.Equals(Path.GetFullPath(path),Path.GetFullPath("Builds/SimGT.app"),StringComparison.OrdinalIgnoreCase))
+                throw new BuildFailedException("The installed stable player is protected. Use a separate SIMGT_BUILD path.");
             Build(BuildTarget.StandaloneOSX,path,BuildOptions.CompressWithLz4);
             ConfigureTransport(Path.GetFullPath(path));
         }

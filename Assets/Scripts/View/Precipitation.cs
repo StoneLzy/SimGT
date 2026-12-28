@@ -21,7 +21,7 @@ namespace SimGT
             race=session;
             scatter=VFX.Paint("Rain");
             mesh=new Mesh{name="Fine wheel spray and falling rain",indexFormat=IndexFormat.UInt32};
-            int n=shafts+jets+((race.sky==Sky.Dynamic||race.sky==Sky.Storm)?10752:0);
+            int n=shafts+jets+((race==null||race.sky==Sky.Dynamic||race.sky==Sky.Storm)?10752:0);
             var p=new Vector3[4*n];
             var indices=new int[6*n];
             for(int i=0;i<n;i++){
@@ -39,6 +39,11 @@ namespace SimGT
             draw=VFX.Draw(parent,"Precipitation",mesh,scatter,VFX.Effects,false,false);
             draw.enabled=false;
         }
+        // Empty track photographs have rain shafts but no vehicles or spray.
+        public void Trackside(Weather weather){
+            draw.enabled=weather.shower>.012f;
+            scatter.SetInt("_Hubs",0);scatter.SetVector("_Flow",Vector4.zero);
+        }
         public void Draw(Motion[] frames,int subject,Viewpoint view,Weather climate,bool fixedCamera){
             draw.enabled=enabled&&(climate.shower>.012f||climate.water>.164f);
             if(!draw.enabled)return;
@@ -47,13 +52,14 @@ namespace SimGT
                 CarPose p=frames[i].pose;
                 if(p.speed<4)continue;
                 var model=race.field[i].car.spec.model;
+                var fit=race.field[i].car.spec.fit;
                 var f=p.Forward;
                 var r=p.Right;
                 forward[active]=new Vector4(f.x,0,f.z,p.speed);
-                right[active]=new Vector4(r.x,0,r.z,model.width);
+                right[active]=new Vector4(r.x,0,r.z,fit.width);
                 for(int j=0;j<4;j++){
                     bool front=j<2;
-                    float lateral=(front?model.trackF:model.trackR)*((j&1)==0?-.5f:.5f);
+                    float lateral=(front?fit.trackF:fit.trackR)*((j&1)==0?-.5f:.5f);
                     Vector3 pos=p.center+r*lateral+f*(model.wheelbase*(front?.5f:-.5f)-.162f);
                     pos.y=p.heights[j]-(front?model.radiusF:model.radiusR)+.016f;
                     float weight=Mathf.Clamp01((p.speed-4)*.039f)*p.film[j]*(.69f+.81f*p.water[j]);

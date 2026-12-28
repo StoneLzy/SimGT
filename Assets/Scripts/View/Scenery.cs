@@ -68,7 +68,10 @@ namespace SimGT
         public static Texture2D Surface(string name)=>Resources.Load<Texture2D>("Surface/"+name);
         public static Road Course(int which){
             string code=Tracks.Code[which];
-            return new Road(Resources.Load<TextAsset>("Courses/"+code).bytes,code,Resources.Load<TextAsset>("Courses/"+code+"Drain").bytes,Resources.Load<TextAsset>("Courses/"+code+"Space")?.bytes);
+            var road=new Road(Resources.Load<TextAsset>("Courses/"+code).bytes,code,Resources.Load<TextAsset>("Courses/"+code+"Drain").bytes,Resources.Load<TextAsset>("Courses/"+code+"Space")?.bytes);
+            road.LoadGhostPace(Resources.Load<TextAsset>("School/"+code)?.bytes);
+            road.LoadProLine(Resources.Load<TextAsset>("School/ProLines")?.bytes);
+            return road;
         }
         public static ModelAsset Package(string name){
             var pack=Resources.Load<ModelAsset>("Models/"+name);
@@ -103,6 +106,7 @@ namespace SimGT
             var centre=wheel.localPosition;
             foreach(var seat in gondolas)seat.part.localPosition=centre+turn*(seat.pivot-centre);
         }
+        internal const int TunerBay=-3;
         public bool Studio=>venue<0;
         internal static string Setting(int course){
             return course<0?null:Tracks.Code[course]+"Surrounds";
@@ -111,7 +115,7 @@ namespace SimGT
         {
             venue=course;
             if(!Studio)Shader.SetGlobalTexture("_Mortar",Resources.Load<Texture2D>("Radiance/Mortar"));
-            string title=venue==-2?"Pavilion":Studio?"Atelier":Tracks.Asset[venue];
+            string title=venue==TunerBay?"TunerBay":venue==-2?"Pavilion":Studio?"Atelier":Tracks.Asset[venue];
             root=VFX.Group(title,parent);
             if(!stream){
                 Attach(VFX.Package(title),0,double.PositiveInfinity);

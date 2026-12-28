@@ -38,5 +38,17 @@ Shader "SimGT/Rain light"
             }
             ENDCG
         }
+        Pass {
+            Cull Front ZWrite Off ZTest Always
+            Blend One One
+            ColorMask RGB
+            CGPROGRAM
+            #pragma target 4.5
+            #pragma vertex portVertex
+            #pragma fragment portPixel
+            #pragma multi_compile_local __ SG_DRY_PORT
+            #include "LampAir.cginc"
+            ENDCG
+        }
     }
 }

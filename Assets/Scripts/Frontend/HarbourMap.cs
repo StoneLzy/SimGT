@@ -6,17 +6,18 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
-        static readonly string[] Stations={"Race","Garage","Dealer","Works","Cups","Photo","Livery","Archive"};
-        static readonly string[] Places={"赛事中心","车库","汽车展厅","改装工坊","锦标赛","摄影棚","涂装中心","圈速档案"};
-        static readonly string[] Quarters={"WORLD CIRCUITS","GARAGE","MOTOR GALLERY","WORKS","CHAMPIONSHIPS","PHOTO STUDIO","LIVERY STUDIO","RECORDS"};
+        static readonly string[] Stations={"Race","Garage","Dealer","Works","Cups","Photo","Livery","Archive","School","Salon"};
+        static readonly string[] Places={"赛事中心","车库","汽车展厅","改装工坊","锦标赛","摄影棚","涂装中心","圈速档案","驾照学院","改装车商店"};
+        static readonly string[] Quarters={"WORLD CIRCUITS","GARAGE","MOTOR GALLERY","WORKS","CHAMPIONSHIPS","PHOTO STUDIO","LIVERY STUDIO","RECORDS","DRIVING ACADEMY","TUNER COLLECTION"};
         static readonly Vector2[] MapFlags={
-            new Vector2(18,-86),new Vector2(0,-81),new Vector2(2,-93),new Vector2(6,-85),
-            new Vector2(0,-87),new Vector2(-57,59),new Vector2(-12,-90),new Vector2(-12,-86)};
+            new Vector2(-116,-86),new Vector2(0,-81),new Vector2(2,-93),new Vector2(6,-85),
+            new Vector2(0,-87),new Vector2(-57,59),new Vector2(-12,-90),new Vector2(-12,-86),
+            new Vector2(62,-86),new Vector2(12,59)};
         static readonly Color azure=VFX.Hex(0x217bfd),lagoon=VFX.Hex(0x66c6ff),gold=VFX.Hex(0xffcd65),
             signal=VFX.Hex(0xf54637),midnight=VFX.Hex(0x071425),pearl=VFX.Hex(0xeaf2fc);
         readonly Dictionary<string,Texture2D> insignia=new Dictionary<string,Texture2D>(64);
-        readonly float[] lift=new float[8];
-        readonly Vector2[] mapPositions=new Vector2[8];
+        readonly float[] lift=new float[Stations.Length];
+        readonly Vector2[] mapPositions=new Vector2[Stations.Length];
         int place,previousPlace;
         float visit,routeTime,titleTime,harbourTime;
         bool travelling,returning;
@@ -55,13 +56,22 @@ namespace SimGT
             titleTime=0;
         }
         void TravelReset(){travelling=false;visit=0;routeTime=0;}
+        // Called once when handing over from the opening film, including
+        // a skipped film. Subsequent returns retain the last map location.
+        void BeginHarbourReveal(){
+            harbourTime=titleTime=pageAge=0;
+            previousPlace=place;
+            Array.Clear(lift,0,lift.Length);
+            ResetUI(place);inputEntry=Time.frameCount;
+        }
         void CancelTrip(){travelling=false;returning=true;routeTime=Mathf.Min(routeTime,.51f);controls.ResetNav();}
         void ChooseStation(int index){
             if(index==place||travelling)return;
             previousPlace=place;place=index;titleTime=0;
-            if(!keyboard)sound.Cue(461);
+            if(!keyboard)sound.Cue(ClubCue.Move);
         }
         void Visit(int index){
+            ClearClubCodes();
             ChooseStation(index);
             travelling=true;returning=false;
             routeTime=Mathf.Max(0,routeTime);
@@ -77,6 +87,8 @@ namespace SimGT
                 case 4:Change(Page.Cup);break;
                 case 5:ViewCar();break;
                 case 7:OpenArchive();break;
+                case 8:OpenAcademy();break;
+                case 9:OpenSalonFromMap();break;
             }
         }
         bool MapCamera(float dt){
@@ -99,86 +111,121 @@ namespace SimGT
             for(int j=0;j<lift.Length;j++)
                 lift[j]=Mathf.MoveTowards(lift[j],place==j?1:0,step*(place==j?4.65f:6.15f));
             visit=Smooth01(routeTime/.602f);
-            bool still=inspecting&&suite!="mapmotion"&&suite!="itinerary";
+            bool still=inspecting&&uiMeter==null&&suite!="mapmotion"&&suite!="itinerary";
             if(still){lift[place]=1;titleTime=.97f;}
             harbour.Frame(Stations[place],step,still,visit,1-Smooth01(titleTime/.49f));
             sound.Quiet(Volume);
             return true;
         }
-        void Pictogram(int j,float x,float y,float size,float k,Color c){
-            float phase=harbourTime*3.45f;
-            float turn=j==0?Mathf.Sin(phase)*k*8:j==3?k*(-31+8*Mathf.Sin(phase)):j==2?k*4*Mathf.Sin(phase):0;
-            float bob=j==4?Mathf.Sin(phase*1.11f)*k*size*.039f:0;
-            float squash=j==0?1-.12f*k*(1+Mathf.Sin(phase*1.64f))*.5f:1;
-            Stamp(Stations[j],x,y+bob,size,c,turn,squash);
-            if(j==1)Stamp("GarageDoor",x,y+(1-k)*size*.066f,size*(.89f+.11f*k),c);
-            if(j==6)Stamp("Atomise",x+k*3*Mathf.Sin(phase*2),y,size,A(c,.95f-k*(.33f+.27f*Mathf.Cos(phase*2))));
-            if(j==7)Stamp("Hand",x,y+size*.0625f,size,c,42+k*harbourTime*53);
-            if(j==5&&k>.1f)Stamp("Spark",x+.253f*size,y-.131f*size,.48f*size,A(c,k*Mathf.Pow(Mathf.Max(0,Mathf.Sin(phase)),8)),25);
-            if(j==4&&k>.01f)Stamp("Spark",x+.165f*size,y-.206f*size,.32f*size,A(c,k*(.67f+.33f*Mathf.Cos(phase))),phase*17);
-            if(j==2&&k>.01f){
-                for(int s=-1;s<=1;s+=2)
-                    Image(pool,x+.223f*size*s-.177f*size,y-size*.112f,.354f*size,.352f*size,A(ice,k*(.68f+.32f*Mathf.Sin(phase))));
+        static readonly Color stationInk=VFX.Hex(0x0a1938),stationRed=VFX.Hex(0xed3324);
+        Texture2D stationSheet;
+        // Each pictogram is split at its mechanical pivot. All layers share
+        // a single trilinear sheet with gutters around the 48-unit artwork.
+        void LocationGlyph(int tile,float x,float y,float size,Color tint,float angle=0,float width=1,float pivotX=0,float pivotY=0){
+            if(size<1||tint.a<.002f||opacity<.001f)return;
+            if(!stationSheet)stationSheet=Motif("Locations");
+            if(!stationSheet)return;
+            float scale=size/48f,w=56*scale*width,h=56*scale;
+            var save=GUI.matrix;
+            if(Mathf.Abs(angle)>.01f)GUIUtility.RotateAroundPivot(angle,new Vector2(x0+(x+pivotX*scale)*unit,y0+(y+pivotY*scale)*unit));
+            GUI.color=A(tint,opacity).linear;
+            var box=Pixels(new Rect(x-.5f*w,y-.5f*h,w,h));
+            GUI.DrawTextureWithTexCoords(box,stationSheet,new Rect((tile%8)*.125f,1-(1+tile/8)/6f,.125f,1/6f));
+            GUI.matrix=save;
+        }
+        void Pictogram(int j,float x,float y,float size,float focus,float beat,float strength){
+            var ink=Color.Lerp(frost,stationInk,Smooth01((focus-.25f)/.46f));
+            ink.a=strength;
+            var accent=Color.Lerp(ink,stationRed,focus);
+            accent.a=strength;
+            float swing=Mathf.Sin(beat*Mathf.PI);
+            float settle=Mathf.Sin(beat*2*Mathf.PI)*swing;
+            if(j!=2&&j!=3&&j!=8&&j!=9)LocationGlyph(j,x,y,size,ink);
+            switch(j){
+                case 0:{
+                    float breadth=1-.16f*settle;
+                    LocationGlyph(10,x-12*size/48f*(1-breadth),y,size,ink,5*settle,breadth,-12,-6);
+                    break;
+                }
+                case 1:
+                    LocationGlyph(11,x,y-swing*size*.057f,size,ink);
+                    LocationGlyph(21,x,y,size,accent);break;
+                case 2:
+                    LocationGlyph(12,x-size*.19f*settle,y,size,ink);
+                    LocationGlyph(22,x,y,size,accent);break;
+                case 3:
+                    LocationGlyph(13,x,y,size,ink,-133*(1-EaseOut(beat)),1f,-1);
+                    LocationGlyph(23,x,y,size,accent);break;
+                case 4:
+                    LocationGlyph(14,x,y-swing*size*.045f,size,ink,8*settle,1,0,5);
+                    LocationGlyph(24,x,y-swing*size*.045f,size,accent,8*settle,1,0,5);break;
+                case 5:LocationGlyph(25,x,y,size,accent,312*(1-Smooth01(beat)),1,0,1);break;
+                case 6:LocationGlyph(26,x+swing*size*.081f,y,size,A(accent,1-swing*.44f));break;
+                case 7:LocationGlyph(27,x,y,size,accent,245*(EaseOut(beat)-1),1,0,2);break;
+                case 8:
+                    LocationGlyph(18,x,y,size,ink,50*settle);
+                    LocationGlyph(28,x,y,size,accent,50*settle);break;
+                case 9:
+                    LocationGlyph(19,x,y+size*.042f*settle,size,ink);
+                    LocationGlyph(29,x,y+size*.042f*settle,size,A(accent,1-.71f*swing));break;
             }
         }
-        void Destination(int j,float opacity){
+        void Destination(int j,float alpha){
+            float appear=EaseOut((harbourTime-.026f*j)/.53f);
+            float amount=alpha*appear;
+            if(amount<.002f)return;
             Vector2 point=mapPositions[j];
             float t=lift[j],a=Smooth01(t),arc=BackEase(t);
-            if(opacity<=.001f)return;
-            float appear=EaseOut((harbourTime-.034f*j)/.54f);
-            float enter=1-appear;
-            opacity*=appear;
-            float pulse=Mathf.Repeat(harbourTime*.71f,1);
-            float size=(58+16*arc)*(.86f+.14f*appear);
-            float x=point.x,y=point.y-12*arc+enter*21;
+            float beat=j==place?Mathf.Clamp01(titleTime/.71f):1;
+            float size=(71+18*arc)*(.90f+.1f*appear);
+            float x=point.x,y=point.y-7*arc+(1-appear)*17;
             var title=Places[j];
-            float radius=84+arc*24;
-            Image(pool,x-radius,y-radius+14,2*radius,2*radius,A(Color.black,.91f*opacity));
-            Image(pool,x-radius*.85f,y-radius*.599f+17,1.7f*radius,1.36f*radius,Shade(.71f*opacity));
-            if(a>.001f){
-                Stamp("Hair",x,y,size*(1.23f+.71f*pulse),Snow(.472f*(1-pulse)*a*opacity));
-                Stamp("Orbit",x,y,size*1.233f,Snow(.958f*a*opacity),harbourTime*32);
-                Image(pool,x-size,y-size,size*2,size*2,A(j==4?honey:pearl,.19f*a*opacity));
+            float top=y+size*.5f+7+3*a;
+            float width=Mathf.Max(142,title.Length*23+36);
+            Image(pool,x-95,y-64,190,179,Shade(.82f*amount));
+            Image(pool,x-width*.73f,top-40,width*1.46f,114,A(midnight,.90f*amount));
+            var paper=Color.Lerp(A(stationInk,.92f),frost,a);
+            Dot(x,y+3.57f,size*.501f,A(midnight,.24f*amount));
+            Dot(x,y,size*.5f,A(paper,amount));
+            LocationGlyph(40,x,y,size*1.023f,Snow(.29f*(1-a)*amount));
+            if(a>.003f){
+                float w=(size+11)*1.044f;
+                LocationGlyph(40,x,y,w,Snow(.94f*a*amount));
+                LocationGlyph(41,x,y,w,A(stationRed,a*amount),-31-112*(1-EaseOut(beat)));
             }
-            Pictogram(j,x+1.38f,y+2.38f,size,a,A(Color.black,.889f*opacity));
-            Pictogram(j,x,y-.6f,size,a,A(j==4?honey:Color.white,opacity));
-            float top=y+size*.424f+14*a;
-            float width=Mathf.Max(149,title.Length*29+61);
-            Image(pool,x-width*.64f,top-52,width*1.28f,139,A(Color.black,.849f*opacity));
-            if(a>.01f){
-                float tip=y-size*.627f-18-4.8f*Mathf.Sin(harbourTime*5.53f);
-                Stamp("Arrow",x,tip+2.7f,29,Shade(.84f*a*opacity));
-                Stamp("Arrow",x,tip,29,A(honey,a*opacity));
-            }
-            DropType(title,x-width*.5f,top,width,39,22.4f+1.1f*a,Snow(opacity),Face.Medium,Align.C);
+            Pictogram(j,x,y,size*.627f,a,beat,amount);
+            DropType(title,x-width*.5f,top,width,34,21.7f+.76f*a,Snow(amount),Face.Medium,Align.C);
         }
         void AccountBar(float alpha,bool nameHot){
-            float top=-edgeY-24*(1-Reveal(.02f,.381f));
+            float top=-edgeY+10-18*(1-Reveal(.02f,.381f));
             float keep=opacity;opacity*=alpha*Reveal(0,.42f);
-            Image(fadeDown,-edgeX,top,1920+edgeX*2,182,Shade(.387f));
-            StudioPane(27,top+3,1866,72,36,0,.832f);
-            Brand(59,top+20,.893f);
-            Box(231,top+23,1,30,Snow(.26f));
-            ModelPhoto(pilot.car,252,top+9,147,frost);
-            Letter(Current.make,423,top+7,297,25,14.8f,mistGrey);
-            Title(Current.name,422,top+25,312,38,FitLabel(Current.name,23,307,Face.Headline),frost);
-            Box(750,top+23,1,30,Snow(.161f));
-            Letter("PP",775,top+19,35,42,16,cloud);
-            Digits(spec.PP.ToString("F2"),805,top+15,106,46,24,frost,Align.L);
-            Letter(spec.hp.ToString("F0")+" PS",931,top+16,150,46,18,pearl);
-            Letter(Current.drive.ToString(),1022,top+16,150,46,18,pearl);
+            Image(fadeDown,-edgeX,-edgeY,1920+edgeX*2,222,A(midnight,.881f));
+            Brand(63,top+14,.911f);
+            Box(235,top+18,1.23f,34,Snow(.29f));
+            GaragePortrait(pilot.Parked,252,top+4,139,frost);
+            Letter(Current.make,415,top+1,299,25,15.7f,pearl);
+            Title(Current.name,414,top+22,302,38,FitLabel(Current.name,23,297,Face.Headline),frost);
+            Box(731,top+19,1.1f,31,Snow(.27f));
+            PPBadge(spec.PP.ToString("F2"),748,top+16,false,1.265f);
+            Letter(spec.hp.ToString("F0")+" PS",905,top+14,115,42,18.4f,pearl);
+            Letter(Current.drive.ToString(),1016,top+14,69,42,18.4f,pearl);
             float emphasis=Hover(nameHot,false);
-            Panel(1092,top+13,137,50,25,Snow(.085f+.17f*emphasis));
-            Dot(1118,top+38,14,DriverCard.Paint(pilot.card.helmet));
-            Dot(1118,top+38,9,DriverCard.Paint(pilot.card.ink));
-            DriverLabel("车手资料",1140,top+13,82,50,17,emphasis>.45f?honey:pearl);
-            Stamp("Trophy",1255,top+38,34,honey);
-            Letter(pilot.wins.ToString("D2"),1283,top+15,92,46,22,frost);
-            Box(1372,top+23,1,30,Snow(.169f));
-            Letter("Cr.",1420,top+17,70,47,18,honey);
-            Title(pilot.credits.ToString("N0"),1470,top+14,208,48,26,frost,Align.R);
-            Box(1715,top+23,1,30,Snow(.225f));
+            if(emphasis>.002f)Panel(1091,top+9,145,52,26,Snow(.177f*emphasis));
+            LocationGlyph(30,1119,top+35,36,porcelain,emphasis*6);
+            DriverLabel("车手资料",1145,top+10,85,50,18.2f,porcelain);
+            LocationGlyph(4,1270,top+35,30,porcelain);
+            LocationGlyph(14,1270,top+35,30,porcelain);
+            Letter(pilot.wins.ToString("D2"),1294,top+12,80,46,22,frost);
+            Box(1376,top+19,1.1f,31,Snow(.29f));
+            Letter("Cr.",1403,top+12,59,47,19,pearl);
+            Title(pilot.credits.ToString("N0"),1453,top+11,223,48,26,frost,Align.R);
+            Box(1714,top+19,1.1f,31,Snow(.29f));
             opacity=keep;
+        }
+        string StudyProgress(){
+            int completed=0;
+            for(int i=0;i<DrivingSchool.Stages;i++)completed+=Book.CountAt(i,1);
+            return "已通过 "+completed+" / "+DrivingSchool.Count+"     ·     "+DrivingSchool.Lessons[Book.lesson].title;
         }
         string MapDetail(int current){
             var w=pilot.plan;
@@ -190,15 +237,17 @@ namespace SimGT
                 4=>pilot.tour.Active?"第 "+(pilot.tour.round+1)+" 站     /     "+TrackNames[pilot.tour.Plan().course]:"选择锦标赛与参赛车辆",
                 5=>Current.code+"     /     全景赏车",
                 6=>"车漆、拉花与轮圈配色",
+                8=>StudyProgress(),
+                9=>Edition.Groups.Length+" 个系列     /     改装整车与专属套件",
                 _=>"有效圈 "+pilot.cleanLaps+"     /     总里程 "+pilot.kilometres.ToString("N1")+" km"
             };
         }
         void PlaceLabel(int j,float opacity,float slide) {
             if(opacity<.002f)return;
-            float x=77+slide,y=889+edgeY;
-            Letter(Quarters[j],x+1,y-2,674,28,17.25f,A(j==4?honey:cloud,opacity));
-            Type(Places[j],x-2,y+26,518,64,42,Snow(opacity),Face.Medium);
-            Word(MapDetail(j),x,y+101,20.5f,A(pearl,opacity));
+            float x=77+slide,y=877+edgeY;
+            Letter(Quarters[j],x+1,y-2,674,28,17.25f,A(pearl,opacity));
+            Type(Places[j],x-2,y+26,518,71,49,Snow(opacity),Face.Medium);
+            Word(MapDetail(j),x,y+112,20.5f,A(pearl,opacity));
         }
         void HomeScreen(){
             int go=-1;
@@ -209,31 +258,31 @@ namespace SimGT
                 q.x=Mathf.Clamp(q.x,106-edgeX,1814+edgeX);
                 q.y=Mathf.Clamp(q.y,203-edgeY,826+edgeY);
                 mapPositions[i]=q;
-                if(Hit(new Rect(q.x-71,q.y-64,142,143),out bool hot)&&!travelling)go=i;
+                if(Hit(new Rect(q.x-74,q.y-61,148,145),out bool hot)&&!travelling)go=i;
             }
             bool settings=Hit(new Rect(1729,-edgeY,81,78),out bool tune);
             bool exit=Hit(new Rect(1810,-edgeY,74,78),out bool leave);
-            bool profile=Hit(new Rect(1092,13-edgeY,137,50),out bool nameHot);
+            bool profile=Hit(new Rect(1091,19-edgeY,145,52),out bool nameHot);
             if(!travelling&&(!returning||routeTime<.29f||go>=0||settings||exit||profile)){
                 if(profile){OpenProfile();return;}
                 if(go>=0)Visit(go);
                 else if(settings)OpenSettings();
                 else if(exit)Back();
-                else if(selected>=0&&selected<8)ChooseStation(selected);
+                else if(selected>=0&&selected<Stations.Length)ChooseStation(selected);
             }
-            Image(fadeUp,-edgeX,773+edgeY,1920+edgeX*2,308,Shade(.96f*show));
+            Image(fadeUp,-edgeX,733+edgeY,1920+edgeX*2,348,Shade(.848f*show));
             Image(fadeUp,-edgeX,876+edgeY,1920+edgeX*2,205,A(midnight,.68f*show));
             AccountBar(nav,nameHot);
             for(int j=0;j<2;j++){
                 float center=1767+j*78;
                 bool over=j==0?tune:leave;
-                if(over)Dot(center,38-edgeY,24,A(j==0?frost:signal,nav*.209f));
-                Stamp(j==0?"Cog":"Power",center,38-edgeY,over?39:34,Snow(nav),j==0&&over?harbourTime*26:0);
+                if(over)Dot(center,43-edgeY,24,A(j==0?frost:signal,nav*.209f));
+                LocationGlyph(j==0?31:32,center,43-edgeY,over?37:33,Snow(nav*Reveal(0,.42f)),j==0&&over?12:0);
             }
-            for(int i=0;i<8;i++)if(i!=place)Destination(i,show);
+            for(int i=0;i<Stations.Length;i++)if(i!=place)Destination(i,show);
             Destination(place,1-Smooth01((routeTime-.075f)/.274f));
-            float qx=EaseOut(titleTime/.302f);
-            if(previousPlace!=place)PlaceLabel(previousPlace,(1-qx)*show,-qx*39);
+            float qx=EaseOut((titleTime-(previousPlace!=place?.086f:0))/.319f);
+            if(previousPlace!=place)PlaceLabel(previousPlace,(1-Smooth01(titleTime/.086f))*show,-Mathf.Clamp01(titleTime/.086f)*18);
             PlaceLabel(place,qx*show,48*(1-qx));
             if(show>.01f){
                 opacity=show;

@@ -73,7 +73,7 @@ namespace SimGT
                         Quaternion rot=cam.transform.rotation;
                         if(!started||clock<.05f){
                             int n=StartCount;
-                            if((shot>0&&shot!=n)||sound.motor.beepId!=firstCue+3-n||sound.motor.tickHz!=(n==0?1051:538))badCue++;
+                            if((shot>0&&shot!=n)||sound.motor.beepId!=firstCue+3-n||sound.motor.LastCue!=MotorDSP.Digit(n))badCue++;
                         }
                         if(!started&&(race.ticks!=0||race.time!=0))fail++;
                         if(j>0&&Mathf.Abs(clock-previous-inspectionDt)>.011f)wrongStep++;
@@ -109,7 +109,7 @@ namespace SimGT
                         mask|=1<<shot;
                         if(film){
                             if(printedCue!=sound.motor.beepId){
-                                Debug.Log($"START CUE {file} frame {j} sample {mixCapture.Count/2} hz {sound.motor.tickHz:F0} digit {StartCount} engine {frame[0].pose.rpm:F0} mic {sound.motor.rpm:F0}");
+                                Debug.Log($"START CUE {file} frame {j} sample {mixCapture.Count/2} cue {sound.motor.LastCue} digit {StartCount} engine {frame[0].pose.rpm:F0} mic {sound.motor.rpm:F0}");
                                 printedCue=sound.motor.beepId;
                             }
                             mixCapture.Print(sound.motor);
@@ -155,7 +155,7 @@ namespace SimGT
                 bool matched=true;
                 while(!started){
                     yield return null;
-                    matched&=sound.motor.beepId+StartCount==atSkip&&sound.motor.tickHz==(started?1051:538);
+                    matched&=sound.motor.beepId+StartCount==atSkip&&sound.motor.LastCue==MotorDSP.Digit(started?0:StartCount);
                 }
                 Verify(matched,"skipping leaves digit and sound in step through green");
                 pilot.view=0;inspectionDt=.1f;

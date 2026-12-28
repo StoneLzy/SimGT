@@ -95,6 +95,13 @@ namespace SimGT
             Verify(race.directing&&!race.demo&&race.ComputerDriver&&InCup==cup,"controlled driver, official race");
             var rec=Record;long credits=pilot.credits;int laps=rec.laps,starts=pilot.starts,wins=pilot.wins;
             float km=pilot.kilometres,bestTime=rec.best;
+            int firstXP=pilot.team.drivers[0].xp;
+            Verify(race.learning!=null&&Player.level==pilot.team.Level(0),"active driver licence");
+            controls.recover=true;RaceKeys();controls.recover=false;
+            Verify(race.PassSide==-1,"choose left with controller or R");
+            TestPoint(RadioLine.center.x,RadioLine.center.y,true);
+            yield return WaitFrames(3);
+            Verify(race.PassSide==1,"select right from radio strip");
             var tile=RadioTile(2);TestPoint(tile.center.x,tile.center.y,true);
             inspectionDt=.038f;
             yield return Expose("Team-Start",33);injectCursor=false;
@@ -102,7 +109,8 @@ namespace SimGT
             while(!started)yield return null;
             inspectionDt=.092f;
             yield return Expose("Team-Field",51);
-            Verify(Machine.Kmh>20&&Player.ai.Order==DriverOrder.Attack,"driver moves independently");
+            Verify(Machine.Kmh>20&&(Player.ai.Order==DriverOrder.Attack||race.LastCall==CallOutcome.Passed||race.LastCall==CallOutcome.Clear),
+                "driver moves independently");
             controls.camera=true;RaceKeys();controls.camera=false;
             Verify(Lens==Viewpoint.Chase&&pilot.view==3,"independent coach camera");
             controls.radioKey=4;RaceKeys();controls.radioKey=0;
@@ -150,6 +158,15 @@ namespace SimGT
             Verify(rec.laps==laps&&rec.best==bestTime&&pilot.starts==starts&&pilot.wins==wins&&pilot.kilometres==km,
                 "no automatic personal records");
             Verify(award>0&&pilot.credits-credits==award,"award paid once");
+            int newXP=pilot.team.drivers[0].xp;
+            Verify(race.learning.settled&&newXP==firstXP+race.learning.results[0].points&&newXP>firstXP,"training once after last flag");
+            var savedBook=JsonUtility.FromJson<TeamBook>(JsonUtility.ToJson(pilot.team));
+            savedBook.Validate();
+            foreach(var who in race.field){
+                var report=race.learning.results[who.id];
+                Verify(savedBook.drivers[who.id].xp==pilot.team.drivers[who.id].xp&&report.points>0&&
+                    report.after==savedBook.Level(who.id)&&!report.observed,"saved growth "+who.name);
+            }
             inspectionDt=1/60f;
             Verify(tape.End>=race.LastFlag-.005f&&tape.End<=race.LastFlag+.031f,"replay finishes on last flag");
             float where=race.field[0].car.s;
@@ -162,7 +179,7 @@ namespace SimGT
             OpenStandings();
             yield return Expose("Team-Score",63);
             Encore();yield return WaitFrames(10);OpenStandings();
-            Verify(earned==pilot.credits,"encore without duplicate prize");
+            Verify(earned==pilot.credits&&pilot.team.drivers[0].xp==newXP&&!pilot.team.Settle(race,cup),"encore without duplicate prize or training");
             if(cup){
                 Verify(pilot.tour.round==1&&pilot.tour.points[0]>0&&pilot.tour.history[0]==Player.rank,"cup score");
                 OpenGrid();yield return WaitFrames(4);

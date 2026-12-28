@@ -34,7 +34,7 @@ namespace SimGT
         curve=dict(zip(m.torque[::2],m.torque[1::2]))
         curve[top]=maximum
         curve[peak]=hp*735.49875*60/(peak*6.283185307)
-        assert peak!=top and len(curve)>4 and len(m.gears)<=10
+        assert peak!=top and len(curve)>4 and 3<=len(m.gears)<=12
         args=[name,make,label,code,year,engine]
         a,b,z,eye,radius,rake,reach=cfg.cockpit
         out.extend([f'                new Model({block(args)},Drive.{layout},{cylinder},',

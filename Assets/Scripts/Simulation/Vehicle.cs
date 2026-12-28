@@ -52,6 +52,8 @@ namespace SimGT
         public int Capacity=>spec.model.Electric?100:Tank;
         public float Stored=>spec.model.Electric?battery.Charge*100:fuel;
         public float distance,topSpeed,skid,rumble,roadNoise,offTime;
+        float distanceAtFit;
+        public float DistanceOnTyres=>Max(0,distance-distanceAtFit);
         public int gear=1,outside,shifts,wallHits;
         public bool limiting,tcActive,absActive,espActive;
         public Sample current;
@@ -103,10 +105,10 @@ namespace SimGT
                 bool f=i<2;
                 int dir=i%2==0?-1:1;
                 var w=wheels[i];
-                w.x=dir*(f?m.trackF:m.trackR)*.5f;w.z=f?spec.front:-spec.rear;
-                w.radius=f?m.radiusF:m.radiusR;w.width=f?m.widthF:m.widthR;
+                w.x=dir*(f?spec.fit.trackF:spec.fit.trackR)*.5f;w.z=f?spec.front:-spec.rear;
+                w.radius=f?m.radiusF:m.radiusR;w.width=f?spec.fit.widthF:spec.fit.widthR;
                 w.inertia=spec.inertia*Sq(w.radius/m.radius)*(.62f+.38f*w.width/.245f);
-                w.unsprung=27+w.radius*22+16*w.width-setup.rims*.75f;
+                w.unsprung=27+w.radius*22+16*w.width+setup.Wheel.kg;
                 unsprungMass+=w.unsprung;
                 unsprungMoment+=w.unsprung*w.z;
                 float cornerMass=mass*.5f*(f?spec.frontFraction:1-spec.frontFraction);
@@ -131,6 +133,7 @@ namespace SimGT
         }
         public void Fit(Tyre compound)
         {
+            distanceAtFit=distance;
             tyre=compound;
             foreach(var w in wheels){w.wear=w.grit=w.shear=0;w.tread=default;
                 w.core=w.temperature=Compound.All[(int)tyre].ideal*.79f;
@@ -212,6 +215,15 @@ namespace SimGT
             stopLight+=(target-stopLight)*Min(1,dt*rate);
             if(Abs(stopLight-target)<.0006f)stopLight=target;
         }
+        // Keep the player's steering curve identical with or without guidance.
+        internal float Handwheel(float x,bool analog,float speed){
+            if(spec.setup.driftControls)return DriftSteering.Aim(this,x,analog,spec.setup.LockDegrees*Rad);
+            if(analog)x=x*(.63f+.37f*x*x);
+            float usable=Atan2(spec.model.wheelbase*G*Grip,Max(1,speed*speed))+.138f;
+            float range=Min(spec.setup.LockDegrees*Rad,usable*Lerp(1.54f,.9f,aids.steer/3f));
+            if(aids.steer==0&&analog)range=spec.setup.LockDegrees*Rad;
+            return x*range;
+        }
         void Controls(Command cmd,float dt)
         {
             var m=spec.model;
@@ -229,7 +241,12 @@ namespace SimGT
                         if(gear==0)(go,stop)=(stop,go);
                     }
                 }else if(gear==0)Select(1);
-                if(changeLock<=0&&gear>0){
+                // Hold the selected ratio while the rear axle is sliding.
+                // Wheelspin and a falling body-axis speed are both poor
+                // shift cues in a drift. Release the hold on straightening.
+                bool sideways=spec.setup.driftControls&&!cmd.autoDriver&&gear>=2&&vf>5&&
+                    (handbrake>.2f||Abs(vr-yawRate*spec.rear)>.139f*speed);
+                if(changeLock<=0&&gear>0&&!sideways){
                     float upAt=Lerp(.67f*spec.peak,Min(spec.limit*.987f,spec.peak*1.14f),Sat(go*1.22f));
                     float downAt=spec.peak*(stop>.1f?.895f:Lerp(.55f,.83f,go));
                     float transRpm=speed/spec.model.radius*spec.ratios[gear]*Rpm;
@@ -263,20 +280,19 @@ namespace SimGT
             // The rack follows a rate-limited command, not the track tangent.
             // Analog steering preserves fine adjustments near centre.
             float x=Clamp(cmd.steer,-1,1);
-            float lockAngle=34*Rad;
+            float lockAngle=spec.setup.LockDegrees*Rad;
             float angle;
-            if(cmd.autoDriver)angle=x*lockAngle;
+            if(cmd.autoDriver)angle=x*(34*Rad);
+            else if(spec.setup.driftControls)angle=Handwheel(x,cmd.analog,speed)+cmd.cornerTrim;
             else{
                 float aid=aids.steer/3f;
-                if(cmd.analog)x=x*(.63f+.37f*x*x);
-                float usable=Atan2(m.wheelbase*G*Grip,Max(1,speed*speed))+.138f;
-                float range=Min(lockAngle,usable*Lerp(1.54f,.9f,aid));
-                if(aids.steer==0&&cmd.analog)range=lockAngle;
                 float sideslip=Atan2(vr-yawRate*spec.rear,Max(5,speed))*direction;
-                angle=x*range+Clamp(sideslip,-.37f,.37f)*aid*.83f*Smooth((vf-6)*.1f);
+                angle=Handwheel(x,cmd.analog,speed)+cmd.cornerTrim
+                    +Clamp(sideslip,-.37f,.37f)*aid*.83f*Smooth((vf-6)*.1f);
             }
             float rate=cmd.autoDriver?3.2f:cmd.analog?2.49f:1.83f;
-            if(!cmd.autoDriver){
+            if(!cmd.autoDriver&&spec.setup.driftControls)rate=DriftSteering.Rate(angle,steer,cmd.analog);
+            else if(!cmd.autoDriver){
                 rate*=Lerp(1,.335f,Smooth((speed-7)/31));
                 if(steer*x<0||Abs(angle)<Abs(steer))rate*=1.65f;
             }
@@ -284,7 +300,7 @@ namespace SimGT
             float tan=Tan(steer);
             for(int i=0;i<4;i++){
                 var w=wheels[i];
-                w.steer=w.toe+(i<2?Atan(tan/(1-.76f*w.x*tan/m.wheelbase)):0);
+                w.steer=w.toe+(i<2?Atan(tan/(1-spec.setup.Ackermann*w.x*tan/m.wheelbase)):0);
             }
         }
         void Engine(float dt)
@@ -327,6 +343,10 @@ namespace SimGT
                 pedal=0;target=0;
                 angular=Approach(angular,Max(idle,shaft),dt*full*4.45f);
             }
+            // Pulling the independent rear lever opens the auto-clutch
+            // on drift builds. The driven wheels can then decelerate
+            // without dragging the engine down to their locked speed.
+            if(a.driftControls&&handbrake>.1f)target*=1-Smooth((handbrake-.1f)/.4f);
             clutch=Approach(clutch,target,dt*(target>clutch?4.7f:18));
             float idleTorque=Clamp((idle-angular)*6,0,155);
             if(angular>=full)spinLimiter=.056f;
@@ -400,7 +420,7 @@ namespace SimGT
                 int j=ax*2;
                 float part=ax==0?split:1-split;
                 float torque=ax==0?coupling.frontTorque*ff:coupling.rearTorque*rf;
-                float lockT=part>0?coupling.Differential(this,ax,torque,wheels[j].omega-wheels[j+1].omega):0;
+                float lockT=part>0?coupling.Differential(this,ax,torque,wheels[j].omega-wheels[j+1].omega,dt):0;
                 wheels[j].drive=torque*.5f-lockT;wheels[j+1].drive=torque*.5f+lockT;
             }
             fuel=Max(0,fuel-dt*(.00029f+gross*angular*1.06e-7f+afterburn*.0047f));
@@ -470,7 +490,7 @@ namespace SimGT
                 float arb=antiRoll*(i<2?a.arb:100-a.arb)*.02f*(w.travel-wheels[i^1].travel);
                 arb*=1+(i<2?a.barF:a.barR)*.01f;
                 int axleHeight=i<2?a.ride:a.RearRide;
-                float bumpDepth=Max(0,w.travel-(.068f+axleHeight*.00067f));
+                float bumpDepth=Max(0,w.travel-(i<2?spec.fit.bumpF:spec.fit.bumpR));
                 float droop=Max(0,-w.travel-(.086f-axleHeight*.00023f));
                 float bump=w.bumpForce=bumpDepth*(52000+Min(164000,2580000*bumpDepth));
                 float limit=-droop*(52000+Min(140000,2010000*droop));
@@ -490,7 +510,10 @@ namespace SimGT
             pitch+=dt*pitchRate;roll+=dt*rollRate;
             if(outside==4&&flying<4)offTime+=dt;
         }
-        static float Brush(float norm)=>norm>.00001f?Sin(1.53f*Atan(1.655f*norm))/norm:2.53215f;
+        // The shape factor and its paired stiffness keep the peak at unit
+        // normalised slip. DR retains more force beyond the peak. Both
+        // wheels and chassis see the same combined slip and contact work.
+        static float Brush(float norm,float c,float b)=>norm>.00001f?Sin(c*Atan(b*norm))/norm:c*b;
         float TyreForces(Wheel w,int idx,float dt,Compound rubber,float speed)
         {
             float cs=Cos(w.steer),sn=Sin(w.steer);
@@ -509,7 +532,7 @@ namespace SimGT
             float collect=(patch.grass*.128f+patch.gravel*.18f+patch.sand*.263f)*(1+.51f*water);
             float release=hard*(.068f+.042f*water+.027f*Min(1,Abs(w.slip)*4));
             w.grit=Sat(w.grit+rotate*((1-w.grit)*collect-w.grit*release));
-            float clean=spec.Friction(tyre,water);
+            float clean=spec.Friction(tyre,water,idx>>1);
             float hardMu=clean*(hard-patch.kerb*(.068f+.199f*water)-patch.escape*(.077f+.137f*water)
                 -patch.paint*(.034f+.166f*water)+patch.rubber*(.008f-.063f*water));
             // Damp sand firms up in a shower. Saturated turf loses more
@@ -577,7 +600,13 @@ namespace SimGT
             float engaged=Smooth((w.loadRatio-.01f)/.17f);
             float follow=1-Exp(-dt*(mach+3)/relaxY);
             w.alpha+=Lerp(Max(.117f,follow),follow,motion)*(alpha*engaged-w.alpha);
-            float sy=w.alpha/(rubber.angle*(1-.12f*pf+.22f*loose));
+            // Near the peak use the calibrated angle law. With a sliding
+            // contact, compare lateral scrub velocity to longitudinal slip
+            // velocity. Limit the tangent at low forward speed and spin.
+            float absAlpha=Abs(w.alpha);
+            float sliding=Smooth((absAlpha-.295f)/.49f);
+            float shearAngle=sliding>0?Lerp(w.alpha,Tan(Clamp(w.alpha,-1.395f,1.395f)),sliding):w.alpha;
+            float sy=shearAngle/(rubber.angle*(1-.12f*pf+.22f*loose));
             // Integrate longitudinal carcass shear in the same implicit
             // step as wheel speed. At parking speeds use the static branch
             // to avoid reversing force after stopping on the brakes.
@@ -605,6 +634,9 @@ namespace SimGT
             float free=w.omega+w.drive*step;
             float brakeAngle=w.braking*step;
             float sy2=sy*sy;
+            float shape=rubber.drift?1.34f:1.53f;
+            float stiffness=rubber.drift?2.374749f:1.655f;
+            float tangent=rubber.drift?shape*stiffness:2.53215f;
             float sx=memory-lambda*u/scale;
             float amp=0;
             float after=free;
@@ -612,7 +644,7 @@ namespace SimGT
                 // Check the sticking branch before selecting the sign of
                 // the kinetic brake torque. A locked wheel stays at zero
                 // until the reaction at the ground overcomes that torque.
-                amp=Brush(Sqrt(sx*sx+sy2));
+                amp=Brush(Sqrt(sx*sx+sy2),shape,stiffness);
                 after=Approach(free-maxFx*sx*amp*R*step,0,brakeAngle);
             }
             if(brakeAngle==0||after!=0){
@@ -620,17 +652,17 @@ namespace SimGT
                 float k=lambda*R*R*step*maxFx/scale;
                 float start=Abs(baseSlip);
                 float lo=Max(0,start-k),hi=start;
-                float x0=Max(lo,start/(1+k*2.53215f));
+                float x0=Max(lo,start/(1+k*tangent));
                 for(int iter=0;iter<7;iter++){
                     float norm2=x0*x0+sy2;
                     float norm=Sqrt(norm2);
-                    float response=Sin(1.53f*Atan(1.655f*norm));
-                    amp=norm>.00001f?response/norm:2.53215f;
+                    float response=Sin(shape*Atan(stiffness*norm));
+                    amp=norm>.00001f?response/norm:tangent;
                     float r=x0*(1+k*amp)-start;
                     if(Abs(r)<.000024f||iter==6)break;
                     if(r>0)hi=x0;else lo=x0;
                     float c=Sqrt(Max(0,1-response*response))*(norm>1.0006f?-1:1);
-                    float deriv=2.53215f*c/(1+2.739025f*norm2);
+                    float deriv=tangent*c/(1+(rubber.drift?stiffness*stiffness:2.739025f)*norm2);
                     float slope=1+k*Lerp(amp,deriv,x0*x0/Max(1e-9f,norm2));
                     float candidate=x0-r/Max(.15f,slope);
                     x0=candidate<lo||candidate>hi?(hi+lo)*.5f:candidate;
@@ -672,14 +704,32 @@ namespace SimGT
             if(spec.model.Electric&&idx>=2)brakePower-=battery.Recover(w,brakePower,dt);
             w.BrakeEnergy(brakePower,speed,ambient,a.cooling,rain,dt);
             float heatGain=.013f*speed*n/Max(1,w.staticLoad)+Min(11500,dissipation)*.00017f+Max(0,w.brakeHeat-100)*.00047f;
+            // Sustained sideways sliding can put tens of extra kilowatts
+            // into the tread. Model a fraction reaching the surface layer.
+            heatGain+=sliding*Min(53500,Max(0,dissipation-11500))*.000084f;
             float cooling=.011f+.00024f*speed+.008f*water+.0048f*patch.flood;
             float scrubHeat=rubber.heatRate*rubber.FilmHeat(water);
-            w.temperature=Clamp(w.temperature+dt*(heatGain*scrubHeat-(w.temperature-ambient)*cooling),ambient,172);
+            // Above its working point a hot slick sheds more heat into
+            // the belt and road. Fast, short slides still spike surface
+            // temperature. A long lock-up can still cook the tread.
+            float bleed=rubber.slick?Max(0,w.temperature-rubber.ideal)*.032f:0;
+            w.temperature=Clamp(w.temperature+dt*(heatGain*scrubHeat-(w.temperature-ambient)*cooling-bleed),ambient,172);
             w.core=Lerp(w.core,w.temperature,dt*(.066f+.012f*Min(2,w.loadRatio)));
             // Soft rain tread overheats on a dry line. Base the extra
             // abrasion on each wheel's film, including the preceding traffic.
             float tread=rubber.rain?1+1.55f*(rubber.FilmHeat(water)-1):1;
-            w.wear=Sat(w.wear+dt*wearRate*rubber.wear*(speed*.0000072f+Min(dissipation,27000f)*.00000013f)*(1+.021f*Max(0,w.temperature-rubber.High))*tread);
+            // Persistent static tilt concentrates the rolling load on
+            // the inner shoulder. Transient roll is already in tyre forces.
+            tread*=1+.038f*Sq(Max(0,w.camber-2.65f));
+            if(n>40 && wearRate>0){
+                // Rolling distance plus work at the contact patch. Scrub
+                // saturates gradually at high slip power. Only sustained
+                // overheating of the carcass accelerates rubber loss.
+                float mileage=speed*.0000033f;
+                float scrub=.000000065f*dissipation/(1+dissipation/22000f);
+                float hot=1+.0095f*Max(0,w.core-rubber.High);
+                w.wear=Sat(w.wear+dt*wearRate*rubber.wear*(mileage+scrub)*hot*tread);
+            }
             return w.fx*cs-w.fy*sn;
         }
 
@@ -765,9 +815,9 @@ namespace SimGT
             // parallel to the barrier to avoid imparting spurious spin.
             float dot=normal.Dot(f),extent=normal.Dot(r);
             float reach=.48f*m.length,centre=bodyCenter+m.BumperBias;
-            float depth=Abs(d)-road.CollisionLimit(s,side,current)+Abs(extent)*m.width*.498f+Abs(dot)*reach-dot*centre+.082f;
+            float depth=Abs(d)-road.CollisionLimit(s,side,current)+Abs(extent)*spec.fit.width*.498f+Abs(dot)*reach-dot*centre+.082f;
             if(depth<=0)return;
-            V2 arm=f*(centre-reach*Clamp(dot*9,-1,1))-r*(.5f*m.width*Sign(extent));
+            V2 arm=f*(centre-reach*Clamp(dot*9,-1,1))-r*(.5f*spec.fit.width*Sign(extent));
             position+=normal*depth;
             d-=side*depth;
             V2 contactV=velocity+arm.Right*yawRate;

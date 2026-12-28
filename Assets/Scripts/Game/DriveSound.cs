@@ -25,6 +25,11 @@ namespace SimGT
         readonly MotorDSP device=new MotorDSP();
         MotorDSP filmDSP;
         EngineOrders orders;
+        ClubBank bank;
+        ClubCue pending;
+        double lastDetent=-1,lastHardware=-1;
+        int lastMainFrame=-1;
+        public int ceremonies{get;private set;}
         byte[] droplets;
         public MotorDSP motor=>filmDSP??device;
         volatile int rate=48000;
@@ -46,6 +51,12 @@ namespace SimGT
             motor.Orders=orders=new EngineOrders(Resources.Load<TextAsset>("Audio/Orders").bytes,
                 Resources.Load<TextAsset>("Audio/Trackside").bytes);
             motor.DropSamples=droplets=Resources.Load<TextAsset>("Audio/Impacts")?.bytes;
+            var asset=Resources.Load<TextAsset>("Audio/ClubCues");
+            if(asset){
+                try{motor.Signals=bank=new ClubBank(asset.bytes);}
+                catch(Exception e){Debug.LogError("Interface sound bank: "+e.Message);}
+                finally{Resources.UnloadAsset(asset);}
+            }else Debug.LogError("Missing interface sounds");
             channels=motor.voices;
             source.loop=true;source.playOnAwake=false;source.spatialBlend=0;
             source.volume=1;source.priority=6;source.bypassReverbZones=true;
@@ -73,13 +84,51 @@ namespace SimGT
             motor.engineMix=prefs.engine*.01f;motor.roadMix=prefs.road*.01f;
             motor.tyreMix=prefs.tyre*.01f;motor.trafficMix=prefs.traffic*.01f;
             motor.alertMix=prefs.cues*.01f;
+            motor.musicMix=prefs.music*.01f*(musicPlaying?.27f:1);
             // Leave room for an external player without changing either
             // system volume or the Music application's own volume.
             motor.listening=musicPlaying?prefs.blend*.01f:1;
         }
-        public void Cue(float hz=638,bool race=false){
-            motor.tickHz=hz;motor.raceCue=race;motor.beepId++;
+        // Consolidate a UI press and the operation it resolved to. A
+        // purchase, a back button or a saved setup gets exactly one sound.
+        public void Cue(ClubCue cue){
+            if(cue==ClubCue.None)return;
+            if(cue<=ClubCue.Purchase){
+                if(Time.frameCount==lastMainFrame)return;
+                if(cue>pending)pending=cue;
+                return;
+            }
+            pending=ClubCue.None;
+            lastMainFrame=Time.frameCount;
+            motor.Play(cue);
         }
+        void LateUpdate(){
+            var cue=pending;pending=ClubCue.None;
+            if(cue==ClubCue.None)return;
+            double now=Time.unscaledTimeAsDouble;
+            if(cue<=ClubCue.Adjust&&now-lastDetent<.052)return;
+            // Held keys, overlapping UI buttons and rapid camera taps
+            // should never build up a stack of mechanical clicks.
+            if(cue>=ClubCue.Relay&&cue<=ClubCue.Transport){
+                if(now-lastHardware<.089)return;
+                lastHardware=now;
+            }
+            lastDetent=now;
+            motor.Play(cue);
+        }
+        public void Prize(int medal=0){
+            pending=ClubCue.None;lastMainFrame=Time.frameCount;
+            motor.Play(ClubCue.StopAward);
+            if(medal>0){
+                motor.Play(ClubCue.Medal);
+                motor.Play(medal==3?ClubCue.Gold:medal==2?ClubCue.Silver:ClubCue.Bronze);
+            }else{
+                motor.Play(ClubCue.Trophies);
+                motor.Play(ClubCue.Laurel);
+            }
+            ceremonies++;
+        }
+        public void EndPrize()=>motor.Play(ClubCue.StopAward);
         public void Quiet(float volume){
             motor.level=0;motor.cueLevel=volume;
             previous=-1;positioned=false;
@@ -219,7 +268,7 @@ namespace SimGT
         // Only the device instance is ever accessed by the audio thread.
         internal void FilmPrint(bool record){
             Quiet(0);
-            filmDSP=record?new MotorDSP{Orders=orders,DropSamples=droplets}:null;
+            filmDSP=record?new MotorDSP{Orders=orders,DropSamples=droplets,Signals=bank}:null;
             channels=motor.voices;
         }
         void OnAudioFilterRead(float[] data,int channels)=>device.Process(data,channels,rate);

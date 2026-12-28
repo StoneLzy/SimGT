@@ -26,6 +26,10 @@ def run():
         random.seed(1234+i*1627)
         stage.build(bay)
         print(group,len(bpy.context.scene.objects),flush=True)
+    # Existing timing tower at the east end of the grandstand and the
+    # paired delivery bays on the museum island, in Blender coordinates.
+    bay.pin('School',(-474.49,426.72,52.99))
+    bay.pin('Salon',(-9.52,13.88,12.75))
     for name,p in bay.pins.items():
         x,y,d=project(p)
         print('%-13s x=%4d y=%4d depth %5.1fm'%(name,x,y,d),flush=True)

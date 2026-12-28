@@ -5,7 +5,9 @@ namespace SimGT.Editor
     public sealed class MusicImport:AssetPostprocessor
     {
         void OnPreprocessAudio(){
-            if(assetPath!="Assets/Resources/Audio/HarbourRun.wav")return;
+            bool score=assetPath.StartsWith("Assets/Resources/Score400/",System.StringComparison.Ordinal)
+                    &&assetPath.EndsWith(".ogg",System.StringComparison.OrdinalIgnoreCase);
+            if(!score&&assetPath!="Assets/Resources/Audio/HarbourRun.wav")return;
             var audio=(AudioImporter)assetImporter;
             var format=audio.defaultSampleSettings;
             format.loadType=AudioClipLoadType.CompressedInMemory;

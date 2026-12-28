@@ -120,7 +120,7 @@ namespace SimGT
             atlasArea=GroupOf(c);
             recentRace[atlasArea]=onChart=c;
             changeStamp=cycleStamp=interfaceClock;
-            Change(Page.Races,drivePlan!=null?1:1+(int)(pilot.plan.mode==Discipline.Cup?Discipline.Sprint:pilot.plan.mode));
+            Change(Page.Races,drivePlan!=null?1:1+EventSlot(pilot.plan.mode));
         }
         Vector2 PositionOnMap(Vector2 p)=>new Vector2(960+(p.x-mapView.x)*mapView.z,540-(p.y-mapView.y)*mapView.w);
         Vector2 Marker(int venue)=>PositionOnMap(Locations[venue].degrees);
@@ -187,7 +187,7 @@ namespace SimGT
         }
         Vector2 PinSpot(int i)=>page==Page.Region?Marker(AtPin(i)):RegionMark(i);
         int NearestPin(){
-            if(stationary||pageAge<.39f)return -1;
+            if(stationary||keyboard||pageAge<.39f)return -1;
             int nearest=-1;float best=31*31;
             for(int i=0;i<MapItems;i++){
                 float d=(controls.pointer-PinSpot(i)).sqrMagnitude;
@@ -208,7 +208,7 @@ namespace SimGT
                 onChart=recentRace[atlasArea]=c;
             }
             pinStamp=interfaceClock;
-            if(!keyboard)sound.Cue(444);
+            if(!keyboard)sound.Cue(ClubCue.Move);
         }
         void RaceAtlas(){
             bool world=drawn==Page.World;
@@ -222,10 +222,20 @@ namespace SimGT
             Chrome(drivePlan!=null?"免费试驾":"赛事中心");
             if(drawn!=page)return;
             if((controls.pointer-entryPointer).sqrMagnitude>6||controls.press)stationary=false;
-            if(controls.next||controls.prev){
-                int current=world?atlasArea:Array.IndexOf(Sites[atlasArea].venues,onChart);
-                selected=1+Roll(current,controls.next?1:-1,MapItems);
-                keyboard=true;sound.Cue(432);
+            if(inputEntry!=Time.frameCount&&(controls.next||controls.prev)){
+                int d=controls.next?1:-1;
+                if(AtlasTray&&TrayCount>1)MenuFocus(1+MapItems+Roll(selected-1-MapItems,d,TrayCount));
+                else{
+                    int current=world?atlasArea:Array.IndexOf(Sites[atlasArea].venues,onChart);
+                    MenuFocus(1+Roll(current,d,MapItems));
+                }
+            }
+            if(keyboard&&inputEntry!=Time.frameCount){
+                if(selected>=1&&selected<=MapItems)FocusPin(selected-1);
+                else if(AtlasTray&&(!world||Sites[atlasArea].Nearby)){
+                    int c=Sites[atlasArea].venues[selected-1-MapItems];
+                    if(onChart!=c){onChart=recentRace[atlasArea]=c;pinStamp=interfaceClock;}
+                }
             }
             // Snapshot the current car and rating, with no pause during zoom.
             string label=Current.make+"    "+Current.name;
@@ -297,7 +307,9 @@ namespace SimGT
             if(!world||Sites[atlasArea].Nearby)NearbyDock();
             else EventDock();
             if(drawn!=page)return;
-            KeyHint(270,1013,controls.withPad?"LB RB":"Q  E",world?"切换地点":"切换赛道",81);
+            if(drivePlan==null)SchoolLink(848,1006,false);
+            bool tray=AtlasTray&&TrayCount>1;
+            KeyHint(270,1013,controls.withPad?"LB RB":"Q  E",!world||tray&&Sites[atlasArea].Nearby?"切换赛道":tray?"切换赛事":"切换地点",81);
             Foot();
         }
         Rect ChoiceRect(int j){
@@ -318,7 +330,7 @@ namespace SimGT
                 bool tap=Hit(r,out bool warm);
                 if(warm&&(keyboard||!stationary)&&inputEntry!=Time.frameCount&&onChart!=c){
                     onChart=recentRace[atlasArea]=c;
-                    if(!keyboard)sound.Cue(463);
+                    if(!keyboard)sound.Cue(ClubCue.Move);
                 }
                 float f=Hover(warm,tap),a=Held(onChart==c);
                 float e=Reveal(.106f+.053f*j,.348f);
@@ -329,7 +341,7 @@ namespace SimGT
                 var col=Color.Lerp(porcelain,carbon,a);
                 float tw=Mathf.Min(w*.405f,213);
                 float th=tw*.5625f;
-                Rounded(postcards[c,0],x+12,y+(h-th)*.5f,tw,th,14,porcelain);
+                Photo(postcards[c,0],x+12,y+(h-th)*.5f,tw,th,porcelain,14);
                 float nx=x+tw+31;
                 Type(Locations[c].city,nx,y+10,w-tw-42,38,16.8f,A(col,.767f),Face.CN);
                 DisplayCN(TrackNames[c],nx-1,y+45,w-tw-38,48,23.5f,col);
@@ -342,14 +354,14 @@ namespace SimGT
             }
         }
 
-        Rect EventRect(int i)=>new Rect(924+i*229,806,216,151);
+        Rect EventRect(int slot)=>new Rect(909+slot*188,806,177,151);
         void EventDock(){
             int c=onChart;
             float a=Reveal(.094f,.446f),x=76,y=781;
             float keep=opacity;
             opacity*=a;
             Panel(x,y,807,184,23,A(smokeBlue,.83f));
-            Rounded(postcards[c,0],x+10,y+10,292,164,16,porcelain);
+            Photo(postcards[c,0],x+10,y+10,292,164,porcelain,16);
             Rect details=new Rect(x+326,y+13,438,152);
             Letter(Venues[c],details.x,details.y,431,42,18,ice);
             DisplayCN(TrackNames[c],details.x-1,details.y+43,463,49,28,frost);
@@ -368,10 +380,11 @@ namespace SimGT
                 if(Button(1540,841,256,67,"试驾设定",true))EnterCourse(c);
                 return;
             }
-            for(int i=0;i<4;i++){
-                var rect=EventRect(i);
+            for(int slot=0;slot<EventTabs.Length;slot++){
+                int i=(int)EventTabs[slot];
+                var rect=EventRect(slot);
                 bool tap=Hit(rect,out bool warm);
-                float f=Hover(warm,tap),k=Reveal(.08f+i*.042f,.31f);
+                float f=Hover(warm,tap),k=Reveal(.08f+slot*.042f,.31f);
                 opacity=keep*k;
                 float top=rect.y+19*(1-k)-f*9;
                 Panel(rect.x,top,rect.width,rect.height,23,Color.Lerp(A(smokeBlue,.92f),porcelain,f));
@@ -393,14 +406,14 @@ namespace SimGT
             float f=Hover(focus,tap);
             Panel(x,y,1021,153,24,Color.Lerp(A(smokeBlue,.86f),A(smokeBlue,.99f),f));
             Rim(x,y,1021,153,24,Snow(.22f+.703f*f),1.65f);
-            Rounded(postcards[c,0],x+8,y+8,244,137,18,porcelain);
+            Photo(postcards[c,0],x+8,y+8,244,137,porcelain,18);
             Letter("WORLD CIRCUITS     /     "+GlobeNames[z],x+281,y+22,428,44,17,polar);
             DisplayCN(RegionNames[z]+"    /    "+TrackNames[c],x+280,y+62,492,64,26,porcelain);
             Pill(x+774,y+44,215,65,Snow(.918f+.082f*f));
             Type("更换赛道",x+812,y+45,132,61,22,enamel,Face.Medium);
             Angle(x+954+4*f,y+76,17,1,carbon,2.21f);
             if(tap){RegionForRace();return;}
-            if(controls.next||controls.prev)p.course=Roll(p.course,controls.next?1:-1,Tracks.Count);
+            if(drivePlan!=null&&(controls.next||controls.prev))p.course=Roll(p.course,controls.next?1:-1,Tracks.Count);
         }
     }
 }

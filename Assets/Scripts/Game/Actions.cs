@@ -11,10 +11,15 @@ namespace SimGT
         public bool back,pause,up,down,left,right,accept,prev,next,tyre,tyreBack,box,recover,reverse,camera;
         public bool photo,hud,into,rank,playToggle,saveShot,drag,press,released,pointed,withPad;
         public bool seekL,seekR,guide,lights,radar,route;
+        internal bool quickStart,spacePressed,titlePressed;
         public int navX,navY,seatKey,radioKey;
         public bool recenter,lookHeld;
         bool grabbedCabin;
         public float wheel,push;
+        // Input System 1.20 already normalises a detent to 1, including
+        // on Windows unless the project explicitly requests native units.
+        internal static float ScrollSteps(float y,bool nativeWindows)=>
+            Mathf.Clamp(nativeWindows?y/120f:y,-2,2);
         public Vector2 pointer,movement,rotate,pan;
         // Relative motion is independent of the UI pointer. This keeps the
         // full circle reachable at a screen edge, including on a trackpad.
@@ -45,22 +50,22 @@ namespace SimGT
         bool lockSouth,lockShift,lastThrottle,lastBrake;
         public void BlockButtons(){lockSouth=lockShift=true;}
         public void ResetNav(){navX=navY=0;press=accept=released=false;repeat=.31f;}
-        static bool Active(Gamepad p){
-            return p!=null&&p.added&&p.enabled&&(
+        static bool PadButtonDown(Gamepad p)=>
                 p.buttonSouth.wasPressedThisFrame||p.buttonEast.wasPressedThisFrame||
                 p.buttonWest.wasPressedThisFrame||p.buttonNorth.wasPressedThisFrame||
                 p.rightShoulder.wasPressedThisFrame||p.leftShoulder.wasPressedThisFrame||
                 p.leftStickButton.wasPressedThisFrame||p.rightStickButton.wasPressedThisFrame||
-                p.startButton.wasPressedThisFrame||p.selectButton.wasPressedThisFrame||
+                p.startButton.wasPressedThisFrame||p.selectButton.wasPressedThisFrame;
+        static bool Active(Gamepad p){
+            return p!=null&&p.added&&p.enabled&&(PadButtonDown(p)||
                 p.dpad.ReadValue().sqrMagnitude>.16f||p.leftStick.ReadValue().sqrMagnitude>.04f||
                 p.rightStick.ReadValue().sqrMagnitude>.04f||p.leftTrigger.ReadValue()>.055f||p.rightTrigger.ReadValue()>.055f);
         }
-        Gamepad Choose(float dt,bool monitor){
+        Gamepad Choose(float dt,bool monitor,Gamepad current){
             var p=padDevice;
             bool lost=p!=null&&(!p.added||!p.enabled);
             padLost=lost&&padActive;
             if(lost){StopFeedback();padActive=withPad=false;p=null;}
-            var current=Gamepad.current;
             if(p==null||current!=p&&Active(current))p=current;
             if(p==null||!p.added||!p.enabled)p=null;
             if(p!=padDevice){
@@ -75,14 +80,14 @@ namespace SimGT
         // synthetic reports must never switch to a connected user's pad.
         internal Gamepad trialPad;
         internal Keyboard trialKeys;
+        internal Mouse trialMouse;
         public void Read(float dt,PadTuning tune,bool monitor,bool replay,bool scripted=false){
             // Background captures must not seek, rotate or pause when the
             // user works in another application. Still clear button edges
             // every frame so explicit inspection commands are single-shot.
             var k=scripted?trialKeys:Keyboard.current;
-            var p=scripted?trialPad:Choose(dt,monitor);
-            var m=scripted?null:Mouse.current;
-            if(scripted)padLost=false;
+            var p=Choose(dt,monitor,scripted?trialPad:Gamepad.current);
+            var m=scripted?trialMouse:Mouse.current;
             bool Hold(Key t)=>k!=null&&k[t].isPressed;
             bool Tap(Key t)=>k!=null&&k[t].wasPressedThisFrame;
             bool pad=p!=null;
@@ -96,6 +101,11 @@ namespace SimGT
                 glance=new Vector2(delta.x,-delta.y);
             }
             press=m!=null&&m.leftButton.wasPressedThisFrame;
+            // A fresh press is required. Device changes, analogue drift and
+            // menu repeat events must never dismiss the idle title screen.
+            titlePressed=press||(k!=null&&k.anyKey.wasPressedThisFrame)||
+                (pad&&(PadButtonDown(p)||p.dpad.up.wasPressedThisFrame||p.dpad.down.wasPressedThisFrame||
+                       p.dpad.left.wasPressedThisFrame||p.dpad.right.wasPressedThisFrame));
             released=m!=null&&m.leftButton.wasReleasedThisFrame;
             drag=m!=null&&m.leftButton.isPressed&&!press;
             if(press)grabbedCabin=point.y<695;
@@ -109,7 +119,9 @@ namespace SimGT
             seatKey=Tap(Key.Digit1)?1:Tap(Key.Digit2)?2:Tap(Key.Digit3)?3:Tap(Key.Digit4)?4:0;
             radioKey=Tap(Key.Digit5)?5:seatKey;
             pointed=movement.sqrMagnitude>.05f||glance.sqrMagnitude>.05f||press||m!=null&&m.scroll.ReadValue().sqrMagnitude>.01f;
-            wheel=m==null?0:Mathf.Clamp(m.scroll.ReadValue().y/120f,-2,2);
+            bool native=(Application.platform==RuntimePlatform.WindowsPlayer||Application.platform==RuntimePlatform.WindowsEditor)
+                &&InputSystem.settings.scrollDeltaBehavior==InputSettings.ScrollDeltaBehavior.KeepPlatformSpecificInputRange;
+            wheel=m==null?0:ScrollSteps(m.scroll.ReadValue().y,native);
             rotate=pad?p.rightStick.ReadValue():Vector2.zero;
             rotate.y=-rotate.y;
             pan=pad?p.leftStick.ReadValue():Vector2.zero;
@@ -142,7 +154,10 @@ namespace SimGT
             push=rt-lt;
             pause=pad&&p.startButton.wasPressedThisFrame;
             back=Tap(Key.Escape)||Tap(Key.Backspace)||pad&&p.buttonEast.wasPressedThisFrame;
-            accept=Tap(Key.Enter)||Tap(Key.NumpadEnter)||pad&&p.buttonSouth.wasPressedThisFrame;
+            bool enter=Tap(Key.Enter)||Tap(Key.NumpadEnter);
+            accept=enter||pad&&p.buttonSouth.wasPressedThisFrame;
+            quickStart=enter||pad&&p.buttonWest.wasPressedThisFrame;
+            spacePressed=Tap(Key.Space);
             prev=Tap(Key.Q)||pad&&p.leftShoulder.wasPressedThisFrame;
             next=Tap(Key.E)||pad&&p.rightShoulder.wasPressedThisFrame;
             bool ls=pad&&p.leftStickButton.isPressed;
@@ -174,7 +189,7 @@ namespace SimGT
             radar=Tap(Key.M)||pad&&p.leftStickButton.isPressed&&p.dpad.down.wasPressedThisFrame;
             hud=Tap(Key.H)||pad&&!p.leftStickButton.isPressed&&p.dpad.down.wasPressedThisFrame;
             rank=Hold(Key.Tab)||pad&&p.leftStickButton.isPressed;
-            playToggle=Tap(Key.Space)||pause;
+            playToggle=spacePressed||pause;
             saveShot=Tap(Key.Space)||Tap(Key.F12)||pad&&p.buttonWest.wasPressedThisFrame;
             seekL=Hold(Key.LeftArrow)||pad&&p.leftTrigger.isPressed;
             seekR=Hold(Key.RightArrow)||pad&&p.rightTrigger.isPressed;

@@ -6,10 +6,10 @@ namespace SimGT
 {
     // Original save IDs 0..4 are stable. Sorting for the garage and pit
     // selector is defined separately by Compound.Order.
-    public enum Tyre { Touring, Sport, Soft, Hard, Rain, ComfortHard, ComfortSoft, SportHard, SportSoft, RaceMedium, Intermediate }
+    public enum Tyre { Touring, Sport, Soft, Hard, Rain, ComfortHard, ComfortSoft, SportHard, SportSoft, RaceMedium, Intermediate, Drift }
     public enum Sky { Day, Sunset, Rain, Showers, Clearing, Storm, Dynamic, Cloudy }
     public enum DayPart { Dawn, Morning, Noon, Dusk, Night, Cycle }
-    public enum Discipline { Sprint, TimeTrial, Endurance, Cup }
+    public enum Discipline { Sprint, TimeTrial, Endurance, Cup, Free }
     public enum Drive { FF, FR, AWD, MR, RR }
     [Serializable]
     public sealed partial class Setup
@@ -18,7 +18,8 @@ namespace SimGT
         public int tyre=1, wing, rims, paint, finish, stripes, accent=2, rimPaint=1, number=27, splitter;
         public int roof;
         public bool Hardtop=>car==3&&roof==1;
-        public int BodyOptions=>splitter|(Hardtop?2:0);
+        // Bit 0 is the original splitter flag. Bit 1 remains the roof.
+        public int BodyOptions=>(splitter!=0?1:0)|(Hardtop?2:0)|(splitter<<2)|(skirts<<4)|(diffuser<<6);
         public Setup ForWeather(Sky sky){
             var result=Copy();
             if(car==3&&roof==0)result.roof=Weather.WetWeekend(sky)?1:2;
@@ -29,12 +30,17 @@ namespace SimGT
         public int finalDrive=100, downforce=35, driveSplit=42;
         public int centre,response=50;
         public int gear1=100,gear2=100,gear3=100,gear4=100,gear5=100,gear6=100,gear7=100,gear8=100;
-        public int Gear(int i) => i==1?gear1:i==2?gear2:i==3?gear3:i==4?gear4:i==5?gear5:i==6?gear6:i==7?gear7:gear8;
+        public int gear9=100,gear10=100;
+        public int Gear(int i) => i switch {
+            1=>gear1,2=>gear2,3=>gear3,4=>gear4,5=>gear5,
+            6=>gear6,7=>gear7,8=>gear8,9=>gear9,10=>gear10,_=>100
+        };
         public void SetGear(int i,int value){
             switch(i){
                 case 1:gear1=value;break;case 2:gear2=value;break;case 3:gear3=value;break;
                 case 4:gear4=value;break;case 5:gear5=value;break;case 6:gear6=value;break;
                 case 7:gear7=value;break;case 8:gear8=value;break;
+                case 9:gear9=value;break;case 10:gear10=value;break;
             }
         }
         // Force a useful drop in RPM at each upshift. Enforce this invariant
@@ -46,7 +52,11 @@ namespace SimGT
                 SetGear(i,Limit(Gear(i),80,Math.Min(120,hi)));
             }
         }
-        public Setup Copy() => (Setup)MemberwiseClone();
+        public Setup Copy(){
+            var copy=(Setup)MemberwiseClone();
+            copy.marks=Layers>0?(Mark[])marks.Clone():Array.Empty<Mark>();
+            return copy;
+        }
         public static Setup Factory(int index)
         {
             var t=new Setup{car=index};
@@ -72,10 +82,11 @@ namespace SimGT
         {
             var a=Factory(car);
             bumpF=bumpR=reboundF=reboundR=barF=barR=rearHeight=0;
+            rack=clutchLsd=0;driftControls=false;
             preload=driveLock=coastLock=frontLock=frontAero=0;
             bias=a.bias;lsd=a.lsd;centre=0;response=50;
             springF=springR=damping=finalDrive=100;
-            gear1=gear2=gear3=gear4=gear5=gear6=gear7=gear8=100;
+            gear1=gear2=gear3=gear4=gear5=gear6=gear7=gear8=gear9=gear10=100;
             ride=0;camberF=15;camberR=12;toeF=-3;toeR=8;arb=50;downforce=35;driveSplit=a.driveSplit;
             pressureF=218;pressureR=214;
             if(k==1){springF=123;springR=127;damping=118;ride=-22;camberF=24;camberR=18;arb=47;
@@ -90,6 +101,8 @@ namespace SimGT
     public sealed class Assists
     {
         public int tc=2, stability=2, steer=2;
+        // Guidance is opt-in. Old saves start with their original response.
+        public int corner,slowing;
         public bool abs=true, automatic=true;
         public Assists Copy()=>(Assists)MemberwiseClone();
     }
@@ -101,12 +114,13 @@ namespace SimGT
         // They are tuning parameters, separate from published engine data.
         static readonly float[] roadPeak={1.166f,1.104f,1.176f,1.316f,1.119f,1.222f};
         static readonly float[] brakeCapacity={1.36f,1.31f,1.34f,1.67f,1.31f,1.48f};
-        public float Friction(Tyre tyre,float wetness){
+        public readonly BodyFit fit;
+        public float Friction(Tyre tyre,float wetness,int axle=-1){
             var compound=Compound.All[(int)tyre];
             float calibrated=setup.car<roadPeak.Length?roadPeak[setup.car]:MotorPool.Grip[setup.car-MotorPool.First];
             float dry=compound.grip*(calibrated/(model.Competition?1.383f:1.176f));
             if(compound.rain)dry=compound.grip;
-            return compound.SurfaceGrip(dry,wetness);
+            return compound.SurfaceGrip(dry,wetness)*fit.TreadScale(wetness,axle);
         }
         public readonly Model model;
         public readonly Setup setup;
@@ -117,14 +131,17 @@ namespace SimGT
         public Spec(Setup source)
         {
             setup=source.Copy();var a=setup;
-            a.car=Limit(a.car,0,Model.All.Length-1);a.tyre=Limit(a.tyre,0,Compound.All.Length-1);a.NormaliseGears();a.NormaliseEngineering();
-            model=Model.All[a.car];var m=model;
+            a.car=Limit(a.car,0,Model.All.Length-1);a.tyre=Limit(a.tyre,0,Compound.All.Length-1);a.NormaliseGears();a.NormaliseEngineering();a.NormaliseDesign();
+            model=Model.All[a.car];var m=model;fit=new BodyFit(a);
             mass=m.mass*(1-.046f*a.weight)-a.exhaust*2.8f-a.flywheel*.95f+a.turbo*5.8f+a.cooling*2.4f+a.wing*3;
             if(m.Electric)mass=m.mass*(1-.039f*a.weight)-a.flywheel*1.4f+a.exhaust*1.8f+a.turbo*5.5f+a.intake*2.1f+a.cooling*2.4f+a.wing*3;
             hp=m.hp*(1+.038f*a.ecu+.021f*a.intake+.023f*a.exhaust+.113f*a.turbo);
             if(m.Electric)hp=m.hp*(1+.036f*a.ecu+.016f*a.intake+.022f*a.exhaust+.103f*a.turbo);
             // Positive position moves ballast towards the rear axle. Its
             // mounting point is fixed in the body, not relative to the new CG.
+            var trim=new GroundKit(a,m);
+            mass+=fit.mass+trim.mass+4*a.Wheel.kg;
+            if(a.rack>0||a.clutchLsd>0)mass+=a.rack*.71f+(a.clutchLsd>0?1.85f:0);
             float bare=mass;
             mass+=a.ballast;
             float location=.5f-a.ballastPosition*.01f;
@@ -139,7 +156,7 @@ namespace SimGT
                 if(a.turboBand==2)hp*=1.052f;
             }
             iz=mass*Sq(m.wheelbase*(a.car==3?.421f:.456f));
-            ip=mass*Sq(m.wheelbase*.442f);ir=mass*Sq(m.track*.388f);
+            ip=mass*Sq(m.wheelbase*.442f);ir=mass*Sq(fit.Track*.388f);
             if(a.ballast>0){
                 // Parallel axis theorem for the chassis and the fixed ballast.
                 float delta=bare*a.ballast/mass;
@@ -148,13 +165,13 @@ namespace SimGT
                 ip=ip*bare/mass+delta*(Sq(lever)+Sq(chassisCG-.197f));
                 ir=ir*bare/mass+delta*Sq(chassisCG-.197f);
             }
-            float wing=a.wing*(.103f+a.downforce*.00315f), lip=.127f*a.splitter;
+            float wing=a.wing*(.103f+a.downforce*.00315f), lip=trim.front;
             if(a.FrontDevice)lip+=.00161f*a.frontAero;
-            cdA=m.cdA+wing*.169f+lip*.056f+.007f*a.cooling+.0005f*a.MeanRide+(a.car==3&&!a.Hardtop?.021f:0);
-            clA=m.clA+wing+lip-.001f*Min(a.MeanRide,0);
-            aeroZ=Clamp((lip*front-wing*rear-m.clA*.1f)/Max(.03f,clA),-rear,front);
+            cdA=m.cdA+fit.drag+wing*.169f+trim.drag+(lip-trim.front)*.056f+.007f*a.cooling+.0005f*a.MeanRide+(a.car==3&&!a.Hardtop?.021f:0);
+            clA=m.clA+wing+lip+trim.rear+trim.floor-.001f*Clamp(a.MeanRide,-42,0)-.00098f*Max(0,-a.MeanRide-48);
+            aeroZ=Clamp((lip*front-(wing+.79f*trim.rear)*rear-m.clA*.1f)/Max(.03f,clA),-rear,front);
             split=m.hasKers?0:m.drive==Drive.FF?1:m.drive==Drive.AWD?(a.centre==0?(a.car==5?.36f:m.file=="R8"?.15f:m.file=="SVJ"?.31f:.28f):a.driveSplit*.01f):0;
-            inertia=(m.radius/.33f)*(1.27f-.044f*a.rims);
+            inertia=(m.radius/.33f)*(1.27f+a.Wheel.moment*(m.radius/.33f));
             flywheel=(.235f+m.cylinders*.008f)*(1-.118f*a.flywheel);
             peak=m.peak+65*a.ecu;limit=m.limit+110*a.ecu;
             ratios=new float[m.Gears+1];
@@ -194,5 +211,6 @@ namespace SimGT
     {
         public float throttle,brake,steer,handbrake;
         public bool up,down,analog,autoDriver,directThrottle,directBrake;
+        internal float cornerTrim; // Physical rack radians, applied before rate limiting.
     }
 }

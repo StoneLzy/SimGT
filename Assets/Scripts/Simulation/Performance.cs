@@ -25,9 +25,11 @@ namespace SimGT
             float barsF=a.arb*(1+.01f*a.barF),barsR=(100-a.arb)*(1+.01f*a.barR);
             float split=a.barF==0&&a.barR==0?a.arb:100*barsF/(barsF+barsR);
             float balance=1-.000016f*Sq(split-50)-.000004f*Sq(a.springF-a.springR+4);
-            float track=m.track;
+            float track=s.fit.Track;
             float suspension=1-.066f*(s.cg/track-.32f)
                 -.000006f*Sq(a.damping-108)-.0000026f*(Sq(a.springF-117)+Sq(a.springR-120));
+            // Less usable travel over the undulating reference sections.
+            suspension-=17*Sq(Max(0,.042f-Min(s.fit.bumpF,s.fit.bumpR)));
             float compression=.5f*(a.bumpF+a.bumpR);
             float extension=.5f*(a.reboundF+a.reboundR);
             suspension-=.0000018f*(Sq(compression)+Sq(extension)+
@@ -35,6 +37,7 @@ namespace SimGT
             float load=2*Abs(s.frontFraction-m.front);
             balance*=1-.083f*load*Abs(s.frontFraction-.5f);
             float locking=a.lsd*(1+.01f*(.51f*a.driveLock+.28f*a.coastLock+.21f*a.preload));
+            if(a.clutchLsd!=0)locking*=a.clutchLsd==2?1.083f:1.032f;
             float differential=1-.000011f*Sq(locking-(m.drive==Drive.FF?27:39));
             float handling=Clamp(lean*geometry*balance*suspension*differential,.74f,1.05f);
             float tyrePower=grip*handling;

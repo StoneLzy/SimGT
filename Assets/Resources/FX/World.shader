@@ -18,7 +18,7 @@ Shader "SimGT/Circuit"
             Tags{"LightMode"="ForwardBase"}
             CGPROGRAM
             #pragma target 3.5
-            #pragma multi_compile __ SG_PLANE_VIEW
+            #pragma multi_compile __ SG_PLANE_VIEW SG_CAPTURE_VIEW
             #pragma vertex vert
             #pragma multi_compile_local __ SGROAD SGFIELD SGLINE SGSTAFF SGCITY
             #pragma fragment frag
@@ -453,6 +453,11 @@ Shader "SimGT/Circuit"
                 #endif
                 float3 c=diffuse+emission+specular;
                 #if defined(SGROAD) || defined(SGFIELD) || defined(SGLINE)
+                float3 glossLight=specular;
+                float groundWeight=1.;
+                // A secondary view never samples itself. Keep the sun,
+                // venue lights, filtered asphalt relief and tyre contact.
+                #if !defined(SG_PLANE_VIEW) && !defined(SG_CAPTURE_VIEW)
                 if(reflectivity>.001 && _EnvPass<.5 && _ReflectPass<.5){
                     float3 dir=reflect(-V,N);
                     float3 reflected=texCUBElod(_Environment,float4(dir,3.11)).rgb;
@@ -468,21 +473,27 @@ Shader "SimGT/Circuit"
                     #else
                     float fresnel=.031+.838*pow(1.-nv,4.74);
                     #endif
-                    c=lerp(c,env,reflectivity*fresnel);
+                    float filmWeight=reflectivity*fresnel;
+                    groundWeight=1.-filmWeight;
+                    c=lerp(c,env,filmWeight);
+                    glossLight=lerp(glossLight,env,filmWeight);
                 }
+                #endif
                 #endif
                 #ifdef SGROAD
                 float3 meniscus=normalize(lerp(normalize(i.n),N,.286+.103*water)
                     +float3(specSlope.x,0,specSlope.y)*.706);
-                c+=fixtureTransfer(P,N,V,baseC,saturate(smoothness+.22*wet),dis,1.,
+                float3 localLamps=fixtureTransfer(P,N,V,baseC,saturate(smoothness+.22*wet),dis,1.,
                     meniscus,wet,exposedGrain);
                 #else
-                c+=fixtureLight(P,N,V,baseC,saturate(smoothness+.22*wet),dis,_Kind>0&&_Kind<7?1.:0.);
+                float3 localLamps=fixtureLight(P,N,V,baseC,saturate(smoothness+.22*wet),dis,_Kind>0&&_Kind<7?1.:0.);
                 #endif
+                c+=localLamps;
                 // A distant headlamp illuminates an entire footprint of
                 // aggregate. Orient the diffuse term by the macroscopic road
                 // slope. Only puddle reflections follow individual ripples.
-                #ifndef SG_PLANE_VIEW
+                // gatherLamps is identically zero in both capture cameras.
+                #if !defined(SG_PLANE_VIEW) && !defined(SG_CAPTURE_VIEW)
                 float3 beamNormal=N;
                 #if defined(SGROAD) || defined(SGFIELD) || defined(SGLINE)
                 float3 slope=i.n*rsqrt(max(1.e-8,dot(i.n,i.n)));
@@ -502,9 +513,22 @@ Shader "SimGT/Circuit"
                 vehicleLight*=1.-_PavementStudy.z;
                 #endif
                 c+=vehicleLight;
+                localLamps+=vehicleLight;
                 #endif
                 #if defined(SGROAD) || defined(SGFIELD) || defined(SGLINE)
-                c*=groundContact(P,visibleRange,wet);
+                // Occlude skylight, wet reflections and local lighting separately.
+                // Direct solar irradiance already carries the projected silhouette
+                // from the moving body, wheels and wing. Keep it out of the
+                // diffuse underfloor mask, except at the actual rubber patches.
+                float4 transmission=groundTransmission(P,visibleRange,wet);
+                c=c*transmission.x+glossLight*(transmission.y-transmission.x)
+                    +localLamps*(transmission.z-transmission.x);
+                float cast=(1.-smoothstep(.72,.987,dis/max(1.,_CascadeExtent)))*
+                    (1.-max(_ReflectPass,_EnvPass))*(1.-saturate(_TrialRawContact));
+                cast*=1.-smoothstep(.62,.976,_CloudCover);
+                float3 sunlight=baseC*nl*shadow*_SunEnergy.rgb;
+                c+=groundWeight*cast*(sunlight*(transmission.w-transmission.x)
+                                      +specular*(transmission.w-transmission.y));
                 #endif
                 // In the paint capture, store inverse distance in the spare
                 // alpha channel. Empty sky is at infinity (alpha one).

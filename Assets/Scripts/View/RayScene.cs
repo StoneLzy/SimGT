@@ -33,7 +33,7 @@ namespace SimGT
             ReceiverCount=0;
             for(int i=0;i<count;i++)if((mask&(1<<i))!=0){
                 var car=instances[i];
-                car.Rays(true);
+                car.Rays(true,Hardware);
                 active[ReceiverCount++]=car;
             }
         }
@@ -70,7 +70,7 @@ namespace SimGT
             local[count]=matrix;
             colour[count]=new Vector4(c.r,c.g,c.b,root[s.car]);
             stripe[count]=new Vector4(accent.r,accent.g,accent.b,s.stripes);
-            shape[count]=new Vector4(s.wing,s.splitter,car.pose.stopLight,s.Hardtop?1:0);
+            shape[count]=new Vector4(s.wing,s.BodyOptions,car.pose.stopLight,s.Hardtop?1:0);
             lamps[count]=new Vector4(car.Beam,car.pose.gear==0&&car.model.HasReversingLamp?1:0,s.car,car.pose.stopLight);
             if(rt.Ready)rt.Car(count,car);
             count++;

@@ -29,7 +29,7 @@ namespace SimGT
             bool manualInput=!race.ComputerDriver&&!Player.Guided&&!Player.done;
             // On a standing start the staged motor already has inertia.
             // A scripted needle sweep would indicate revs with no input.
-            shiftNeedle=!started&&!race.TimeTrial?revs/maximum:
+            shiftNeedle=!started&&!race.OpenLaps?revs/maximum:
                 Mathf.Lerp(shiftNeedle,revs/maximum,1-Mathf.Exp(-uiDt*41));
             float gas=manualInput?v.requestedThrottle:v.throttle;
             displaySpeed=Mathf.Lerp(displaySpeed,v.Kmh,1-Mathf.Exp(-uiDt*38));
@@ -64,6 +64,14 @@ namespace SimGT
             if(pilot.showInputs){
                 Letter("BRK",x-267,y+201,66,24,13.7f,v.brake>.05f?ruby:mistGrey,Align.C);
                 Letter("THR",x+201,y+201,66,24,13.7f,gas>.05f?mint:mistGrey,Align.C);
+                if(manualInput&&started&&!race.guidanceLocked){
+                    // Leave the live pedal and steering bars in physical units.
+                    // Amber legends indicate only what guidance is adding.
+                    if(race.BrakeAssist>.01f||race.LiftAssist>.04f)
+                        Letter(race.BrakeAssist>.01f?"BRAKE":"LIFT",x-196,y+205,76,24,13.7f,sun,Align.C);
+                    if(Mathf.Abs(race.TurnAssist)>.0015f)
+                        Letter("TURN",x+120,y+205,76,24,13.7f,sun,Align.C);
+                }
             }
             brakeAssist=v.absActive?1:Mathf.Max(0,brakeAssist-4.9f*uiDt);
             intervention=v.tcActive?1:Mathf.Max(0,intervention-4.9f*uiDt);

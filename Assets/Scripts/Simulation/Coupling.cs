@@ -85,7 +85,7 @@ namespace SimGT
             rearTorque=output-bias;
             share=Abs(output)>.01f?bias/output:pressure;
         }
-        public float Differential(Vehicle v,int axle,float torque,float delta){
+        public float Differential(Vehicle v,int axle,float torque,float delta,float dt=Step){
             float setting=v.spec.setup.lsd*.01f;
             if(setting<=0)return 0;
             bool four=v.spec.model.drive==Drive.AWD;
@@ -94,7 +94,7 @@ namespace SimGT
                 // Variable rear locking on the V-spec. Allow the normal
                 // difference in path length. Resist excess wheel spin, never
                 // add a yaw impulse or accelerate the faster shaft.
-                float turning=v.yawRate*v.spec.model.trackR/v.spec.model.radiusR;
+                float turning=v.yawRate*v.spec.fit.trackR/v.spec.model.radiusR;
                 float unloaded=Smooth((Abs(v.wheels[2].slip-v.wheels[3].slip)-.016f)/.167f);
                 float corner=Sat(Abs(v.lateralG));
                 float allowed=Min(Abs(delta),Max(0,Sign(delta)*turning));
@@ -111,6 +111,18 @@ namespace SimGT
             float ramp=1+.01f*Lerp(a.coastLock,a.driveLock,power);
             if(four&&axle==0)setting*=1+.01f*a.frontLock;
             float limit=setting*(70*(1+a.preload*.01f)+Abs(torque)*.56f*ramp);
+            if(axle==1&&a.clutchLsd>0){
+                // Clutch plates transmit equal and opposite shaft torque.
+                // The 1.5-way coast ramp is shallower than its drive ramp.
+                // Do not exchange angular momentum beyond synchronisation.
+                float coast=a.clutchLsd==1?.46f:1;
+                float clampForce=setting*(78*(1+a.preload*.01f)+
+                    Abs(torque)*.46f*ramp*Lerp(coast,1,power));
+                float reduced=1/(1/v.wheels[2].inertia+1/v.wheels[3].inertia);
+                float response=1-Exp(-dt*(105+445*setting));
+                float syncTorque=delta*reduced*response/Max(.00001f,dt);
+                return Clamp(syncTorque,-clampForce,clampForce);
+            }
             return Clamp(delta*(4+setting*21*ramp),-limit,limit);
         }
     }

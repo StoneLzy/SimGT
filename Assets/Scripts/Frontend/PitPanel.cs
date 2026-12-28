@@ -19,7 +19,7 @@ namespace SimGT
         void SupplyChoice(bool enable,bool full){
             if(!Player.CanChooseSupply)return;
             race.Supply(enable,full);
-            sound.Cue(enable?733:517);
+            sound.Cue(ClubCue.Pit);
         }
         void ChooseStop(){
             var e=Player;
@@ -31,7 +31,7 @@ namespace SimGT
                         if(!PitClick(TyreTile(i)))continue;
                         if(i==0){e.keepSet=true;e.manualTyres=true;}
                         else race.SelectTyre((Tyre)race.TyreOptions[i-1]);
-                        sound.Cue(733);break;
+                        sound.Cue(ClubCue.Radio);break;
                     }
                 }
             }

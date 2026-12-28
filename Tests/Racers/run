@@ -1,0 +1,18 @@
+#!/bin/zsh
+set -eu
+cd "${0:A:h}/../.."
+tmp="$PWD/.work/SCHOOL/racers"
+mkdir -p "$tmp"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_PROCESSOR_COUNT=1 DOTNET_NOLOGO=1
+version="$(awk '/^m_EditorVersion:/{print $2}' ProjectSettings/ProjectVersion.txt)"
+sdk="${SIMGT_SCRIPTING:-/Applications/Unity/Hub/Editor/$version/Unity.app/Contents/Resources/Scripting}"
+exe="$(command -v dotnet || true)"
+if [[ -z "$exe" ]]; then exe="$sdk/DotNetSdk/dotnet"; fi
+out="${1:-results}"; if (( $# > 0 )); then shift; fi
+src="${RACE_SOURCE:-$PWD/Assets/Scripts/Simulation}"
+symbols=""
+if grep -q 'enum RaceConstraint' "$src/Racecraft.cs"; then symbols=RACE_INTERACTIONS; fi
+nice -n 17 "$exe" build Tests/Racers/Racers.csproj -c Release -nologo -v:q \
+  -p:BaseIntermediateOutputPath="$tmp/obj-$out/" -p:BaseOutputPath="$tmp/bin-$out/" \
+  -p:SimSource="$src" -p:RaceInteractions="$symbols" -p:UseSharedCompilation=false
+exec nice -n 17 "$exe" "$tmp/bin-$out/Release/net8.0/Racers.dll" "$tmp/$out.csv" "$@"

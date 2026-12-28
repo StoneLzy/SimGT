@@ -3,6 +3,7 @@ Display cars are not part of this building. They use the actual vehicle rigs.
 The emitter positions correspond to the light integrals in SimLight.cginc.
 """
 from geometry import *
+from wordmark import wordmark
 from math import tau
 from random import Random
 def run():
@@ -73,11 +74,12 @@ def run():
             t=mix(a,b,j/37)
             timber.box(polar(t,11.796,3.31),(.27,(b-a)*.175,6.48),tone(cedar,rng.uniform(.84,1.08)),axes(t+.28))
         if a<0:
-            q=(a+b)*.5;u,v,z=axes(q)
-            mid=polar(q,11.321,2.6)
-            iron.box(mid,(.108,5.1,1.87),0x1c232a,(u,v,z))
-            warm.label('S I M   G T',mid-u*.067+Z*.19,-v*2.831,Z*.449,0xfff4e5,True)
-            iron.label('M O T O R   G A L L E R Y',mid-u*.069-Z*.356,-v*2.114,Z*.096,0xe2e1de)
+            # Keep the entrance board below the title rail and off the account balance.
+            q=-2.451;u,v,z=axes(q)
+            mid=polar(q,11.514,1.605)
+            iron.box(mid,(.108,3.042,1.249),0x131d2a,(u,v,z))
+            wordmark(iron,mid-u*.067+Z*.105,-v*1.953,Z,0xfff8f0)
+            iron.label('M O T O R   G A L L E R Y',mid-u*.069-Z*.319,-v*1.591,Z*.077,0xd3d8dd)
     # Curved plaster wall behind the delivery side of the stage.
     for a,b in [(-2.23,-1.95),(.642,.934),(2.21,2.48)]:
         for j in range(3):

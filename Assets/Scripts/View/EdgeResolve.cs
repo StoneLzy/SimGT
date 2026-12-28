@@ -142,7 +142,14 @@ namespace SimGT
             film.SetTexture(previous,age>0?prior:source);
             film.SetFloat("_EdgeCabin",cabin?1:0);
             film.SetVector(offset,new Vector4(Offset.x,Offset.y,age,reference-held));
-            Graphics.Blit(source,pending,film,reference>=0?referencePass:resolvePass);
+            // These nine taps are on the centres of the current 3 x 3.
+            // Only history, the first spatial frame and final presentation
+            // need fractional taps. Never change the history sampler.
+            var previousFilter=source.filterMode;
+            bool centres=age>0&&reference<0&&previousFilter!=FilterMode.Point;
+            if(centres)source.filterMode=FilterMode.Point;
+            try{Graphics.Blit(source,pending,film,reference>=0?referencePass:resolvePass);}
+            finally{if(centres)source.filterMode=previousFilter;}
             (prior,pending)=(pending,prior);
             if(age==0&&reference<0)Graphics.Blit(source,destination,film,spatialPass);
             else Graphics.Blit(prior,destination,film,outputPass);

@@ -10,7 +10,7 @@ import argparse,csv
 from pathlib import Path
 import numpy as np
 from LensFleet import load,measure
-from Rolling import records,write
+from Rolling import records,write,fleet
 
 
 def positions(item):
@@ -52,7 +52,7 @@ def measure_all(root,check):
         state=int(row['state'])
         assert state not in data
         data[state]=row
-    if check:assert len(rows)==305*stages and len(cases)==38
+    if check:assert len(rows)==(8*len(fleet())+1)*stages and set(cases)==set(fleet())
     for name,run in cases.items():
         assert set(run)==set(range(8+(name=='R35'))),name
         for phase,s in run.items():

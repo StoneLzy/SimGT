@@ -20,12 +20,14 @@ namespace SimGT
             Flag(Nations[Venue],83,192,24);
             Word(District[Venue],141,190,20,pearl);
             CourseName(Venues[Venue],77,219,866,90,65,frost);
-            Word(TrackNames[Venue]+"    ·    "+EventNames[(int)race.mode],84,319,22,pearl);
+            Word(TrackNames[Venue]+"    ·    "+(InStudy?exercise.title:EventNames[(int)race.mode]),84,319,22,pearl);
             GUI.matrix=m;
+            bool playerStrip=music.External||!InStudy&&!race.demo;
             int idx=0;
             bool Choice(string label,string icon,bool enabled=true){
                 float u=Reveal(.061f+idx*.041f,.32f);
-                float x=80-43*(1-u),y=413+idx*(music.External?78:83),w=506,h=68;
+                bool compact=playerStrip&&ghost!=null&&race.TimeTrial&&!observe;
+                float x=80-43*(1-u),y=413+idx*(compact?66:playerStrip?78:83),w=506,h=compact?59:68;
                 bool top=idx==0;
                 idx++;
                 bool submit=Hit(new Rect(x,y,w,h),out bool warm,false,enabled);
@@ -43,17 +45,20 @@ namespace SimGT
                 return submit;
             }
             if(Choice("继续驾驶","Wheel")){Back();return;}
-            if(Choice("重新开始","Race"))
-                RequestConfirmation("重新开始","本场比赛将从头开始，已完成的有效圈速会保留。","重新开始",Restart);
+            if(Choice("重新开始","Race")){
+                if(InStudy){Restart();return;}
+                RequestConfirmation("重新开始","本场将从头开始，已完成的两类圈速都会保留。","重新开始",Restart);
+            }
             if(Choice("即时回放","Repeat",tape.written>1)){StartReplay();return;}
+            if(ghost!=null&&race.TimeTrial&&!observe&&Choice(ReferenceOn?"隐藏幽灵车":"显示幽灵车","Wheel")){ToggleReference();return;}
             if(Choice("拍照模式","Camera")){PhotoMode();return;}
             if(Choice("设置与操作说明","Cog")){OpenSettings();return;}
-            if(Choice(factoryRun?"结束试驾":race.TimeTrial?"结束计时":"返回首页","GarageDoor")){
-                if(race.TimeTrial||race.demo)LeaveEvent();
+            if(Choice(InLesson?"返回驾照学院":StandardRun?"退出基准挑战":factoryRun?"结束试驾":race.FreeRun?"结束自由模式":race.TimeTrial?"结束计时":"返回首页","GarageDoor")){
+                if(race.OpenLaps||race.demo)LeaveEvent();
                 else RequestConfirmation("退出本场比赛","本场成绩不计入排名。已完成的锦标赛轮次和圈速会保留。","返回首页",LeaveEvent);
                 return;
             }
-            if(music.External)MusicStrip(80,892,687);
+            if(playerStrip)MusicStrip(80,892,687);
             float show=Reveal(.093f,.368f);
             float x=1070+43*(1-show),y=149,w=762;
             opacity=a*show;
@@ -62,14 +67,14 @@ namespace SimGT
             string car=v.spec.model.make+"   "+v.spec.model.name;
             CourseName(car,x,y+22,w,62,30,frost);
             Box(x,y+94,w,1,Snow(.238f));
-            string lap=(Player.completed+1).ToString("D2")+(race.TimeTrial?"":"  /  "+race.laps);
+            string lap=(Player.completed+1).ToString("D2")+(race.OpenLaps?"":"  /  "+race.laps);
             void Metric(float u,float t,string key,string value,Color color,bool cn=false){
                 Word(key,u,t,17.5f,mistGrey);
                 Type(value,u,t+29,269,43,cn?22:27,color,cn?Face.Medium:Face.Timing);
             }
-            Metric(x,y+121,race.TimeTrial?"模式":"名次",race.TimeTrial?"TT":"P"+Player.rank,frost);
+            Metric(x,y+121,race.OpenLaps?"模式":"名次",InLesson?DrivingSchool.Code(lessonIndex):race.FreeRun?"FREE":race.TimeTrial?"TT":"P"+Player.rank,frost);
             Metric(x+164,y+121,"圈数",lap,pearl);
-            Metric(x+420,y+121,"最佳单圈",Clock(Player.best),honey);
+            Metric(x+420,y+121,InStudy?"目标用时":"本场干净圈最佳",Clock(InStudy?TargetTime:Player.best),honey);
             Metric(x,y+213,v.spec.model.Electric?"电量":"油量",v.spec.model.Electric?(v.Remaining*100).ToString("F1")+" %":v.fuel.ToString("F1")+" L",frost);
             Metric(x+164,y+213,"轮胎寿命",((1-v.Wear)*100).ToString("F0")+" %",frost);
             Metric(x+420,y+213,"当前配方",Tyres[(int)v.tyre],frost,true);
@@ -84,7 +89,15 @@ namespace SimGT
                 Letter(LocalTime(weather.localHour+i/60f),tx-7,y+407,94,34,17,A(pearl,pct),Align.C);
             }
             Box(x,y+468,w,1,Snow(.211f));
-            bool available=!Player.Guided&&!race.demo&&(race.TimeTrial||Player.completed+1<race.laps);
+            if(InStudy){
+                Type(Assignment(exercise),x,y+493,w,43,21.5f,ice,Face.Medium);
+                ExplainSchool(exercise.tip,x,y+552,w,20,pearl);
+                Word("借用车设定固定，转向及制动引导暂停使用。",x,y+695,18,mistGrey,w);
+                opacity=a;Box(73,983,1775,1,Snow(.218f));
+                KeyHint(79,1013,controls.withPad?"B":"ESC","继续驾驶",54);Foot();
+                return;
+            }
+            bool available=!Player.Guided&&!race.demo&&(race.OpenLaps||Player.completed+1<race.laps);
             if(race.NeedsPit)Word(Player.stops>0?"已完成规定进站":"至少进站一次",x,y+495,19,Player.stops>0?mint:sun);
             else Word("维修区",x,y+495,19,pearl);
             var exit=race.road.At(race.road.exit);
@@ -121,6 +134,7 @@ namespace SimGT
             var e=Player;
             bool ready=race.Classified&&scored;
             bool win=ready&&e.rank==1;
+            bool trained=ready&&race.learning!=null&&race.learning.settled;
             float age=ready?Mathf.Max(0,interfaceClock-resultStamp):0;
             float intro=Reveal(.04f,.363f),count=EaseOut(age/.64f);
             float a=opacity;
@@ -158,6 +172,15 @@ namespace SimGT
             Stat(1,"最快圈速",Clock(e.best),pearl);
             Stat(2,"最高时速",(topAtFlag*3.6f).ToString("F1")+" km/h",pearl);
             if(!race.demo&&ready){
+                if(trained){
+                    var growth=race.learning.results[0];
+                    int level=pilot.team.Level(0,out int xp,out int cost);
+                    Type(growth.observed?"车手观摩":"车手成长",x,751,120,44,18.2f,pearl,Face.Medium);
+                    Timing("LV "+level,x+111,751,76,44,19,growth.Promoted?honey:frost);
+                    Box(x+194,770,112,5,Snow(.18f));
+                    Box(x+194,770,112*count*(cost==0?1:(float)xp/cost),5,mint);
+                    Timing(cost==0?"MAX":"+"+growth.points+" XP",x+317,751,119,44,20,mint,Align.R);
+                }
                 Box(x,810,438,1,Snow(.283f));
                 Word("比赛奖金",x,848,20,pearl);
                 Title("+ "+Mathf.RoundToInt(award*count).ToString("N0"),x,876,308,69,39,honey);
@@ -180,8 +203,15 @@ namespace SimGT
                 var fg=own?ink:pearl;
                 var model=who.car.spec.model;
                 Title(j.ToString("D2"),ox+ResultX[0],y,66,65,23,fg);
-                if(who.id==0)DriverLabel(who.name,ox+ResultX[1],y,194,65,20,fg);
-                else Letter(who.name,ox+ResultX[1],y,194,65,20,fg);
+                float nameH=trained?39:65;
+                if(who.id==0)DriverLabel(who.name,ox+ResultX[1],y,194,nameH,20,fg);
+                else Letter(who.name,ox+ResultX[1],y,194,nameH,20,fg);
+                if(trained){
+                    var g=race.learning.results[who.id];
+                    string progress=g.Promoted?g.before+" → "+g.after:g.after.ToString();
+                    string label=(g.observed?"AI  ":"")+"LV "+progress+(g.before==99?"    MAX":"    +"+g.points+" XP");
+                    Type(label,ox+ResultX[1],y+33,192,27,15.8f,own?ink:g.Promoted?honey:mint,Face.Medium);
+                }
                 string name=model.make+"  "+model.code;
                 Letter(name,ox+ResultX[2],y,243,65,FitLabel(name,20,239),fg);
                 if(who.best==bestTime)Box(ox+ResultX[3]-13,y+23,4,19,own?azure:mint);
@@ -214,6 +244,7 @@ namespace SimGT
         bool trackingTime;
         float timeHover;
         void ToggleReplay(){
+            sound.Cue(ClubCue.Transport);
             if(!play&&reelTime>=tape.End&&rate>0)Scrub(tape.Start);
             if(!play&&reelTime<=tape.Start&&rate<0)Scrub(tape.End);
             play=!play;
@@ -324,7 +355,7 @@ namespace SimGT
             Title("PHOTO",141,37,260,60,29,frost);
             Box(274,54,1,26,Snow(.48f));
             Letter(TrackLatin[Venue],301,37,477,60,19,mistGrey);
-            float x=1398+57*(1-g),w=422,y=270,h=65;
+            float x=1398+57*(1-g),w=422,y=262,h=57;
             Panel(x-26,163,474,702,6,A(nightInk,.862f));
             Box(x-21,163,464*g,1.2f,Snow(.273f));
             Type("相机设置",x+14,184,w-27,67,25,frost,Face.Medium);
@@ -338,6 +369,9 @@ namespace SimGT
                 if(Range(x+(1-k)*19,y,w,h,title,ref v,lo,hi,suffix))field=v/mult;
                 y+=h;
             }
+            int lens=Cycle(x,y,w,h,"焦距",director.FocalMM+" mm");
+            if(lens!=0)director.StepLens(lens);
+            y+=h;
             Parameter("距离",ref director.zoom,46,291,100,"%");
             Parameter("曝光",ref director.exposure,44,186,100,"%");
             Parameter("虚化",ref director.aperture,0,360,100,"%");
@@ -349,10 +383,11 @@ namespace SimGT
             if(Button(x+190,693,232,58,"保存照片",true,true,21))SavePhoto();
             if(Button(x,769,422,56,"打开照片文件夹",false,true,19))OpenFolder(storage);
             KeyHint(79,1013,controls.withPad?"B":"ESC","返回",57);
-            KeyHint(421,1013,controls.withPad?"RS":"拖动","环绕车辆",65);
-            KeyHint(812,1013,controls.withPad?"LT RT":"滚轮","镜头缩放",75);
-            KeyHint(1201,1013,controls.withPad?"X":"空格","保存照片",61);
-            KeyHint(1586,1013,controls.withPad?"VIEW":"H","隐藏界面",74);
+            KeyHint(348,1013,controls.withPad?"RS":"拖动","环绕车辆",65);
+            KeyHint(655,1013,controls.withPad?"LT RT":"滚轮","调整距离",75);
+            KeyHint(965,1013,controls.withPad?"LB RB":"Q  E","切换焦距",75);
+            KeyHint(1289,1013,controls.withPad?"X":"空格","保存照片",61);
+            KeyHint(1609,1013,controls.withPad?"VIEW":"H","隐藏界面",74);
             opacity=1;
         }
     }

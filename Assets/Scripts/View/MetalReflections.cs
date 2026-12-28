@@ -52,7 +52,11 @@ namespace SimGT
             public void Dispose(){VFX.Release(ref normals);VFX.Release(ref hits);VFX.Release(ref light);}
         }
         readonly Targets[] sizes=new Targets[4];
-        readonly int[] widths={512,800,1280,1824},heights={352,536,816,1040};
+        // A trailing pack or a side-on car typically fills a wide strip.
+        // Fit the strip, not a nearly square dispatch. Preserve centre
+        // alignment through mip 4 (deltas in multiples of 32), the ray
+        // density of every tier and the ceiling for full-frame passes.
+        readonly int[] widths={512,896,1344,1824},heights={224,472,656,1040};
         public bool Ready=>scene!=IntPtr.Zero;
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
         [DllImport("SimOptics")]static extern IntPtr SGStart([In]byte[] blob,int n);
@@ -159,7 +163,19 @@ namespace SimGT
             float density=grade==3?1f:.728f;
             int s=0;
             while(s<3&&(viewport.width*density>widths[s]||viewport.height*density>heights[s]))s++;
-            var dst=sizes[s]??=new Targets(widths[s],heights[s]);
+            var dst=sizes[s];
+            if(dst==null){
+                double begin=FramePacer.measuring?Time.realtimeSinceStartupAsDouble:0;
+                dst=sizes[s]=new Targets(widths[s],heights[s]);
+                if(FramePacer.measuring)ViewTrace.current.allocateMs=(Time.realtimeSinceStartupAsDouble-begin)*1000;
+            }
+            if(FramePacer.measuring){
+                ViewTrace.current.cropW=(int)viewport.width;
+                ViewTrace.current.cropH=(int)viewport.height;
+                ViewTrace.current.rayW=dst.hits.width;
+                ViewTrace.current.rayH=dst.hits.height;
+                ViewTrace.current.receivers=Receivers;
+            }
             Lines=heights[s];
             float w=Mathf.Max(viewport.width,widths[s]/density);
             float h=Mathf.Max(viewport.height,heights[s]/density);
@@ -190,7 +206,9 @@ namespace SimGT
             buffer.Blit(dst.normals,dst.light,resolve,0);
             buffer.GenerateMips(dst.light);
             var active=RenderTexture.active;
+            double submit=FramePacer.measuring?Time.realtimeSinceStartupAsDouble:0;
             Graphics.ExecuteCommandBuffer(buffer);
+            if(FramePacer.measuring)ViewTrace.current.executeMs=(Time.realtimeSinceStartupAsDouble-submit)*1000;
             RenderTexture.active=active;
             Shader.SetGlobalMatrix(projection,vp);
             Shader.SetGlobalTexture("_OpticHits",dst.hits);

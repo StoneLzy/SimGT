@@ -12,7 +12,7 @@ namespace SimGT
         static float Span(Vehicle v,V2 axis,V2 heading)
         {
             var m=v.spec.model;
-            return Abs(axis.Dot(heading))*(m.length*.482f)+Abs(axis.Dot(heading.Right))*(m.width*.488f);
+            return Abs(axis.Dot(heading))*(m.length*.482f)+Abs(axis.Dot(heading.Right))*(v.spec.fit.width*.488f);
         }
         public static float Overlap(Vehicle a,Vehicle b) => Intersection(a,b,out _,out _,out _,out _,out _,out _);
         static float Intersection(Vehicle a,Vehicle b,out V2 centerA,out V2 centerB,out V2 ab,out V2 af,out V2 bf,out V2 n)

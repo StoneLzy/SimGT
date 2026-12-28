@@ -292,6 +292,13 @@ def wing():
         rod.box(X*x+Y*(y+.204)+Z*(z+.042),(.089,.045,.031),alloy)
 
 def rim(style):
+    if style:
+        from forgings import forge
+        forge(sheet,style-1,hardware=rod,bolts=True)
+        # +X outboard in the vehicle, +Z up in the product light tent.
+        for m in (sheet,rod):
+            m.v=[(y*3.9,z*3.9,(x-.06)*3.9) for x,y,z in m.v]
+        return
     rod.lathe(O,Z,[(-.45,.841),(-.45,.906),(-.431,.916),(-.417,.912),(-.396,.871),(.186,.869),(.204,.917),(.224,.917),(.237,.886),(.23,.846),(.188,.828),(-.45,.828)],pale,96)
     rod.lathe(O,Z,[(-.151,.134),(-.143,.31),(.107,.318),(.124,.295),(.142,.202),(.175,.184),(.181,.078),(.182,.032),(.14,.001)],iron,94)
     for j in range(5):
@@ -323,6 +330,8 @@ parts=[
     ('Spoiler',wing,(1.29,3.32,1.72))]
 for i in range(5):
     parts.append(('Tyre'+str(i),lambda i=i:tyre(i),(2.51,-3.21,1.32)))
+from forgings import designs
+for i in range(len(designs)+1):
     parts.append(('Rim'+str(i),lambda i=i:rim(i),(.75,-1.13,3.88)))
 for i in range(5):
     parts.append(('Coat'+str(i),lambda i=i:paint([0xfe2313,0x1675bc,0x444b50,0x6036ac,0xe0e7ec][i]),(1.65,-2.636,2.51)))
