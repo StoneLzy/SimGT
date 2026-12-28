@@ -9,6 +9,35 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
+        IEnumerator BrakeKeyChecks(){
+            if(!Pilot.Trial)yield break;
+            var keys=controls.trialKeys=TrialDevice<Keyboard>("Keyboard");
+            bool original=pilot.spaceBrake;
+            IEnumerator Press(Key key,bool braking,bool hand){
+                InputSystem.QueueStateEvent(keys,new KeyboardState(key));yield return null;
+                Verify((controls.drive.brake>.98f)==braking&&(controls.drive.handbrake>.98f)==hand,
+                    key+" brake="+braking+" hand="+hand);
+                if(key==Key.S||key==Key.Space)Verify(controls.down==(key==Key.S),"menu navigation "+key);
+                InputSystem.QueueStateEvent(keys,new KeyboardState());yield return null;yield return null;
+                Verify(controls.drive.brake==0&&controls.drive.handbrake==0,"release "+key);
+            }
+            try{
+                OpenSettings();optionTab=3;pilot.spaceBrake=false;
+                yield return Expose("BrakeKeysDefault",25);
+                yield return Press(Key.S,true,false);
+                yield return Press(Key.Space,false,true);
+                TestPoint(584,432,true);yield return null;yield return null;
+                TestPoint(33,723);yield return Expose("BrakeKeysSwapped",22);
+                Verify(pilot.spaceBrake,"foot brake selector swaps keys");
+                yield return Press(Key.S,false,true);
+                yield return Press(Key.Space,true,false);
+                yield return Press(Key.DownArrow,true,false);
+                TestPoint(584,483,true);yield return null;yield return null;
+                Verify(!pilot.spaceBrake,"parking brake selector swaps keys back");
+            }finally{
+                pilot.spaceBrake=original;injectCursor=false;controls.trialKeys=null;InputSystem.RemoveDevice(keys);
+            }
+        }
         // Supply ordinary HID reports to Actions.Read and record the live
         // pedal, staged motor and first delivered physics step together.
         // Trial devices exist only within this isolated player process.

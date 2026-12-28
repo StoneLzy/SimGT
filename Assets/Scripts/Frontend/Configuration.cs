@@ -6,7 +6,7 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
-        static readonly string[] Options={"驾驶辅助","画面设置","视角与赛道","操作说明","音乐与声音","Xbox 手柄"};
+        static readonly string[] Options={"驾驶辅助","画面设置","视角与赛道","按键与操作","音乐与声音","Xbox 手柄"};
         static readonly string[] Stages={"关闭","低","标准","高"};
         static readonly string[] Quality={"性能","均衡","高","最高"};
         static readonly string[] Shift={"手动","自动"};
@@ -73,7 +73,7 @@ namespace SimGT
             {"升挡   /   降挡","E   /   Q","RB   /   LB"},{"切换镜头","C","Y"},{"向后看","V   /   Shift","按住右摇杆"},
             {"进站辅助 / 加油选择","P","方向键上"},{"预选进站轮胎","T","方向键右"},{"切换动态行车线","G","方向键左"},
             {"赛道救援","R","X"},{"隐藏或显示信息","H","方向键下"},{"查看实时排名","Tab","按下左摇杆"},
-            {"拍照模式","F","View"},{"暂停与继续","Esc","Menu"},{"菜单选择","W A S D   /   方向键","方向键   /   左摇杆"},
+            {"拍照模式",null,"View"},{"暂停与继续","Esc","Menu"},{"菜单选择","W A S D   /   方向键","方向键   /   左摇杆"},
             {"确认   /   返回","Enter  /  Esc","A   /   B"},{"保存照片","空格   /   F12","X"},
             {"开关近光灯","L","左摇杆 + Y"},{"天气雷达范围","M","左摇杆 + 方向键下"},
             {"切换地图","N","左摇杆 + 方向键右"},{"环顾   /   回正","移动鼠标   /   Z","右摇杆   /   按下"}};
@@ -111,8 +111,20 @@ namespace SimGT
                     for(int j=0;j<rows;j++){
                         int q=k*rows+j;float ny=317+j*(575f/rows);
                         Box(x+24,ny-11,798,1,Snow(.14f));
-                        Word(Bindings[q,0],x+24,ny,21,frost);
-                        Word(Bindings[q,1],x+358,ny,21,acid);
+                        if(q==2||q==3){
+                            bool regular=q==2;
+                            string key=regular==pilot.spaceBrake?"空格":"S";
+                            if(regular)key+="   /   ↓";
+                            if(Cycle(x+6,ny-10,564,45,Bindings[q,0],key,true,true)!=0){
+                                pilot.spaceBrake=!pilot.spaceBrake;
+                                Notice(pilot.spaceBrake?"空格 制动    /    S 手刹":"S 制动    /    空格 手刹");
+                            }
+                        }else if(Bindings[q,1]==null){
+                            Select(x+6,ny-10,564,45,Bindings[q,0],ref pilot.photoShortcut,Actions.PhotoLabels);
+                        }else{
+                            Word(Bindings[q,0],x+24,ny,21,frost);
+                            Word(Bindings[q,1],x+358,ny,21,acid);
+                        }
                         Word(Bindings[q,2],x+620,ny,21,cloud);
                     }
                 }

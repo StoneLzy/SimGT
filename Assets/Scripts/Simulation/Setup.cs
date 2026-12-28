@@ -52,6 +52,29 @@ namespace SimGT
                 SetGear(i,Limit(Gear(i),80,Math.Min(120,hi)));
             }
         }
+        // Shared trust boundary for garage saves and remote racing setups.
+        public void NormaliseSpec(){
+            static void Restrict(ref int n,int lo=0,int hi=3)=>n=SMath.Limit(n,lo,hi);
+            Restrict(ref ecu);Restrict(ref turbo);Restrict(ref intake);Restrict(ref exhaust);Restrict(ref cooling);
+            Restrict(ref flywheel);Restrict(ref weight);Restrict(ref brakes);Restrict(ref finish,0,4);Restrict(ref tyre,0,Compound.All.Length-1);
+            Restrict(ref splitter,0,2);Restrict(ref skirts,0,2);Restrict(ref diffuser,0,2);
+            Restrict(ref wing,0,2);Restrict(ref rims,0,WheelDesign.All.Length-1);
+            Restrict(ref roof,0,2);
+            Restrict(ref paint,0,23);Restrict(ref accent,0,23);Restrict(ref stripes,0,6);Restrict(ref number,0,99);
+            Restrict(ref rimPaint,0,7);Restrict(ref pressureF,160,285);Restrict(ref pressureR,160,285);
+            Restrict(ref springF,60,165);Restrict(ref springR,60,165);Restrict(ref damping,60,165);
+            Restrict(ref arb,10,90);NormaliseBody();
+            Restrict(ref toeF,-30,30);Restrict(ref toeR,-30,30);Restrict(ref bias,48,78);Restrict(ref lsd,0,100);
+            Restrict(ref finalDrive,74,132);Restrict(ref driveSplit,5,75);Restrict(ref downforce,0,100);
+            Restrict(ref centre,0,1);Restrict(ref response,0,100);
+            Restrict(ref gear1,80,120);Restrict(ref gear2,80,120);Restrict(ref gear3,80,120);Restrict(ref gear4,80,120);
+            Restrict(ref gear5,80,120);Restrict(ref gear6,80,120);Restrict(ref gear7,80,120);
+            if(gear8==0)gear8=100;
+            if(gear9==0)gear9=100;
+            if(gear10==0)gear10=100;
+            Restrict(ref gear9,80,120);Restrict(ref gear10,80,120);
+            Restrict(ref gear8,80,120);NormaliseGears();NormaliseEngineering();NormaliseDesign();
+        }
         public Setup Copy(){
             var copy=(Setup)MemberwiseClone();
             copy.marks=Layers>0?(Mark[])marks.Clone():Array.Empty<Mark>();

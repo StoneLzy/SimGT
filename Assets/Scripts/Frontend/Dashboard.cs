@@ -36,7 +36,7 @@ namespace SimGT
             float steer=Mathf.Clamp(v.steer/.423f,-1,1);
             arc.SetVector("_Motor",new Vector4(shiftNeedle,ev?1.01f:v.spec.limit/maximum,marks,flash));
             arc.SetFloat("_Electric",ev?output<0?-1:1:0);
-            arc.SetVector("_Pedal",new Vector4(Mathf.Max(v.brake,v.handbrake),gas,steer,pilot.showInputs?1:0));
+            arc.SetVector("_Pedal",new Vector4(v.brake,gas,steer,pilot.showInputs?1:0));
             var prior=RenderTexture.active;
             UnityEngine.Graphics.Blit(Texture2D.whiteTexture,binnacle,arc,0);
             RenderTexture.active=prior;
@@ -62,6 +62,11 @@ namespace SimGT
             Digits(ev?Mathf.RoundToInt(Mathf.Abs(output)).ToString():Mathf.RoundToInt(v.rpm).ToString("0000"),x+104,y+125,110,35,20,ev&&output<0?mint:frost,Align.C);
             Letter(ev?"kW":"rpm",x+104,y+154,110,32,16,cloud,Align.C);
             if(pilot.showInputs){
+                if(v.handbrake>.045f){
+                    Panel(x-390,y+91,114,42,12,A(nightInk,.94f));
+                    Type("手刹",x-389,y+89,112,39,18,honey,Face.Medium,Align.C);
+                    Pill(x-376,y+124,86*Mathf.Clamp01(v.handbrake),4,honey);
+                }
                 Letter("BRK",x-267,y+201,66,24,13.7f,v.brake>.05f?ruby:mistGrey,Align.C);
                 Letter("THR",x+201,y+201,66,24,13.7f,gas>.05f?mint:mistGrey,Align.C);
                 if(manualInput&&started&&!race.guidanceLocked){

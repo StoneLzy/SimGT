@@ -161,6 +161,9 @@ namespace SimGT
             }
             if(u==0&&v==0)return;
             if(RaceDirection(u,v))return;
+#if SIMGT_ONLINE
+            if(page==Page.Lobby&&LobbyDirection(v))return;
+#endif
             if(page==Page.Setup&&!calibrating&&count>Options.Length+1){
                 int first=Options.Length+1;
                 if(v>0&&selected>=1&&selected<first){

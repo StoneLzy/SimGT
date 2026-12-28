@@ -10,6 +10,9 @@ namespace SimGT
         readonly LanRoom lan=new LanRoom();
         bool onlineTrip,lanFlag,lanRolling;
         float lanHold,lanFinal;
+        int playingRound;
+        bool roundScored;
+        string lastRoomResult;
         bool OnlineRace=>onlineTrip&&lan.Racing&&race!=null;
         string OnlineDriverName(int slot){
             if(!OnlineRace||(uint)slot>=race.field.Length)return null;
@@ -21,9 +24,11 @@ namespace SimGT
         void LanJoin(string ip,int port=29640)=>OpenLan(ip?.Trim()??"",port);
         void OpenLan(string ip,int port,IRoomLink route=null,string local=null){
             if(onlineTrip||InEvent||page!=Page.Lobby){route?.Dispose();return;}
-            var p=pilot.plan;
+            var p=Draft;var vehicle=LobbyEntry;
+            lastRoomResult=null;
             lan.Open(ip,port,Tracks.Code.Length,p.course,p.laps,p.sky,p.TimeOfDay,pilot.card.name,
-                LobbyEntry,pilot.aids,Time.realtimeSinceStartupAsDouble,ip==null?lobbyBots:0,lobbyDifficulty,route,local);
+                vehicle,pilot.DriverSettings(vehicle),Time.realtimeSinceStartupAsDouble,ip==null?lobbyBots:0,
+                lobbyDifficulty,route,local,lobbyMode,lobbyGarage,lobbyCup,!inspecting,hostRules,lobbyLoan);
         }
         void LanStart(){
             if(!onlineTrip&&page==Page.Lobby)lan.Start(Time.realtimeSinceStartupAsDouble);
@@ -37,15 +42,22 @@ namespace SimGT
             }
         }
         void LanPoll(){
-            if(lan.Active)lan.Poll(Time.realtimeSinceStartupAsDouble);
+            if(lan.Active){
+                lan.Poll(Time.realtimeSinceStartupAsDouble);
+                if(page==Page.Lobby&&!onlineTrip){
+                    if(lan.Choosing&&lobbyStep!=LobbyStep.Cars)PickRoomCar();
+                    if(!lan.Active&&lobbyStep==LobbyStep.Cars)LobbyTo(LobbyStep.Join);
+                }
+            }
             if(onlineTrip){
-                if(page==Page.Run&&!lan.Active){controls.StopFeedback();LeaveEvent();}
+                if(page==Page.Run&&(!lan.Active||playingRound!=lan.Round)){controls.StopFeedback();LeaveEvent();}
                 return;
             }
             if(page!=Page.Lobby||!lan.Racing)return;
             onlineTrip=true;lanRolling=lanFlag=false;lanHold=lanFinal=0;
             series=null;entryEnergy=-1;drySelection=-1;
-            plan=new WeekendPlan{mode=Discipline.Sprint,course=lan.Course,sky=lan.Weather,
+            playingRound=lan.Round;roundScored=false;
+            plan=new WeekendPlan{mode=lan.Mode==RoomEvent.Free?Discipline.Free:Discipline.Sprint,course=lan.Course,sky=lan.Weather,
                 period=lan.Period,laps=lan.Laps,grid=lan.Total,level=lan.Difficulty};
             submitted=lan.Tune(lan.Slot);
             Begin(false);
@@ -59,7 +71,15 @@ namespace SimGT
             if(controls.pause||controls.back)Notice("联机比赛持续进行     长按 ESC 或 B 退出",1.3f);
             if(controls.padLost)Notice("手柄已断开     可切换至键盘驾驶",2);
             if(lanFinal>0&&Now>=lanFinal){
-                LanDisconnect("比赛结束     第 "+Player.rank+" 名");return true;
+                if(lan.MoreRounds){
+                    if(!lan.Host)return false;
+                    lan.NextRound(Time.realtimeSinceStartupAsDouble);LeaveEvent();
+                }else{
+                    lastRoomResult=lan.Touring?"锦标赛结束    总排名 "+CupPlace(lan.Slot)+"    "+lan.Points[lan.Slot]+" 分":
+                        "比赛结束     第 "+Player.rank+" 名";
+                    LanDisconnect(lastRoomResult);
+                }
+                return true;
             }
             return false;
         }
@@ -98,10 +118,19 @@ namespace SimGT
             }else{
                 countdown=lan.Receive(race,clock,cmd,dt);
                 Snapshot(now);
-                var sample=now[0];var pose=sample.pose;
-                pose.center+=lan.prediction.Offset.XYZ(0);
-                pose.yaw+=lan.prediction.Heading;
-                now[0]=new Motion(pose,sample.station,sample.pit,sample.serviceLane,sample.feeding);
+                for(int i=0;i<now.Length;i++){
+                    var sample=now[i];var pose=sample.pose;
+                    var ride=lan.prediction.Surface(i);
+                    if(!ride.ready)continue;
+                    if(i==0){
+                        pose.center+=lan.prediction.Offset.XYZ(0);
+                        pose.yaw+=lan.prediction.Heading;
+                    }
+                    pose.pitch=ride.pitch;pose.roll=ride.roll;
+                    pose.center.y=ride.height+pose.pitch*race.field[i].car.bodyCenter;
+                    pose.heights+=Vector4.one*ride.rise;
+                    now[i]=new Motion(pose,ride.station,sample.pit,sample.serviceLane,sample.feeding);
+                }
                 Array.Copy(now,last,now.Length);
                 if(tactile)controls.Sense(Machine,pilot.pad);
             }
@@ -111,7 +140,21 @@ namespace SimGT
                 cars[i].root.SetActive(false);
             if(tactile)controls.Feedback(pilot,dt);else controls.StopFeedback();
             if(Player.done&&!lanFlag){lanFlag=true;sound.Cue(ClubCue.Finish);}
-            if(race.Classified&&lanFinal==0)lanFinal=Now+(lan.Host?11:10);
+            if(race.Classified&&lanFinal==0){
+                if(lan.Touring&&!roundScored){
+                    foreach(var e in race.field)
+                        if(e.finish<86000&&e.rank>0&&e.rank<=Series.Table.Length)
+                            lan.Points[lan.Index(e.id)]+=Series.Table[e.rank-1];
+                    roundScored=true;
+                }
+                lanFinal=Now+(lan.MoreRounds?9:lan.Host?11:10);
+            }
+        }
+        int CupPlace(int slot){
+            int place=1;
+            for(int j=0;j<lan.Total;j++)if(lan.Points[j]>lan.Points[slot]||
+                lan.Points[j]==lan.Points[slot]&&j<slot)place++;
+            return place;
         }
         void LanHUD(){
             if(!OnlineRace)return;
@@ -122,14 +165,19 @@ namespace SimGT
                 float h=148+65*count,top=540-h*.5f;
                 Panel(545,top,830,h,18,Shade(.93f));
                 Latin("RACE RESULT",590,top+39,35,Color.white);
-                Word("联机竞速",1132,top+45,22,acid,196,Align.R);
+                string heading=lan.Touring?"第 "+(lan.Round+1)+" / 4 站    "+(lan.MoreRounds?"下一站 "+Mathf.CeilToInt(Mathf.Max(0,lanFinal-Now))+" s":"最终积分"):"联机竞速";
+                Word(heading,924,top+45,22,acid,401,Align.R);
                 for(int i=0;i<count;i++){
                     var e=Place(i+1);float y=top+110+i*65;
                     var tone=e==Player?acid:e.id>=lan.Count?ice:Color.white;
                     if(e==Player)Panel(564,y-10,792,55,10,A(smokeBlue,.72f));
                     Latin((i+1).ToString("D2"),591,y,29,tone);
                     Type(e.name,672,y,431,34,FitLabel(e.name,24,430,Face.Medium),tone,Face.Medium);
-                    Latin(e.finish>=86000?"DNF":Clock(e.finish),1120,y,25,tone,210,Align.R);
+                    if(lan.Touring){
+                        int id=lan.Index(e.id);
+                        Latin("P"+CupPlace(id)+"   "+lan.Points[id]+" pts",1011,y,21,tone,197,Align.R);
+                    }
+                    Latin(e.finish>=86000?"DNF":Clock(e.finish),lan.Touring?1200:1120,y,lan.Touring?19:25,tone,lan.Touring?134:210,Align.R);
                 }
             }else if(note!=null){
                 Panel(737,750,446,58,10,Shade(.84f));

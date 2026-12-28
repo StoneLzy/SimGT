@@ -10,7 +10,7 @@ static partial class Loopback
 {
     // A loopback-only delay line. Use the actual transport and clock but
     // deliver packets with 100 ms round trip, optional loss and reordering.
-    static void Impairment(int port, bool? crash=null, bool jitter=true){
+    static void Impairment(int port, bool? crash=null, bool jitter=true, bool uphill=false){
         int hz=crash.HasValue?60:120;
         int bots=crash.HasValue?0:4;
         using var host=new LanRoom();
@@ -60,8 +60,9 @@ static partial class Loopback
         host.Start(now);
         for(int i=0;i<180&&!guest.Racing;i++)Pump();
         Require(guest.Racing&&guest.Total==2+bots&&guest.Course==3&&guest.Bots==bots,"mixed grid");
-        byte[] Data(string suffix)=>File.ReadAllBytes("Assets/Resources/Courses/FJ"+suffix+".bytes");
-        var road=new Road(Data(""),"FJ",Data("Drain"),Data("Space"));
+        string code=uphill?"RB":"FJ";
+        byte[] Data(string suffix)=>File.ReadAllBytes("Assets/Resources/Courses/"+code+suffix+".bytes");
+        var road=new Road(Data(""),code,Data("Drain"),Data("Space"));
         Session Enter(LanRoom room){
             var race=new Session(road,room.Tune(room.Slot),room.Aid(room.Slot),Discipline.Sprint,room.Weather,1,
                 room.Difficulty,entries:room.Total,driverName:room.Name(room.Slot));
@@ -71,8 +72,8 @@ static partial class Loopback
         bool hit=crash==true;
         var front=live.player.car;var rear=live.field[1].car;
         if(crash.HasValue){
-            front.Reset(78,hit?0:-1.9f,hit?23:35);
-            rear.Reset(hit?60:78,hit?0:1.9f,35);
+            front.Reset(uphill?100:78,hit?0:-1.9f,hit?23:uphill?45:35);
+            rear.Reset(hit?60:uphill?100:78,hit?0:1.9f,uphill?45:35);
             foreach(var e in live.field){e.started=true;e.cooldown=0;}
         }
         for(int i=0;i<160&&!guest.Running;i++){
@@ -84,6 +85,8 @@ static partial class Loopback
             V2 previousMid=default,vel=default;
             int touch=-1,received=-1;float vmax=0,visOverlap=0,deep=0,realOverlap=0,approach=0;int back=0;
             int hold=0;
+            float peakY=0,squares=0,lastY=0,previousStep=0;
+            int samples=0;
             live.impactObserver=(a,b,speed)=>{approach=Math.Max(speed,approach);};
             for(int i=0;i<240;i++){
                 rough=jitter&&i>=18;
@@ -91,6 +94,21 @@ static partial class Loopback
                 for(int j=0;j<4;j++)live.LanStep(default);
                 host.Publish(live,0,now);guest.Receive(view,now,default,dt);
                 if(guest.WaitingForHost)hold++;
+                if(uphill){
+                    var pose=guest.prediction.Surface(0);
+                    float stepY=pose.height-lastY;
+                    if(i>24){
+                        Require(pose.ready,"missing guest road pose");
+                        // The second difference removes constant vertical
+                        // velocity. A discontinuity remains as a sharp spike.
+                        float kick=Math.Abs(stepY-previousStep);
+                        peakY=Math.Max(peakY,kick);squares+=kick*kick;samples++;
+                        var position=own.position+guest.prediction.Offset;
+                        road.Project(position,own.s,out var lateral,out var point);
+                        Require(Math.Abs(pose.height-point.Elevation(lateral))<.032f,"floating above apron");
+                    }
+                    lastY=pose.height;previousStep=stepY;
+                }
                 if(touch<0&&live.player.contacts>0)touch=i;
                 if(received<0&&own.impact>.5f)received=i;
                 if(i>=30){
@@ -106,6 +124,11 @@ static partial class Loopback
                     deep=Math.Max(deep,guest.prediction.Offset.Length);
                 }
                 previousMid=remote.Mid;vel=remote.velocity;
+            }
+            if(uphill){
+                float rms=MathF.Sqrt(squares/samples);
+                Console.WriteLine($"RB guest uphill 60 Hz: peak={peakY*1000:F2} mm, rms={rms*1000:F2} mm");
+                Require(peakY<.004f&&rms<.0008f,"vertical discontinuity under delayed acknowledgements");
             }
             Require(hold==0&&back==0,"frozen or reversing traffic");
             Require(!jitter||dropped>0,"loss injection");

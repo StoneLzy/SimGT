@@ -7,6 +7,17 @@ namespace SimGT
     // share the same command. The gearbox detects press edges separately.
     public sealed class Actions
     {
+        // Persist the index. Keep existing choices in order for saved profiles.
+        internal static readonly string[] PhotoLabels={"Ctrl + F","J","K","F8","F","关闭"};
+        internal const int PhotoOff=5;
+        static bool PhotoPressed(Keyboard keyboard,int binding){
+            if(keyboard==null)return false;
+            Key key=binding switch{
+                0=>Key.F,1=>Key.J,2=>Key.K,3=>Key.F8,4=>Key.F,_=>Key.None
+            };
+            if(key==Key.None||!keyboard[key].wasPressedThisFrame)return false;
+            return binding!=0||keyboard.leftCtrlKey.isPressed||keyboard.rightCtrlKey.isPressed;
+        }
         public Command drive;
         public bool back,pause,up,down,left,right,accept,prev,next,tyre,tyreBack,box,recover,reverse,camera;
         public bool photo,hud,into,rank,playToggle,saveShot,drag,press,released,pointed,withPad;
@@ -81,7 +92,7 @@ namespace SimGT
         internal Gamepad trialPad;
         internal Keyboard trialKeys;
         internal Mouse trialMouse;
-        public void Read(float dt,PadTuning tune,bool monitor,bool replay,bool scripted=false){
+        public void Read(float dt,PadTuning tune,bool monitor,bool replay,bool scripted=false,int photoShortcut=0,bool spaceBrake=false){
             // Background captures must not seek, rotate or pause when the
             // user works in another application. Still clear button edges
             // every frame so explicit inspection commands are single-shot.
@@ -128,14 +139,19 @@ namespace SimGT
             rawX=pad?Mathf.Clamp(p.leftStick.ReadUnprocessedValue().x,-1,1):0;
             float ax=PadTuning.Axis(rawX,tune.steeringDead);
             bool steerL=Hold(Key.A)||Hold(Key.LeftArrow),steerR=Hold(Key.D)||Hold(Key.RightArrow);
-            bool keyGas=Hold(Key.W)||Hold(Key.UpArrow),keyBrake=Hold(Key.S)||Hold(Key.DownArrow);
+            bool keyGas=Hold(Key.W)||Hold(Key.UpArrow);
+            // These bindings affect only the pedal channels. S must still
+            // navigate down and Space must still operate photos and playback.
+            bool sKey=Hold(Key.S),spaceKey=Hold(Key.Space),downKey=Hold(Key.DownArrow);
+            bool keyBrake=downKey||(spaceBrake?spaceKey:sKey);
+            bool keyHandbrake=spaceBrake?sKey:spaceKey;
             int digital=(steerR?1:0)-(steerL?1:0);
             rawGas=pad?Mathf.Clamp01(p.rightTrigger.ReadValue()):0;
             rawStop=pad?Mathf.Clamp01(p.leftTrigger.ReadValue()):0;
             float rt=gas=tune.Pedal(rawGas),lt=stop=tune.Pedal(rawStop);
             bool activity=Active(p);
             if(activity){withPad=padActive=true;}
-            else if(steerL||steerR||keyGas||keyBrake||Hold(Key.Space)||Hold(Key.Q)||Hold(Key.E))
+            else if(steerL||steerR||keyGas||keyBrake||keyHandbrake||Hold(Key.Q)||Hold(Key.E))
                 withPad=padActive=false;
             else if(pointed||k!=null&&k.anyKey.wasPressedThisFrame)withPad=false;
             if(!pad||!p.buttonSouth.isPressed)lockSouth=false;
@@ -150,7 +166,7 @@ namespace SimGT
                 up=Hold(Key.E)||pad&&!lockShift&&p.rightShoulder.isPressed,
                 down=Hold(Key.Q)||pad&&!lockShift&&p.leftShoulder.isPressed,
                 analog=pad&&digital==0&&(padActive||ax!=0),
-                handbrake=Hold(Key.Space)||pad&&!lockSouth&&p.buttonSouth.isPressed?1:0};
+                handbrake=keyHandbrake||pad&&!lockSouth&&p.buttonSouth.isPressed?1:0};
             lastThrottle=!keyGas&&rt>0;lastBrake=!keyBrake&&lt>0;
             push=rt-lt;
             pause=pad&&p.startButton.wasPressedThisFrame;
@@ -186,7 +202,7 @@ namespace SimGT
             reverse=Hold(Key.V)||Hold(Key.LeftShift)||rs&&!discChord&&stickHeld>=.19f;
             lights=Tap(Key.L)||pad&&p.leftStickButton.isPressed&&p.buttonNorth.wasPressedThisFrame;
             camera=Tap(Key.C)||pad&&p.buttonNorth.wasPressedThisFrame&&!p.leftStickButton.isPressed;
-            photo=Tap(Key.F)||pad&&p.selectButton.wasPressedThisFrame;
+            photo=PhotoPressed(k,photoShortcut)||pad&&p.selectButton.wasPressedThisFrame;
             radar=Tap(Key.M)||pad&&p.leftStickButton.isPressed&&p.dpad.down.wasPressedThisFrame;
             hud=Tap(Key.H)||pad&&!p.leftStickButton.isPressed&&p.dpad.down.wasPressedThisFrame;
             rank=Hold(Key.Tab)||pad&&p.leftStickButton.isPressed;
@@ -196,7 +212,7 @@ namespace SimGT
             seekR=Hold(Key.RightArrow)||pad&&p.rightTrigger.isPressed;
             int dx=pad&&!discChord?(p.dpad.right.isPressed?1:0)-(p.dpad.left.isPressed?1:0):0;
             int dy=pad&&!discChord?(p.dpad.down.isPressed?1:0)-(p.dpad.up.isPressed?1:0):0;
-            int x=digital!=0?digital:dx,y=keyGas?-1:keyBrake?1:dy;
+            int x=digital!=0?digital:dx,y=keyGas?-1:sKey||downKey?1:dy;
             stickNav=x==0&&y==0&&pad;
             if(stickNav){
                 // Hysteresis keeps a deflected stick on one axis at diagonals.

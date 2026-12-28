@@ -133,7 +133,8 @@ namespace SimGT
                 if(i>1&&i<count)Box(u,y+row-1,w,1,Snow(.096f));
                 var c=id==0?honey:Color.Lerp(pearl,frost,hover);
                 Letter(fixedField?i.ToString("D2"):id==0?"YOU":(i-1).ToString("D2"),u+2,y,53,row,16.5f,c);
-                ModelPhoto(model,u+63-4*hover,y+row*.5f-24,122+8*hover,frost);
+                if(id==0)GaragePortrait(pilot.Row(cupCar,cupVin),u+63-4*hover,y+row*.5f-24,122+8*hover,frost,CupSlot);
+                else ModelPhoto(model,u+63-4*hover,y+row*.5f-24,122+8*hover,frost);
                 var m=Model.All[model];
                 float h=y+row*.5f-26;
                 if(id==0)DriverLabel(pilot.card.name+"    /    "+m.make,u+211,h,356,24,14.7f,honey);
@@ -181,7 +182,7 @@ namespace SimGT
             int row=pilot.Row(cupCar,cupVin);
             float arrive=EaseOut((interfaceClock-entryStamp)/.31f);
             Box(78,711,945,1,Snow(.24f));
-            ModelPhoto(cupCar,76-18*(1-arrive),732,220,Snow(.36f+.64f*arrive));
+            GaragePortrait(row,76-18*(1-arrive),732,220,Snow(.36f+.64f*arrive),CupSlot);
             PPBadge(fieldPP[0].ToString("F2"),175-18*(1-arrive),806,true,1.08f);
             var model=Model.All[cupCar];
             Letter(model.make+"    /    "+model.code,318,727,324,28,15.5f,honey);

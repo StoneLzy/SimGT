@@ -92,7 +92,10 @@ namespace SimGT
                 RouteDial(Venue,indicated,a);
             }else{
                 int id=factoryRun?catalogueCar.car:pilot.car;
-                if(a>.002f)ModelPhoto(id,1276+45*(1-a),418,418,Snow(a));
+                if(a>.002f){
+                    if(factoryRun)ModelPhoto(id,1276+45*(1-a),418,418,Snow(a));
+                    else GaragePortrait(pilot.Parked,1276+45*(1-a),418,418,Snow(a));
+                }
                 Letter(Model.All[id].make,1290,623,391,47,21,Snow(.9f*a),Align.C);
             }
             opacity=keep;

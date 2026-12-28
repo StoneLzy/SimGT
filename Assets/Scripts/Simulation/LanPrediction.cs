@@ -55,13 +55,55 @@ namespace SimGT
         internal int Ticks{get;private set;}
         internal int Replayed{get;private set;}
         internal int Corrections{get;private set;}
-        internal V2 Offset{get;private set;}
+        V2 residual,correctionVelocity,fractionalTravel;
+        internal V2 Offset=>residual+fractionalTravel;
         internal float Heading{get;private set;}
+        // Road-relative presentation keeps the actual spring and damper
+        // simulation intact. Correcting XZ alone leaves the chase camera at
+        // the old elevation every time a late input acknowledgement arrives.
+        internal struct Ride
+        {
+            internal float height,pitch,roll,station,rise;
+            internal bool ready;
+            V2 last;
+            float displacement;
+            internal void Fit(Vehicle car,V2 offset,float heading,float dt){
+                V2 forward=V2.Heading(car.yaw+heading);
+                V2 at=car.position+offset+(car.Forward-forward)*car.bodyCenter;
+                station=car.road.Project(at,car.s,out float d,out var surface);
+                float ground=surface.Elevation(d);
+                float source=car.current.Elevation(car.d);
+                // Filter the suspension residual, never the climb itself.
+                // Reset on recovery and preserve the onset of sharp kerbs.
+                float relative=car.height-source;
+                float step=(at-last).Length;
+                bool cut=!ready||dt>.16f||step>2+dt*car.Speed||Math.Abs(relative-displacement)>.18f;
+                float gain=cut?1:1-MathF.Exp(-dt*(car.rumble>.08f||car.impact>.3f?68:34));
+                float bank=-surface.Crossfall(d),grade=surface.Longitudinal(d);
+                float across=forward.Dot(surface.t.Right),along=forward.Dot(surface.t);
+                float risePitch=grade*along+bank*across;
+                float riseRoll=bank*along-grade*across;
+                float rawAlong=car.Forward.Dot(car.current.t),rawAcross=car.Forward.Dot(car.current.t.Right);
+                float rawGrade=car.current.Longitudinal(car.d),rawBank=-car.current.Crossfall(car.d);
+                float p=car.pitch+risePitch-(rawGrade*rawAlong+rawBank*rawAcross);
+                float r=car.roll+riseRoll-(rawBank*rawAlong-rawGrade*rawAcross);
+                pitch=Lerp(pitch,p,gain);roll=Lerp(roll,r,gain);
+                displacement=Lerp(displacement,relative,gain);
+                height=ground+displacement;rise=ground-source;ready=true;last=at;
+            }
+        }
+        readonly Ride[] rides=new Ride[LanRoom.Seats+LanRoom.MaxBots];
+        internal Ride Surface(int i)=>rides[i];
+        void RoadPose(Session race,float dt){
+            for(int i=0;i<race.field.Length;i++)
+                rides[i].Fit(race.field[i].car,i==0?Offset:default,i==0?Heading:0,dt);
+        }
         readonly LanTraffic traffic=new LanTraffic();
         float fraction;
         int applied,wetTick;
         internal void Reset(){
-            Ticks=Replayed=applied=Corrections=wetTick=0;fraction=Heading=0;traffic.Reset();Offset=default;
+            Array.Clear(rides,0,rides.Length);
+            Ticks=Replayed=applied=Corrections=wetTick=0;fraction=Heading=0;traffic.Reset();residual=correctionVelocity=fractionalTravel=default;
         }
         void WetLine(Session race){
             if(race.paths==null||race.Classified||race.player.done)return;
@@ -78,14 +120,14 @@ namespace SimGT
         internal void Drive(Session race,LanRoom room,LanSnapshot a,LanSnapshot b,float blend,Command cmd,float dt){
             var car=race.player.car;
             bool repeat=applied==b.serial;
-            V2 before=car.Mid+Offset;
+            V2 before=car.Mid+residual;
             float oldYaw=car.yaw+Heading;
             bool rolling=applied!=0&&Ticks>0;
             b.Apply(race,room,a,blend,true,repeat);
             if(b.countdown<=0)WetLine(race);
             applied=b.serial;
             if(race.player.done){
-                Offset=default;Heading=0;traffic.Draw(race,room,b,dt,0,default,0);return;
+                residual=correctionVelocity=fractionalTravel=default;Heading=0;traffic.Draw(race,room,b,dt,0,default,0);RoadPose(race,dt);return;
             }
             if(b.countdown>0){
                 // Do not wait for the pedal round trip on the grid.
@@ -112,15 +154,28 @@ namespace SimGT
                 V2 error=before-car.Mid;
                 float turn=WrapAngle(oldYaw-car.yaw);
                 if(rolling&&error.Sq<9&&Math.Abs(turn)<.4f){
-                    Offset=error;Heading=turn;
-                }else{Offset=default;Heading=0;}
+                    residual=error;Heading=turn;
+                }else{residual=correctionVelocity=default;Heading=0;}
             }
             float decay=MathF.Exp(-dt*(car.impact>.6f?34f:14f));
             // A rear impact can change a car's velocity on the host several
             // frames before the guest knows. Apply that velocity now, but
             // amortise the short positional correction over the next frames.
-            Offset*=MathF.Max(decay,1-18*dt/MathF.Max(.001f,Offset.Length));
-            Heading*=decay;
+            // A delayed acknowledgement can move the baseline by an entire
+            // display frame. A first-order blend converts that directly into
+            // a kick, most visible when the two bumpers meet. Preserve the
+            // convergence velocity between packets, never physics velocity.
+            float omega=car.impact>.6f?36:19;
+            float follow=MathF.Exp(-omega*dt);
+            V2 slope=correctionVelocity+residual*omega;
+            V2 next=(residual+slope*dt)*follow;
+            correctionVelocity=(correctionVelocity-slope*(omega*dt))*follow;
+            float rate=car.impact>.6f?16:3.3f;
+            if((next-residual).Sq>Sq(rate*dt)){
+                correctionVelocity=(next-residual).Unit*rate;
+                next=residual+correctionVelocity*dt;
+            }
+            residual=next;Heading*=decay;
             cmd.autoDriver=false;cmd.cornerTrim=0;
             fraction+=Clamp(dt,0,.1f);
             while(fraction>=Step){
@@ -129,8 +184,10 @@ namespace SimGT
                 car.Tick(cmd);
                 Ticks++;fraction-=Step;
             }
+            fractionalTravel=car.velocity*fraction;
             float lead=Clamp(Ticks-b.ack,0,MaxReplay)*Step+fraction;
             traffic.Draw(race,room,b,dt,lead,Offset,Heading);
+            RoadPose(race,dt);
         }
     }
 }

@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.1.0"><strong>单机版 v2.1.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/tag/online-v0.1.0"><strong>联机预览 v0.1.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Trailer-1080p60.mp4">宣传片 1080p60</a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Preview-480p.mp4">手机预览</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>
+  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.1.0"><strong>稳定版 v2.1.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.2.0-beta"><strong>单机与联机 v2.2.0 Beta</strong></a>&ensp;·&ensp;<a href="Docs/Combined.md">联机指南</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>
 </p>
 
 SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在富士练漂移，跟随幽灵车找出一圈里丢掉的半秒，也可以坐上指挥席，为一场天气多变的 GT 比赛安排进站。
@@ -17,7 +17,7 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 
 ## 下载安装
 
-要和远方的朋友同场比赛，请另下 **[SimGT Online v0.1.0 联机预览](https://github.com/StoneLzy/SimGT/releases/tag/online-v0.1.0)**。最多 4 名玩家，可另加 0 到 4 名 AI 车手。大家使用同一版联机包，在「联机大厅」输入房间码即可加入。详见[联机指南](Docs/Online.md)。
+**和朋友一起玩**　下载 [v2.2.0 Beta 预发布版](https://github.com/StoneLzy/SimGT/releases/tag/v2.2.0-beta)，所有人使用同一版。单机和联机共用一个程序，首次启动优先读取稳定版的车库，进度另存。详见[安装和组队指南](Docs/Combined.md)。
 
 **单机版 v2.1.0** 请下载下方对应平台的两份文件。 运行游戏无需安装 Unity 或 Blender。想核对下载是否完整，可以查看 [SHA-256 校验值](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SHA256SUMS.txt)。
 
@@ -39,13 +39,13 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 
 建议使用 macOS 13 或更高版本。应用采用本地签名，未经 Apple 公证。Mac 版可选用本机的「音乐」App 播放和控制 Apple Music。
 
-> 单机版对应内部版本 **4.2.0（Build 420）**。首次启动会尝试复制上一版的车手资料和个人幽灵记录，保留原存档。联机版单独安装、单独存档。
+> 稳定版 v2.1.0 对应内部版本 4.2.0。下文的联机功能需要 v2.2.0 Beta。旧版 [Online v0.1.0](https://github.com/StoneLzy/SimGT/releases/tag/online-v0.1.0) 仅供旧客户端互联。
 
-## 这次更新
+## v2.2.0 Beta 更新
 
-- **Toyota GR Supra RZ（A90）** 加入车库。轮圈可单独选表面质感，换胎时能看见胎纹变化，改装和涂装后的车也会更新缩略图。
-- **键盘驾驶** 仍用 WASD。轻点 S 可以轻刹，持续按住逐渐加大制动力，左右转向也有过渡。自动换挡时的异常转速回冲已修正。
-- **画面设置** 默认使用 SDR，可在游戏内调亮度或在兼容的显示器上开启 HDR。黄昏与夜赛的光束从灯罩向前展开。
+- 单机与联机共用一个程序，首页保留独立的赛事中心和联机大厅。冲刺赛、自由练习和四站锦标赛都能设置组别与 PP 范围。
+- 可以使用车库里的改装与涂装，也可以免费借用符合规则的原厂车。赛事选车图会随车辆外观更新。
+- 改善客机在坡道上的垂直抖动。仪表分开显示常规制动和手刹，键盘可以对调 S 和空格。
 
 ## 从第一圈开始
 
@@ -78,16 +78,16 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 
 再把东京调成[雨夜](Docs/Media/Light/TokyoStorm.png)。右下角的天气预报告诉你未来 30、60、120 秒的雨势，「路面积水」显示车轮下的实际水量。雨停后路面还要一段时间才会干，可以结合积水和「建议用胎」决定哪一圈进站换回干胎。
 
-## 联机预览
+## 联机大厅 · v2.2.0 Beta
 
-在「车手资料」改好昵称后，打开「联机大厅 → 房间码」。房主创建房间并分享房间码，朋友加入后即可发车。每个人都能在本机立即操作自己的车，房主负责 AI、碰撞与比赛结果。
+在「车手资料」设置昵称。房主选择冲刺赛、自由练习或四站锦标赛，设定车型组别、PP 范围和用车规则，再选车、创建房间和分享邀请。朋友点击「加入房间」，粘贴邀请后选车并准备。每场支持 2 至 4 名玩家，另可添加最多 4 名 AI。
 
 发车后，视野内的近车上方会显示车手名。可在「设置 → 视角与赛道」分别调整单机和联机名牌。房间码连接依赖 Unity 中继，玩家无需注册 Unity 账号，也可以使用[局域网或 Tailscale](Docs/DirectNetworks.md)。
 
 ## 操作速查
 
 - **菜单与发车**　方向键或十字键移动，键盘 `Q / E` 或手柄 `LB / RB` 切换标签。在发车设定中按 `Enter` 或手柄 `X` 快速发车。
-- **键盘驾驶**　`W / S` 加速和制动，`A / D` 转向，`E / Q` 升降挡，空格拉手刹。`C` 切换镜头，`L` 开关近光灯。移动鼠标环顾，`Z` 回正。
+- **键盘驾驶**　`W / S` 加速和制动，`A / D` 转向，`E / Q` 升降挡，空格拉手刹。Beta 可在「按键与操作」互换 S 和空格。`C` 切换镜头，`L` 开关近光灯。移动鼠标环顾，`Z` 回正。
 - **Xbox 手柄**　左摇杆转向，`RT / LT` 线性加速和制动，`RB / LB` 升降挡，`A` 拉手刹。`Y` 切换镜头，右摇杆环顾，按下回正。
 - **驾驶辅助**　在「设置 → 驾驶辅助」选择「均衡」起步，再分别调整弯道转向、入弯减速、辅助线和制动区提示。驾照考核会暂停弯道转向与减速辅助。
 - **天气与进站**　按 `M` 或手柄 `L3 + ↓` 调整天气雷达范围。直接驶入维修区，换胎期间仍可取消加油，开始加油后也可提前停止。
@@ -95,12 +95,12 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 
 ## 从源码构建
 
-在首次用 Unity **6000.6.0f1** 打开项目前，从仓库根目录执行以下命令。脚本会单机版 v2.1.0 的模型包和环境包，核对每个文件的校验值，保留已经修改过的本地文件。
+在首次用 Unity **6000.6.0f1** 打开项目前，从仓库根目录执行以下命令。脚本会下载单机版 v2.1.0 的模型包和环境包，核对每个文件的校验值，保留已经修改过的本地文件。
 
 ```sh
 python3 Tools/restore.py
 ```
 
-Windows 也可使用 `py -3 Tools/restore.py`。资源恢复后打开 `Assets/Scenes/Club.unity`，从 **SimGT** 菜单选择目标平台。离线恢复、命令行构建和目录说明见[开发指南](Docs/Development.md)。
+Windows 也可使用 `py -3 Tools/restore.py`。资源恢复后打开 `Assets/Scenes/Club.unity`，要生成合并版，从 **SimGT → Build Combined** 选择目标平台。离线恢复、命令行构建和目录说明见[开发指南](Docs/Development.md)。
 
 SimGT 是独立制作的非商业项目。车型、商标和第三方素材的权利与许可见[署名与许可](NOTICE.md)和[素材来源](Docs/Sources.md)。

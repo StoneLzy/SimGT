@@ -90,6 +90,10 @@ namespace SimGT
             }
             var streets=JsonUtility.FromJson<Coast>(Resources.Load<TextAsset>("Travel/Coast").text);
             foreach(var m in streets.markers)markers.Add(m.id,new Vector3(m.point[0],m.point[2],m.point[1]));
+#if SIMGT_ONLINE
+            markers["Online"]=markers["School"];
+            markers["School"]=Vector3.Lerp(markers["Race"],markers["Archive"],.47f);
+#endif
             var source=VFX.Package("Aerial");
             int id=0;
             foreach(var road in streets.roads){

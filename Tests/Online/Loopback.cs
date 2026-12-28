@@ -104,9 +104,14 @@ static partial class Loopback
             host.Close("");Pump(3);Check(!r[1].Active&&!r[2].Active,"host leave");
             Console.WriteLine("LAN "+checks+" checks passed");
         }finally{foreach(var room in r)room.Dispose();}
+        RuleChecks(port);
+        Paddock(port,RoomEvent.Sprint,false);
+        Paddock(port,RoomEvent.Free,true);
+        Paddock(port,RoomEvent.Championship,true);
         FullLap(port);
         FullLap(port,4);
         Impairment(port);
+        Impairment(port,false,true,uphill:true);
         foreach(bool hit in new[]{false,true})
             foreach(bool jitter in new[]{false,true})Impairment(port,hit,jitter);
     }

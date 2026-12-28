@@ -47,8 +47,11 @@ namespace SimGT
         bool inspecting;
         int inputEntry=-1;
         int award;
-        public const string OnlineVersion="0.1.0";
-#if SIMGT_ONLINE
+        public const string OnlineVersion="0.1.0",CombinedVersion="4.3.0";
+#if SIMGT_COMBINED
+        public const string Version=CombinedVersion;
+        public const string ReleaseVersion="2.2.0 Beta";
+#elif SIMGT_ONLINE
         public const string Version=OnlineVersion;
         public const string ReleaseVersion=OnlineVersion;
 #else
@@ -379,7 +382,7 @@ namespace SimGT
             bool choosingService=page==Page.Run&&Player.Guided&&!race.demo;
             bool relativeView=page==Page.Run&&!choosingService&&(!race.directing||!hud&&Lens.CanLook())||page==Page.Playback&&hidden&&Lens.CanLook();
             if(!inspecting)controls.DrivePointer(relativeView&&Application.isFocused);
-            controls.Read(dt,pilot.pad,page==Page.Setup,page==Page.Playback,inspecting);
+            controls.Read(dt,pilot.pad,page==Page.Setup,page==Page.Playback,inspecting,pilot.photoShortcut,pilot.spaceBrake);
             if(inspecting&&suite=="orbit")InjectSight(ref dt);
             if(controls.padLost&&!leaving
 #if SIMGT_ONLINE
@@ -432,6 +435,9 @@ namespace SimGT
                 else if(page==Page.Garage)NavigateGarage();
             }
             if(page==Page.Busy)return;
+            // The map and timetable cameras return early. Service their
+            // visible thumbnails before taking either shortcut.
+            if(!InEvent)TickGaragePortraits();
             if(MapCamera(dt))return;
             if(!InEvent&&ScheduleCamera())return;
             if(InEvent){
@@ -489,7 +495,6 @@ namespace SimGT
                 if(inspecting&&suite=="emblems"&&page==Page.Showcase)InspectEmblem();
                 if(inspecting&&suite=="lampscope"&&page==Page.Showcase)LampStudyView();
                 sound.Quiet(Volume);
-                TickGaragePortraits();
             }
             if(FramePacer.measuring)frameTrace.End();
         }

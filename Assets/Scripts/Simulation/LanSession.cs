@@ -13,6 +13,30 @@ namespace SimGT
             int[] cars=new int[lan.Total];
             for(int i=0;i<lan.Count;i++)cars[i]=lan.Car(i);
             if(lan.Bots==0)return cars;
+            if(lan.Rules.Code!=0){
+                float aim=new Spec(lan.Tune(0)).PP;
+                for(int k=lan.Count;k<cars.Length;k++){
+                    float best=float.MaxValue;
+                    for(int j=0;j<Model.All.Length;j++){
+                        if(!lan.Rules.LoanAllowed(j,lan.Cup))continue;
+                        float cost=Math.Abs(EntryList.StockPP(j)-aim);
+                        for(int i=0;i<k;i++)if(cars[i]==j)cost+=1500;
+                        if(cost<best){best=cost;cars[k]=j;}
+                    }
+                }
+                return cars;
+            }
+            var group=Championship.Get(lan.Cup);
+            if(lan.Touring&&!group.Open){
+                int candidate=0;
+                for(int i=lan.Count;i<cars.Length;i++){
+                    int tries=0;
+                    while(tries++<group.models.Length&&Array.IndexOf(cars,group.models[candidate],0,i)>=0)
+                        candidate=(candidate+1)%group.models.Length;
+                    cars[i]=group.models[candidate];candidate=(candidate+1)%group.models.Length;
+                }
+                return cars;
+            }
             // Roster includes the host's own model. Even if every other
             // human selected a near match there are enough unused entries.
             int[] candidates=EntryList.Roster(cars[0],0,cars.Length);
@@ -30,7 +54,7 @@ namespace SimGT
             if(lan.Total!=field.Length||lan.Slot<0)throw new InvalidOperationException("Room size changed");
             room=lan;
             int[] models=LanLineup(lan);
-            float target=lan.Bots>0?EntryList.Target(lan.Tune(0),0):0;
+            float target=lan.Bots>0?EntryList.Target(lan.Tune(0),lan.Cup):0;
             int hostBox=Math.Min(field.Length-1,4);
             for(int i=0;i<field.Length;i++){
                 int k=room.Index(i);
@@ -41,9 +65,16 @@ namespace SimGT
                 float pos=road.GridLine-7-road.GridPitch*box;
                 var point=road.At(pos).p;
                 if(i!=0){
-                    var t=(bot?EntryList.Opponent(models[k],k,target,Sky.Day,0):room.Tune(k)).ForWeather(sky);
+                    var t=(!bot?room.Tune(k):lan.Rules.Code!=0?Setup.Factory(models[k]):
+                        EntryList.Opponent(models[k],k,target,Sky.Day,lan.Cup)).ForWeather(sky);
                     int dry=t.tyre;
-                    if(bot)t.tyre=Weather.GridTyre(sky,dry);
+                    if(bot){
+                        t.tyre=Weather.GridTyre(sky,dry);
+                        if(lan.Rules.Code!=0){
+                            t.paint=(k*5)%9;t.number=12+k*9;
+                            if(t.tyre!=dry&&!lan.Rules.Allows(t,lan.Cup))t.tyre=dry;
+                        }
+                    }
                     var aids=bot?new Assists{stability=3,tc=3}:room.Aid(k);
                     var v=new Vehicle(road,t,aids,Weather.Film(sky,0,point.x,point.z)){paths=paths};
                     string name=bot?LanBotName(k):room.Name(k);

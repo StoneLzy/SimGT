@@ -6,18 +6,21 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
-        static readonly string[] Stations={"Race","Garage","Dealer","Works","Cups","Photo","Livery","Archive","School","Salon"};
+        static readonly string[] Stations={"Race","Garage","Dealer","Works","Cups","Photo","Livery","Archive","School","Salon"
 #if SIMGT_ONLINE
-        const string EventLabel="联机大厅",EventHeading="SIMGT ONLINE";
-#else
-        const string EventLabel="赛事中心",EventHeading="WORLD CIRCUITS";
+            ,"Online"
 #endif
-        static readonly string[] Places={EventLabel,"车库","汽车展厅","改装工坊","锦标赛","摄影棚","涂装中心","圈速档案","驾照学院","改装车商店"};
-        static readonly string[] Quarters={EventHeading,"GARAGE","MOTOR GALLERY","WORKS","CHAMPIONSHIPS","PHOTO STUDIO","LIVERY STUDIO","RECORDS","DRIVING ACADEMY","TUNER COLLECTION"};
+        };
+        static readonly string[] Places={"赛事中心","车库","汽车展厅","改装工坊","锦标赛","摄影棚","涂装中心","圈速档案","驾照学院","改装车商店","联机大厅"};
+        static readonly string[] Quarters={"WORLD CIRCUITS","GARAGE","MOTOR GALLERY","WORKS","CHAMPIONSHIPS","PHOTO STUDIO","LIVERY STUDIO","RECORDS","DRIVING ACADEMY","TUNER COLLECTION","ONLINE LOBBY"};
         static readonly Vector2[] MapFlags={
             new Vector2(-116,-86),new Vector2(0,-81),new Vector2(2,-93),new Vector2(6,-85),
             new Vector2(0,-87),new Vector2(-57,59),new Vector2(-12,-90),new Vector2(-12,-86),
+#if SIMGT_ONLINE
+            new Vector2(122,-122),new Vector2(12,59),new Vector2(62,-86)};
+#else
             new Vector2(62,-86),new Vector2(12,59)};
+#endif
         static readonly Color azure=VFX.Hex(0x217bfd),lagoon=VFX.Hex(0x66c6ff),gold=VFX.Hex(0xffcd65),
             signal=VFX.Hex(0xf54637),midnight=VFX.Hex(0x071425),pearl=VFX.Hex(0xeaf2fc);
         readonly Dictionary<string,Texture2D> insignia=new Dictionary<string,Texture2D>(64);
@@ -85,10 +88,9 @@ namespace SimGT
         void Arrive(){
             TravelReset();
             switch(place){
-#if SIMGT_ONLINE
-                case 0:Change(Page.Lobby,1);break;
-#else
                 case 0:WorldOverview(true);break;
+#if SIMGT_ONLINE
+                case 10:OpenLobby();break;
 #endif
                 case 1:Change(Page.Garage,1);break;
                 case 2:OpenDealer();break;
@@ -149,7 +151,7 @@ namespace SimGT
             accent.a=strength;
             float swing=Mathf.Sin(beat*Mathf.PI);
             float settle=Mathf.Sin(beat*2*Mathf.PI)*swing;
-            if(j!=2&&j!=3&&j!=8&&j!=9)LocationGlyph(j,x,y,size,ink);
+            if(j!=2&&j!=3&&j!=8&&j!=9&&j!=10)LocationGlyph(j,x,y,size,ink);
             switch(j){
                 case 0:{
                     float breadth=1-.16f*settle;
@@ -174,6 +176,16 @@ namespace SimGT
                 case 8:
                     LocationGlyph(18,x,y,size,ink,50*settle);
                     LocationGlyph(28,x,y,size,accent,50*settle);break;
+                case 10:
+                    // Three busts, with the central driver raised on focus.
+                    for(int i=-1;i<=1;i++){
+                        float r=size*(i==0?.101f:.078f),px=x+i*size*.236f;
+                        float py=y-size*(i==0?.171f+.036f*swing:.068f);
+                        Color c=i==0?accent:ink;
+                        Pill(px-r,py-r,2*r,2*r,c);
+                        Pill(px-r*1.42f,py+1.42f*r,r*2.84f,r*1.86f,c);
+                    }
+                    break;
                 case 9:
                     LocationGlyph(19,x,y+size*.042f*settle,size,ink);
                     LocationGlyph(29,x,y+size*.042f*settle,size,A(accent,1-.71f*swing));break;
@@ -247,6 +259,7 @@ namespace SimGT
                 5=>Current.code+"     /     全景赏车",
                 6=>"车漆、拉花与轮圈配色",
                 8=>StudyProgress(),
+                10=>"好友同场     /     冲刺赛、自由练习、锦标赛",
                 9=>Edition.Groups.Length+" 个系列     /     改装整车与专属套件",
                 _=>"有效圈 "+pilot.cleanLaps+"     /     总里程 "+pilot.kilometres.ToString("N1")+" km"
             };

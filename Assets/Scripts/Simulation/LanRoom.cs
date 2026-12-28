@@ -22,15 +22,16 @@ namespace SimGT
         void Send(IPEndPoint peer,byte[] bytes,int length);
     }
 
-    internal sealed class LanRoom : IDisposable
+    internal sealed partial class LanRoom : IDisposable
     {
         internal const int Seats=4, MaxBots=4, MaxPacket=1200;
-        const uint Magic=0x02475453;
-        enum Kind:byte { Hello, Challenge, Join, Roster, Input, Frame, Bye, Full }
+        const uint Magic=0x04475453;
+        enum Kind:byte { Hello, Challenge, Join, Roster, Input, Frame, Bye, Full, Pick, Art }
         sealed class Person
         {
             internal IPEndPoint endpoint;
-            internal ulong ticket,nonce;
+            internal ulong ticket,nonce,design;
+            internal bool confirmed,loan;
             internal double seen;
             internal int sequence,firstTick,steps,consumed;
             internal string name;
@@ -64,7 +65,7 @@ namespace SimGT
         public bool ViaRelay=>link!=null;
         public bool Connected=>Active&&Slot>=0&&(link==null||link.Ready);
         public bool Racing{get;private set;}
-        public bool CanStart=>Connected&&Host&&!Racing&&Count>=2;
+        public bool CanStart=>Connected&&Host&&!Racing&&Count>=2&&EveryoneReady;
         public int Count{get;private set;}
         public int Bots{get;private set;}
         public int Total=>Count+Bots;
@@ -83,6 +84,8 @@ namespace SimGT
         public int Car(int i)=>(uint)i<Count?seats[i].tune.car:-1;
         internal int Index(int i)=>i==0?Slot:i==Slot?0:i;
         internal bool Gone(int i)=>i<0||i>=Total||i<Count&&seats[i].gone;
+        // Read-only preview during staging. The race receives a deep copy.
+        internal Setup Preview(int i)=>seats[i].tune;
         internal Setup Tune(int i)=>seats[i].tune.Copy();
         internal Assists Aid(int i)=>seats[i].aids.Copy();
         internal bool Running=>Racing&&loaded&&(Host?PeersLoaded:head>=0);
@@ -107,10 +110,18 @@ namespace SimGT
         }
         internal void Open(string ip,int port,int tracks,int track,int laps,Sky weather,DayPart period,
             string name,Setup selected,Assists aids,double now,int bots=0,int difficulty=2,
-            IRoomLink route=null,string local=null){
+            IRoomLink route=null,string local=null,RoomEvent mode=RoomEvent.Sprint,
+            bool garage=false,int cup=0,bool chooseOnJoin=false,RoomRules rules=default,bool loan=false){
             Close("");
             link=route;
             Host=ip==null;
+            Mode=Host?mode:RoomEvent.Sprint;Garage=Host&&garage;Round=0;pickPending=false;
+            Cup=Touring?Limit(cup,0,Championship.All.Length-1):0;Rules=Host?rules:default;
+            Array.Clear(Points,0,Points.Length);
+            foreach(var b in art){b.key=0;b.marks=null;b.pieces=0;}
+            if(Host&&(!Rules.Valid||!Eligible(selected,loan)||Rules.Loans(Cup)==0)){
+                Close("请检查车型组别、PP 范围和可借车辆",false);return;
+            }
             if(port<1024||port>65535||tracks<1||tracks>255){Close("端口范围 1024 – 65535",false);return;}
             IPAddress address=IPAddress.Any;
             if(!Host&&(!DirectNetworks.Valid(ip)||!IPAddress.TryParse(ip,out address))){Close("请输入有效的 IPv4 地址",false);return;}
@@ -129,7 +140,10 @@ namespace SimGT
                 var t=Setup.Factory(selected.car);
                 t.paint=Limit(selected.paint,0,23);t.finish=Limit(selected.finish,0,4);
                 t.enamel=Limit(selected.enamel,0,0x1000000);t.pearl=Limit(selected.pearl,0,0x1000000);
-                me=new Person{name=Driver(name),nonce=Fresh(),tune=t,aids=aids.Copy()};
+                if(Garage&&!loan){t=selected.Copy();t.NormaliseSpec();}
+                else if(loan)t=Setup.Factory(selected.car);
+                me=new Person{name=Driver(name),nonce=Fresh(),tune=t,aids=aids.Copy(),
+                    confirmed=Host||!chooseOnJoin,loan=Host&&(loan||!Garage),design=t.Layers==0?0:Fresh()};
                 opened=lastHeard=now;nextSend=nextRoster=0;
                 courseCount=tracks;sequence=lastPacket=0;head=-1;Array.Clear(pending,0,pending.Length);
                 prediction.Reset();LargestPacket=0;WaitingForHost=false;
@@ -140,7 +154,7 @@ namespace SimGT
                     Bots=Limit(bots,0,MaxBots);Difficulty=Limit(difficulty,0,Session.Levels-1);
                     Seed=(int)(me.nonce&0x3fffffff)|1;
                     Course=Limit(track,0,tracks-1);Laps=Limit(laps,1,12);Weather=weather;Period=period;
-                    Status="等待车手加入";
+                    ConfigureRound();Status="等待车手加入";
                 }else Status="正在连接房主…";
             }catch(SocketException e){Close(e.SocketErrorCode==SocketError.AddressNotAvailable?
                 "网卡已断开，请刷新地址":Host?"房主端口已占用，请关闭重复房间":"无法打开网络连接",false);}
@@ -198,8 +212,10 @@ namespace SimGT
             var a=person.aids;
             writer.Write((byte)a.tc);writer.Write((byte)a.stability);writer.Write((byte)a.steer);
             writer.Write(a.abs);writer.Write(a.automatic);
+            writer.Write((byte)((person.confirmed?1:0)|(person.loan?2:0)));writer.Write(person.design);
+            WriteBuild(writer,t);
         }
-        bool ReadPerson(Person p){
+        bool ReadPerson(Person p,int index=-1,bool keepBuild=false){
             int length=reader.ReadByte();
             if(length<1||length>16)return false;
             char[] n=new char[length];
@@ -212,14 +228,30 @@ namespace SimGT
             var a=new Assists{tc=reader.ReadByte(),stability=reader.ReadByte(),steer=reader.ReadByte(),
                 abs=reader.ReadBoolean(),automatic=reader.ReadBoolean()};
             if(a.tc>3||a.stability>3||a.steer>3)return false;
+            int flags=reader.ReadByte();if(flags>3)return false;
+            p.confirmed=(flags&1)!=0;p.loan=(flags&2)!=0;p.design=reader.ReadUInt64();
+            ReadBuild(reader,t);
+            if(p.design!=0){
+                if(index<0||!keepBuild||p.loan||art[index].key!=p.design||!art[index].Complete)return false;
+                t.marks=(Mark[])art[index].marks.Clone();
+            }
+            if(keepBuild&&p.loan)t=Setup.Factory(id);
+            if(!keepBuild){
+                var stock=Setup.Factory(id);
+                stock.paint=t.paint;stock.finish=t.finish;stock.enamel=t.enamel;stock.pearl=t.pearl;
+                t=stock;
+            }
             p.name=Driver(new string(n));p.tune=t;p.aids=a;return true;
         }
         void Roster(int slot){
             var p=seats[slot];
+            if(Garage)for(int i=0;i<Count;i++)SendArt(seats[i],i,p.endpoint,p.ticket);
             Begin(Kind.Roster,p.ticket);
             writer.Write((byte)slot);writer.Write((byte)Count);writer.Write(Racing);
             writer.Write((byte)Course);writer.Write((byte)Laps);writer.Write((byte)Weather);writer.Write((byte)Period);
             writer.Write((byte)Bots);writer.Write((byte)Difficulty);writer.Write(Seed);
+            writer.Write((byte)Mode);writer.Write(Garage);writer.Write((byte)Cup);writer.Write((byte)Round);writer.Write(Rules.Code);
+            for(int i=0;i<Total;i++)writer.Write((byte)Points[i]);
             for(int i=0;i<Count;i++)WritePerson(seats[i]);
             Send(p.endpoint);
         }
@@ -274,6 +306,7 @@ namespace SimGT
                 }
                 if(index==pending.Length||!ReadPerson(pending[index])||input.Position!=input.Length)return;
                 var newcomer=pending[index];
+                if(Garage||Touring||Rules.Code!=0)newcomer.confirmed=false;
                 // Fresh profiles share a default name. Give each duplicate
                 // an unambiguous race-only suffix without touching its save.
                 string alias=newcomer.name;
@@ -285,8 +318,18 @@ namespace SimGT
             var p=seats[slot];
             if(p.gone||serial<=p.sequence)return;
             if(kind==Kind.Bye){Drop(slot);return;}
-            if(kind==Kind.Input){
-                if(input.Length-input.Position!=11)return;
+            if(kind==Kind.Art&&!Racing&&Garage&&!p.confirmed){ReadArt(slot);return;}
+            if(kind==Kind.Pick&&!Racing){
+                var pick=scratch[slot];
+                // The host derives PP from the accepted parts. Borrowing never
+                // grants a client the ability to modify an event-supplied car.
+                if(p.confirmed||!ReadPerson(pick,slot,Garage)||input.Position!=input.Length||
+                    !Eligible(pick.tune,pick.loan))return;
+                p.loan=!Garage||pick.loan;
+                p.tune=p.loan?Setup.Factory(pick.tune.car):pick.tune;
+                p.aids=pick.aids;p.design=pick.design;p.confirmed=true;nextRoster=0;
+            }else if(kind==Kind.Input){
+                if(input.Length-input.Position!=12||reader.ReadByte()!=Round)return;
                 float x=Clamp(reader.ReadSByte()/127f,-1,1),gas=reader.ReadByte()/255f,stop=reader.ReadByte()/255f;
                 int flags=reader.ReadUInt16();
                 int first=reader.ReadInt32();
@@ -319,16 +362,36 @@ namespace SimGT
             }
             if(me.ticket==0||token!=me.ticket||serial<=lastPacket)return;
             if(kind==Kind.Bye){Close("房主已结束房间",false);return;}
+            if(kind==Kind.Art&&!Racing){ReadArt(0);return;}
             if(kind==Kind.Roster){
                 int slot=reader.ReadByte(),n=reader.ReadByte();bool play=reader.ReadBoolean();
                 int track=reader.ReadByte(),laps=reader.ReadByte(),sky=reader.ReadByte(),period=reader.ReadByte();
                 int bots=reader.ReadByte(),difficulty=reader.ReadByte(),seed=reader.ReadInt32();
                 if(bots>MaxBots||difficulty>=Session.Levels||seed<=0)return;
                 if(n<2||n>Seats||slot<1||slot>=n||track>=courseCount||laps<1||laps>12||sky>7||period>5)return;
-                if(Racing&&(!play||slot!=Slot||n!=Count||track!=Course||Bots!=bots||seed!=Seed))return;
-                if(!Racing){
-                    for(int i=0;i<n;i++)if(!ReadPerson(scratch[i]))return;
-                    if(input.Position!=input.Length||scratch[slot].tune.car!=me.tune.car)return;
+                int mode=reader.ReadByte();bool garage=reader.ReadBoolean();
+                int cup=reader.ReadByte(),round=reader.ReadByte();
+                if(!RoomRules.Decode(reader.ReadUInt32(),out var rules))return;
+                if(Connected&&(Rules.Code!=rules.Code||Cup!=cup||Garage!=garage||mode!=(int)Mode))return;
+                if(mode>(int)RoomEvent.Championship||cup>=Championship.All.Length||round>3||
+                    mode!=(int)RoomEvent.Championship&&(round!=0||cup!=0))return;
+                bool advance=Racing&&MoreRounds&&round==Round+1;
+                if(Racing&&(!play||slot!=Slot||n!=Count||Bots!=bots||seed!=Seed||mode!=(int)Mode||
+                    Cup!=cup||Garage!=garage||!advance&&(track!=Course||round!=Round)))return;
+                if(!Racing||advance){
+                    if(!Racing&&round!=0)return;
+                    long points=input.Position;input.Position+=n+bots;
+                    for(int i=0;i<n;i++){
+                        if(!ReadPerson(scratch[i],i,garage)||play&&!scratch[i].confirmed)return;
+                        if(scratch[i].confirmed&&!(garage&&!scratch[i].loan?
+                            rules.Allows(scratch[i].tune,cup):rules.LoanAllowed(scratch[i].tune.car,cup)))return;
+                    }
+                    if(input.Position!=input.Length)return;
+                    if(advance)ResetRound(now);
+                    Mode=(RoomEvent)mode;Cup=cup;Garage=garage;Round=round;Rules=rules;
+                    input.Position=points;
+                    for(int i=0;i<n+bots;i++)Points[i]=reader.ReadByte();
+                    if(scratch[slot].confirmed)pickPending=false;
                     for(int i=0;i<n;i++){
                         var swap=seats[i];seats[i]=scratch[i];scratch[i]=swap??new Person();
                     }
@@ -408,6 +471,11 @@ namespace SimGT
                         me.ticket=0;opened=now;Begin(Kind.Hello,me.nonce);
                     }else{Begin(Kind.Join,me.ticket);WritePerson(me);}
                     Send(server);nextSend=now+.31;
+                }else if(AwaitingPick){
+                    if(now>=nextSend){
+                        SendArt(me,Slot,server,me.ticket);
+                        Begin(Kind.Pick,me.ticket);WritePerson(me);Send(server);nextSend=now+.25;
+                    }
                 }else if(Connected&&!loaded)Submit(default,false,false,now);
             }
         }
@@ -422,7 +490,7 @@ namespace SimGT
             me.cmd=c;me.recover=recover;
             if(now<nextSend&&!recover&&!shift&&lights==me.lights)return;
             me.lights=lights;
-            Begin(Kind.Input,me.ticket);
+            Begin(Kind.Input,me.ticket);writer.Write((byte)Round);
             writer.Write((sbyte)Math.Round(Clamp(c.steer,-1,1)*127));writer.Write((byte)Math.Round(Sat(c.throttle)*255));
             writer.Write((byte)Math.Round(Sat(c.brake)*255));
             writer.Write((ushort)((c.handbrake>0?1:0)|(c.up?2:0)|(c.down?4:0)|(c.keyboard?8:0)|(c.analog?16:0)|

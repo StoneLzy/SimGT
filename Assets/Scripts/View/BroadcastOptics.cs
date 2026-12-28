@@ -15,7 +15,7 @@ namespace SimGT
         internal int ProgrammeSeed=>BroadcastSeed>=0?BroadcastSeed:
             rig.field==null?1:(programmeSalt^RuntimeHelpers.GetHashCode(rig.field))&int.MaxValue|1;
 
-        internal enum Framing:byte { Standard, Approach, Departure, Portrait, Panorama, Pair }
+        internal enum Framing:byte { Standard, Approach, Departure, Portrait, Panorama, Pair, Tripod, Pass }
         struct Mount
         {
             public int first,span;
@@ -141,20 +141,97 @@ namespace SimGT
             }
         }
 
-        // Track a particular opponent through the pass. Let the framing
-        // return to the selected car as they separate, never snap to whoever
-        // happens to be nearest on a single sample.
-        static Vector3 PairAim(Replay tape,int rival,float time,float window,CarPose car,Vector3 eye){
-            float radius=Mathf.Min(window,.204f);
-            Vector3 p=tape.At(time,rival).pose.center;
-            Vector3 a=tape.At(time-radius,rival).pose.center,b=tape.At(time+radius,rival).pose.center;
-            Vector3 relative=p-car.center+(a+b-2*p)*.16f;
-            float weight=SMath.Smooth((18f-relative.magnitude)/10.7f);
-            var line=(car.center-eye).normalized;
-            Vector3 offset=relative-Vector3.Dot(line,relative)*line;
-            weight*=SMath.Smooth((8.52f-offset.magnitude)/4.41f);
-            offset.y=Mathf.Clamp(offset.y,-.43f,.43f);
-            return Vector3.ClampMagnitude(offset*.4f,1.31f)*weight;
+        // Look down the actual racing line before committing to a fixed lens.
+        // A straight approach can use a locked head; a crossing needs a pan.
+        // In either case the car grows in the frame as it comes towards us.
+        void StagePass(ref Shot shot,Replay tape,int id,int first,int stop,uint key){
+            if(shots.Count>0&&shots[shots.Count-1].framing is Framing.Tripod or Framing.Pass)return;
+            var car=rig.field[id];
+            var box=car.MotionBounds;
+            Vector3 eye=shot.lens;
+            Vector3 Point(int i)=>FollowPoint(tape.samples[i%Replay.capacity*tape.cars+id].pose,car.model)-eye;
+            Vector3 initial=Point(first),final=Point(stop-1);
+            float near=Mathf.Min(initial.magnitude,final.magnitude);
+            Vector3 extreme=initial.normalized;
+            float dot=1;
+            for(int k=first;k<stop;k+=4){
+                var v=Point(k);
+                near=Mathf.Min(near,v.magnitude);
+                float cosine=Vector3.Dot(v.normalized,initial.normalized);
+                if(cosine<dot){dot=cosine;extreme=v.normalized;}
+            }
+            if(near<6||initial.magnitude<1.68f*near||initial.magnitude>near*13)return;
+            // Bound the complete pass in both axes so a resize or a narrow
+            // display doesn't turn a static shot into a compensating zoom.
+            var axis=(initial.normalized+extreme).normalized;
+            if(dot>.48f){
+                var inverse=Quaternion.Inverse(Quaternion.LookRotation(axis));
+                Vector2 limits=default;
+                int last=Mathf.Min(stop,tape.written-1);
+                for(int k=first;k<=last+1;k+=2){
+                    var p=tape.samples[Mathf.Min(k,last)%Replay.capacity*tape.cars+id].pose;
+                    var center=inverse*(p.center+p.Orientation*box.center-eye);
+                    var q=inverse*p.Orientation;
+                    var a=q*Vector3.right*box.extents.x;
+                    var b=q*Vector3.up*box.extents.y;
+                    var c=q*Vector3.forward*box.extents.z;
+                    var margin=new Vector3(Mathf.Abs(a.x)+Mathf.Abs(b.x)+Mathf.Abs(c.x),
+                        Mathf.Abs(a.y)+Mathf.Abs(b.y)+Mathf.Abs(c.y),Mathf.Abs(a.z)+Mathf.Abs(b.z)+Mathf.Abs(c.z));
+                    float depth=Mathf.Max(.1f,center.z-margin.z);
+                    limits=Vector2.Max(limits,new Vector2(Mathf.Abs(center.x)+margin.x,Mathf.Abs(center.y)+margin.y)/depth);
+                }
+                limits*=1.26f;
+                if(limits.x<.94f&&limits.y<.67f&&Mathf.Max(limits.x,limits.y*1.78f)*near<13.8f){
+                    shot.framing=Framing.Tripod;shot.fixedAim=eye+axis*near;
+                    shot.aperture=limits;
+                    return;
+                }
+            }
+            if(final.magnitude<near*1.2f||near>52||((key>>23)&255)>150)return;
+            shot.framing=Framing.Pass;
+            shot.aperture.y=(box.extents.magnitude+.4f)/near;
+        }
+
+        // Sample relative positions symmetrically. A rival dropping back,
+        // a seek and a reverse pass all produce the same pan and lens.
+        void FrameBattle(Replay tape,Shot shot,int id,float at,CarPose car,Vector3 eye,float aspect,
+                         ref Vector3 aim,ref float half){
+            float radius=Mathf.Min(.32f,Mathf.Max(0,Mathf.Min(at-tape.Start,tape.End-at)));
+            Vector3 Average(int i)=>(tape.At(at-radius,i).pose.center+tape.At(at+radius,i).pose.center)*.5f;
+            var leader=Average(id);
+            Vector3 line=(car.center-eye).normalized;
+            float distance=Vector3.Distance(car.center,eye);
+            Vector3 shift=default;
+            float total=1.12f;
+            Span<float> weights=stackalloc float[2];
+            Span<CarPose> rivals=stackalloc CarPose[2];
+            int n=shot.flank>=0?2:1;
+            for(int j=0;j<n;j++){
+                int slot=j==0?shot.partner:shot.flank;
+                rivals[j]=tape.At(at,slot).pose;
+                var relative=rivals[j].center-car.center;
+                relative+=Vector3.ClampMagnitude(Average(slot)-leader-relative,.65f)*.36f;
+                rivals[j].center=car.center+relative;
+                float depth=Vector3.Dot(line,relative);
+                var offset=relative-line*depth;
+                float weight=SMath.Smooth((15-relative.magnitude)/8f)*
+                    SMath.Smooth((10-offset.magnitude)/5f)*SMath.Smooth((distance+depth-5)/6f);
+                weights[j]=weight;
+                offset.y=Mathf.Clamp(offset.y,-.48f,.48f);
+                shift+=offset*weight;total+=weight;
+            }
+            float activity=SMath.Smooth((distance-5)/9f);
+            aim+=Vector3.ClampMagnitude(shift/total,2.05f)*activity;
+            float baseHalf=half;
+            for(int j=0;j<n;j++){
+                if(weights[j]<=0)continue;
+                int slot=j==0?shot.partner:shot.flank;
+                var body=rig.field[slot].MotionBounds;
+                float fit=FitBox(eye,rivals[j],aim,body.center,body.extents,aspect)*1.17f;
+                float need=Mathf.Min(baseHalf*1.97f,fit);
+                float wide=RoundMax(baseHalf,need,.13f*baseHalf);
+                half=Mathf.Max(half,Mathf.Lerp(baseHalf,wide,weights[j]*activity));
+            }
         }
     }
 }

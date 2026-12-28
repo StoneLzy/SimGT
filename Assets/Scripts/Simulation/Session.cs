@@ -158,7 +158,7 @@ namespace SimGT
             return .436f+.516f*challenge+(rating-.52f)*span;
         }
         readonly Command[] commands;
-        public Session(Road road,Setup setup,Assists aids,Discipline mode,Sky sky,int laps,int difficulty,bool demo=false,int entries=8,DayPart period=DayPart.Noon,int championship=0,int preferredDry=-1,int initialEnergy=-1,string driverName=null,bool directing=false,bool rolling=false,int interval=0,TeamBook academy=null,bool freeFly=false,bool freeConsumption=false)
+        public Session(Road road,Setup setup,Assists aids,Discipline mode,Sky sky,int laps,int difficulty,bool demo=false,int entries=8,DayPart period=DayPart.Noon,int championship=0,int preferredDry=-1,int initialEnergy=-1,string driverName=null,bool directing=false,bool rolling=false,int interval=0,TeamBook academy=null,bool freeFly=false,bool freeConsumption=false,bool multiplayer=false)
         {
             this.road=road;this.mode=mode;this.sky=sky;this.demo=demo;this.period=Weather.ClockFor(sky,period);
             this.directing=directing&&!demo&&!OpenLaps;
@@ -168,7 +168,7 @@ namespace SimGT
             this.laps=OpenLaps?int.MaxValue:NeedsPit?Math.Max(4,laps):Math.Max(1,laps);
             this.difficulty=Limit(difficulty,0,Levels-1);
             cup=mode==Discipline.Cup?championship:0;
-            var roster=EntryList.Roster(setup.car,cup,OpenLaps?1:entries);
+            var roster=EntryList.Roster(setup.car,cup,OpenLaps&&!multiplayer?1:entries);
             int count=roster.Length;
             if(academy!=null&&!OpenLaps&&!demo&&count>1){
                 academy.Validate();learning=new RaceLessons(academy,count);

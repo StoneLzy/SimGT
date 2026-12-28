@@ -95,8 +95,12 @@ namespace SimGT
             PrepareGuide(road,demo);
             loadAmount=.37f;
             yield return null;
-            race=new Session(road,submitted,observe?Instructor.Controls:pilot.DriverSettings(submitted),plan.mode,plan.sky,plan.Length,plan.level,demo,plan.Count,plan.TimeOfDay,plan.mode==Discipline.Cup?series.cup:0,drySelection,entryEnergy,pilot.card.name,plan.directing&&!factoryRun,
-                plan.startMode>0,Session.SpacingChoice(plan.startMode),!demo&&!InStudy&&!factoryRun?pilot.team:null,plan.freeFly,plan.freeConsumption){suggestWet=pilot.automaticWet};
+            bool multiplayer=false;
+#if SIMGT_ONLINE
+            multiplayer=onlineTrip&&lan.Active;
+#endif
+            race=new Session(road,submitted,observe?Instructor.Controls:pilot.DriverSettings(submitted),plan.mode,plan.sky,plan.Length,plan.level,demo,multiplayer?plan.grid:plan.Count,plan.TimeOfDay,plan.mode==Discipline.Cup?series.cup:0,drySelection,entryEnergy,pilot.card.name,plan.directing&&!factoryRun,
+                plan.startMode>0,Session.SpacingChoice(plan.startMode),!multiplayer&&!demo&&!InStudy&&!factoryRun?pilot.team:null,plan.freeFly,plan.freeConsumption,multiplayer){suggestWet=pilot.automaticWet};
 #if SIMGT_ONLINE
             if(onlineTrip&&lan.Active)race.PlaceDrivers(lan);
             else
@@ -217,7 +221,13 @@ namespace SimGT
             elapsedToast=0;
             referenceLap=null;guideSetup=null;
 #if SIMGT_ONLINE
-            if(onlineTrip){onlineTrip=false;Change(Page.Lobby);yield break;}
+            if(onlineTrip){
+                onlineTrip=false;
+                if(!lan.Racing){lobbyStep=LobbyStep.Event;lobbyRow=-1;}
+                Change(Page.Lobby,1);
+                if(!lan.Active&&!string.IsNullOrEmpty(lan.Status))Notice(lan.Status,3);
+                yield break;
+            }
 #endif
             if(InStudy)StudyExit();
             else if(factoryRun){

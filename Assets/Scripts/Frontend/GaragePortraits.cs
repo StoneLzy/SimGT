@@ -43,14 +43,20 @@ namespace SimGT
             if(pilot!=null&&(uint)row<(uint)pilot.slots.Length&&(uint)slot<3u)PortraitForRow(row,slot);
         }
         void TickGaragePortraits(){
-            garagePortraitCache?.Tick(this,stage!=null&&stage.venue==-1&&rig!=null&&
-                (page==Page.Home||page==Page.Garage||page==Page.Parts));
+            // Track previews also have a stage. The isolated portrait camera
+            // can service those views without rendering during a race.
+            bool visible=page==Page.Home||page==Page.Garage||page==Page.Parts||
+                page==Page.World||page==Page.Region||page==Page.Races||page==Page.Cup||page==Page.Grid;
+#if SIMGT_ONLINE
+            visible|=page==Page.Lobby;
+#endif
+            garagePortraitCache?.Tick(this,visible&&rig!=null);
         }
         void ReleaseGaragePortraits(){
             garagePortraitCache?.Dispose();garagePortraitCache=null;portraitFactory=null;
         }
-        void GaragePortrait(int row,float x,float y,float width,Color tint){
-            Texture tex=PortraitForRow(row,pilot.slots[row]);
+        void GaragePortrait(int row,float x,float y,float width,Color tint,int slot=-1){
+            Texture tex=PortraitForRow(row,slot<0?pilot.slots[row]:slot);
             if(!tex){ModelPhoto(pilot.ChassisOf(row),x,y,width,tint);return;}
             Image(pool,x,y+width*.231f,width,width*.18f,Shade(.76f*tint.a));
             Photo(tex,x,y,width,width*.39583333f,tint);

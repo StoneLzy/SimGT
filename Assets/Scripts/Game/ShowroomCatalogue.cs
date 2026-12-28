@@ -83,16 +83,13 @@ namespace SimGT
         }
         // Classic is also a period filter. An AE86 is both a classic
         // and a performance car, just as a 911 Turbo can be a classic sports car.
-        static bool Touring(Model m)=>m.file is "Fit" or "City" or "Swift" or "Uno" or "Golf" or "Corolla" or "Bug" or "Cooper" or "Yaris";
-        static bool Racing(Model m)=>m.Competition||m.file=="FordGT";
-        static bool Performance(Model m)=>m.file is "Trueno" or "Civic" or "E30" or "E36" or "Kenmeri" or "Quattro" or "Abarth" or "Hako" or "Mustang" or "R34" or "Altezza" or "GRYaris" or "M3Comp";
         public static readonly StockShelf[] classes={
             all,
-            new StockShelf("家用车","EVERYDAY","",-1,true,Touring,"Fit"),
-            new StockShelf("经典车","CLASSICS","",-1,true,m=>m.year<2000,"Bug"),
-            new StockShelf("性能车","PERFORMANCE","",-1,true,Performance,"R34"),
-            new StockShelf("跑车","SPORTS CARS","",-1,true,m=>!Touring(m)&&!Performance(m)&&!Racing(m),"Ferrari"),
-            new StockShelf("赛车","RACING","",-1,true,Racing,"Hybrid")
+            new StockShelf("家用车","EVERYDAY","",-1,true,VehicleClasses.Everyday,"Fit"),
+            new StockShelf("经典车","CLASSICS","",-1,true,VehicleClasses.Classic,"Bug"),
+            new StockShelf("性能车","PERFORMANCE","",-1,true,VehicleClasses.Performance,"R34"),
+            new StockShelf("跑车","SPORTS CARS","",-1,true,VehicleClasses.Sports,"Ferrari"),
+            new StockShelf("赛车","RACING","",-1,true,VehicleClasses.Racing,"Hybrid")
         };
     }
 }

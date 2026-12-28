@@ -138,8 +138,7 @@ namespace SimGT
             else if(source==Page.Races||source==Page.Guides)venue=t.course;
 #if SIMGT_ONLINE
             else if(source==Page.Lobby){
-                venue=lan.Connected?lan.Course:pilot.plan.course;
-                if(lan.Connected){sky=lan.Weather;period=lan.Period;}
+                venue=LobbyCourse;sky=LobbySky;period=LobbyHour;
             }
 #endif
             else if(source==Page.Academy){
@@ -369,7 +368,7 @@ namespace SimGT
             }
             float z=Hover(choose);
             if(z>.01f)Panel(x-5,116,w+36,101,24,Snow(.064f*z));
-            ModelPhoto(pilot.car,x+5,126-z*2.8f,181,Snow(.864f+.136f*z));
+            GaragePortrait(pilot.Parked,x+5,126-z*2.8f,181,Snow(.864f+.136f*z));
             Letter(Current.make+"    /    "+Current.year,x+211,125,244,32,16,cloud);
             PPBadge(CardRating(false,pilot.Parked),x+85,181-z*2.8f,true,.99f);
             Title(Current.name,x+211,157,335,47,FitLabel(Current.name,25,333,Face.Headline),frost);

@@ -5,7 +5,7 @@
 仓库包含游戏代码、Unity 场景、着色器、音效与资源处理脚本。较大的模型、贴图、字体和赛道环境资源随对应的 GitHub Release 发布。**首次打开 Unity 前先恢复资源**，避免导入不完整的项目。
 
 ```sh
-git clone --branch v2.1.0 https://github.com/StoneLzy/SimGT.git
+git clone --branch v2.2.0-beta https://github.com/StoneLzy/SimGT.git
 cd SimGT
 python3 Tools/restore.py
 ```
@@ -22,7 +22,9 @@ python3 Tools/restore.py --from-dir /path/to/packs
 
 ## 构建玩家端
 
-以下命令构建单机版 v2.1.0。联机版有独立的构建入口、应用标识和存档，房间码配置与复验步骤见[联机指南](Online.md)。
+合并版使用 **SimGT → Build Combined → macOS 或 Windows x64**。命令行入口为 `SimGT.Editor.ClubBuild.Combined` 和 `SimGT.Editor.ClubBuild.CombinedWindows`，输出在 `Builds/Beta`。构建环境可通过 `SIMGT_RELAY_PROJECT` 传入公开的 Unity Cloud 项目标识。不要将密钥打包进客户端。素材未变，仍从 v2.1.0 恢复。玩法见[联机指南](Combined.md)。
+
+以下命令保留单机版构建方式。
 
 ### Windows x64
 

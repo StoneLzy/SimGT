@@ -84,6 +84,7 @@ namespace SimGT
     {
         static readonly int[] Colours={0,6,1,4,7,3,5,8};
         static readonly float[] ratings=Ratings();
+        internal static float StockPP(int id)=>ratings[id];
         static float[] Ratings(){
             var a=new float[Model.All.Length];
             for(int i=0;i<a.Length;i++)a[i]=new Spec(Setup.Factory(i)).PP;

@@ -13,7 +13,9 @@ namespace SimGT
             public bool high;
             internal bool telephoto;
             internal Framing framing;
-            internal int partner;
+            internal int partner,flank;
+            internal Vector3 fixedAim;
+            internal Vector2 aperture;
             internal float enter,exit;
         }
         public readonly List<Shot> shots=new List<Shot>(80);
@@ -87,6 +89,7 @@ namespace SimGT
                 Motion lead=tape.samples[k+id];
                 var lens=Locate(road,lead,cursor/(float)Replay.frames,out var alternate);
                 uint key=TakeKey(road,lead,id,lens,out var reach,out float enter);
+                bool raceShot=BroadcastSeed!=0&&!lead.serviceLane&&lead.pit<0;
                 rivals.Clear();
                 bool hasOther=alternate.w>0&&alternate!=lens;
                 bool hasReach=reach.w>0;
@@ -104,7 +107,7 @@ namespace SimGT
                             riskC=Mathf.Max(riskC,PanRisk(reach,lead.pose,target));
                             if(Blocked(tape,k,id,reach,target))c++;
                         }
-                        if(key!=0)ComparePositions(tape,k,id,lead.pose.center,rivals);
+                        if(raceShot)ComparePositions(tape,k,id,lead.pose.center,rivals);
                     }
                     if(++cursor>=tape.written)break;
                     k=cursor%Replay.capacity*tape.cars;lead=tape.samples[k+id];
@@ -121,17 +124,18 @@ namespace SimGT
                     ((key&255)<119||c+1<best||(high?riskB:riskA)>1.82f&&riskC<1.18f);
                 if(remote){high=false;best=c;}
                 Framing frame=Pattern(key,remote);
-                int partner=-1;
-                if(key!=0&&((key>>24)&255)<160){
-                    int score=Mathf.Max(8,(cursor-start)/11);
+                int partner=-1,flank=-1;
+                if(raceShot){
+                    // Keep the same opponents through the whole take. A
+                    // sustained overlap outweighs a brief crossing at speed.
+                    int score=Mathf.Clamp((cursor-start)/15,5,13);
                     for(int n=0;n<rivals.Length;n++){
                         if(rivals[n]<=score)continue;
-                        score=rivals[n];partner=n;
+                        if(partner<0||rivals[n]>rivals[partner]){flank=partner;partner=n;}
+                        else if(flank<0||rivals[n]>rivals[flank])flank=n;
                     }
                     if(partner>=0)frame=Framing.Pair;
                 }
-                if(high)CoverShots++;
-                PrimaryBlocks+=a;FinalBlocks+=best;
                 float at=start/(float)Replay.frames;
                 float exit=1;
                 if(key!=0){
@@ -140,9 +144,27 @@ namespace SimGT
                     var last=tape.samples[(cursor-1)%Replay.capacity*tape.cars+id];
                     TakeKey(road,last,id,lens,out _,out exit);
                 }
-                shots.Add(new Shot{start=at,end=Mathf.Min(tape.End,cursor/(float)Replay.frames),
+                var take=new Shot{start=at,end=Mathf.Min(tape.End,cursor/(float)Replay.frames),
                     lens=remote?reach:high?alternate:lens,high=high,blocked=a,hidden=best,
-                    enter=enter,exit=exit,telephoto=remote,framing=frame,partner=partner});
+                    enter=enter,exit=exit,telephoto=remote,framing=frame,partner=partner,flank=flank};
+                if(key!=0&&partner<0&&take.end-at>2.85f){
+                    StagePass(ref take,tape,id,start,cursor,key);
+                    // The regular post often has the approach and exit on
+                    // opposite sides. A surveyed long lens can hold both
+                    // without swinging, provided it has equal or better sight.
+                    if(!remote&&hasReach&&c<=best&&riskC<1.6f&&
+                       take.framing!=Framing.Tripod&&take.framing!=Framing.Pass){
+                        var still=take;
+                        still.lens=reach;still.high=false;still.hidden=c;still.telephoto=true;
+                        StagePass(ref still,tape,id,start,cursor,key);
+                        if(still.framing==Framing.Tripod)take=still;
+                    }
+                    if(shots.Count>0&&take.framing==shots[shots.Count-1].framing)
+                        take.framing=take.framing==Framing.Portrait?Framing.Panorama:Framing.Portrait;
+                }
+                if(take.high)CoverShots++;
+                PrimaryBlocks+=a;FinalBlocks+=take.hidden;
+                shots.Add(take);
                 // Avoid an accidental half-second shot at the beginning of an
                 // instant replay. Start a little earlier if the camera has
                 // only just changed, otherwise wait for the next full shot.
@@ -196,6 +218,13 @@ namespace SimGT
             if(lastLens!=lens)jump=true;
             lastLens=lens;eye=lens;
             var p=state.pose;
+            if(planned&&framing==Framing.Tripod){
+                // Both axes were fitted to the complete take in StagePass.
+                aim=shot.fixedAim;
+                float gate=Mathf.Max(shot.aperture.x/aspect,shot.aperture.y);
+                fov=Mathf.Clamp(2*Mathf.Atan(gate)*Mathf.Rad2Deg,1.72f/Mathf.Clamp(aspect,1.21f,2.4f),80);
+                return;
+            }
             Vector3 center=FollowPoint(p,model);
             float distance=Vector3.Distance(center,eye);
             float nominal=Glass(framing,phase,lens.w,distance);
@@ -227,10 +256,9 @@ namespace SimGT
             float lead=Lead(distance,p.speed);
             Vector3 stable=Vector3.ClampMagnitude(target-center,.148f);
             aim=center+stable+dir*lead;
-            if(framing==Framing.Pair&&planned&&shot.partner>=0){
-                float limit=Mathf.Max(0,Mathf.Min(at-tape.Start,tape.End-at));
-                aim+=PairAim(tape,shot.partner,at,limit,p,eye)*SMath.Smooth((distance-9)/21);
-            }
+            if(planned&&framing==Framing.Pair)
+                FrameBattle(tape,shot,id,at,p,eye,aspect,ref aim,ref half);
+            if(planned&&framing==Framing.Pass)half=shot.aperture.y;
             // The real upper extent includes the installed rear wing, hardtop
             // and antennas. Keep a border around those, including in a pan
             // on the far side of a banking. Do not change seed 0's old view.

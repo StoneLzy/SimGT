@@ -53,6 +53,7 @@ namespace SimGT
             int[] seeds={0,0x3167,1021,2813};
             float[] aspects={1.7777778f,1.3333333f,2.37f};
             int sightings=0,remote=0,tight=0,team=0;
+            int locked=0,passes=0,duels=0,trios=0;
             try{
                 // Only the QA override is withdrawn. Saves stay isolated.
                 director.BroadcastSeed=Director.AutoBroadcast;
@@ -105,6 +106,8 @@ namespace SimGT
                     var road=race.road;
                     float selectedTime=-1,pairTime=-1,portraitTime=-1;
                     int selectedSeed=0,pairSeed=0,portraitSeed=0;
+                    float tripodTime=-1;
+                    int tripodSeed=0;
                     float best=0;
                     foreach(int id in new[]{0,1,Mathf.Min(5,tape.cars-1)}){
                         Director.Shot[] original=null;
@@ -123,6 +126,8 @@ namespace SimGT
                                     if(shot.lens!=original[i].lens||shot.framing!=Director.Framing.Standard)changed++;
                                     if(shot.telephoto)remote++;
                                     if(shot.partner>=0)team++;
+                                    if(shot.framing==Director.Framing.Tripod)locked++;
+                                    if(shot.framing==Director.Framing.Pass)passes++;
                                 }
                                 float low=180,high=0,mm=0,near=float.MaxValue,far=0,maxBox=0,pan=0,slope=0;
                                 for(int f=0;f<aspects.Length;f++){
@@ -133,6 +138,10 @@ namespace SimGT
                                         director.Compose(road,state,cars[id].model,aspect,tape,id,t,out var eye,out var aim,out var angle,ref cut);
                                         steady&=(eye-(Vector3)shot.lens).sqrMagnitude<1e-8f&&(previous==0||!cut);
                                         float half=Mathf.Tan(angle*.5f*Mathf.Deg2Rad);
+                                        if(shot.framing==Director.Framing.Tripod){
+                                            steady&=(aim-shot.fixedAim).sqrMagnitude<1e-8f&&
+                                                Mathf.Abs(half-Mathf.Max(shot.aperture.y,shot.aperture.x/aspect))<1e-5f;
+                                        }
                                         maxBox=Mathf.Max(maxBox,TVBounds(state.pose,cars[id].MotionBounds,eye,aim,aspect,half));
                                         sightings++;
                                         if(f!=0)continue;
@@ -141,15 +150,23 @@ namespace SimGT
                                             slope=Mathf.Max(slope,Mathf.Abs(Mathf.Log(half/previous))*20);
                                         }
                                         previous=half;last=aim-eye;
-                                        float focal=18/(aspect*half),distance=last.magnitude;
+                                        float focal=18/(aspect*half),distance=Vector3.Distance(eye,state.pose.center);
                                         low=Mathf.Min(low,angle);high=Mathf.Max(high,angle);mm=Mathf.Max(mm,focal);
                                         near=Mathf.Min(near,distance);far=Mathf.Max(far,distance);
                                         if(seed==0)continue;
+                                        bool together=shot.partner>=0&&TVBounds(tape.At(t,shot.partner).pose,
+                                            cars[shot.partner].MotionBounds,eye,aim,aspect,half)<=1;
+                                        if(together){
+                                            duels++;
+                                            if(shot.flank>=0&&TVBounds(tape.At(t,shot.flank).pose,
+                                                cars[shot.flank].MotionBounds,eye,aim,aspect,half)<=1)trios++;
+                                        }
                                         if(angle<1.32f)tight++;
                                         if(id!=0||t<shot.start+.8f||t>shot.end-.8f)continue;
                                         float mark=Mathf.Min(focal,880f)-Mathf.Abs(distance-125)*1.1f;
                                         if(shot.telephoto&&mark>best){best=mark;selectedTime=t;selectedSeed=seed;}
-                                        if(shot.partner>=0&&pairTime<0){pairTime=t;pairSeed=seed;}
+                                        if(together&&pairTime<0){pairTime=t;pairSeed=seed;}
+                                        if(shot.framing==Director.Framing.Tripod&&tripodTime<0){tripodTime=t;tripodSeed=seed;}
                                         if(shot.framing==Director.Framing.Portrait&&distance>45&&distance<115&&portraitTime<0){
                                             portraitTime=t;portraitSeed=seed;
                                         }
@@ -180,11 +197,13 @@ namespace SimGT
                     }
                     yield return Compare("Scope",selectedTime,selectedSeed);
                     yield return Compare("Pair",pairTime,pairSeed);
+                    yield return Compare("Tripod",tripodTime,tripodSeed);
                     yield return Compare("Portrait",portraitTime,portraitSeed);
                     Debug.Log("TELEPHOTO "+code+" sample count "+(sightings-before)+" subject remote "+selectedTime+" pair "+pairTime);
                     captureVideo=false;Back();yield return ReturnToClub();
                 }
                 Verify(remote>0&&tight>0&&team>0,"varied broadcast "+remote+" long, "+tight+" tight frames, "+team+" companion shots");
+                Verify(duels>0,$"broadcast framing {duels} pairs, {trios} trios, {locked} locked shots, {passes} passes");
             }finally{
                 captureVideo=false;director.BroadcastSeed=saved;
             }

@@ -12,5 +12,6 @@
     <Compile Include="FullLap.cs"/>
     <Compile Include="Impairment.cs"/>
     <Compile Include="Networks.cs"/>
+    <Compile Include="Paddock.cs"/>
   </ItemGroup>
 </Project>

@@ -53,8 +53,10 @@ namespace SimGT
             }
             if(suite=="water"||suite=="waterclip")yield return GlassChecks(suite=="waterclip");
             if(suite=="startlens"||suite=="startfilm")yield return StartingChecks(suite=="startfilm");
+            if(suite=="brakekeys")yield return BrakeKeyChecks();
             if(suite=="gridpedal")yield return GridPedalChecks();
 #if SIMGT_ONLINE
+            if(suite=="lobby2")yield return LobbyChecks();
             if(suite=="lanhost"||suite=="lanjoin")yield return LanChecks();
 #endif
             if(suite=="gridlights")yield return GridLightChecks();

@@ -143,13 +143,17 @@ namespace SimGT
         public bool speedBlur=true,feedback=true,showFrames=false,fullscreen=false;
         public int exposure=100,fov=0,rainMist=2,art,displayRange=StandardRange,antialiasing;
         public int mouseLook=100,showcaseZoom=100;
+        public int photoShortcut;
+        public bool spaceBrake;
         public int hdrPaper,hdrMeter,hdrAutoPeak,hdrHighPeak;
         public const int MinSdr=60,MaxSdr=140;
         public int sdrBrightness=100;
         public Setup Tune=>garage[SlotIndex];
         // Updates can contain cars, tuning and records an older player cannot
         // round-trip. Never write into the stable release's profile directory.
-#if SIMGT_ONLINE
+#if SIMGT_COMBINED
+        public static string DirectoryPath=>Path.Combine(Application.persistentDataPath,Trial?"Combined-Inspection":"Club-Combined");
+#elif SIMGT_ONLINE
         public static string DirectoryPath=>Path.Combine(Application.persistentDataPath,Trial?"Online-Inspection":"Online-1");
 #elif SIMGT_PREVIEW
         public static string DirectoryPath=>Path.Combine(Application.persistentDataPath,Trial?"Preview-Inspection":"Club-4-preview");
@@ -195,7 +199,7 @@ namespace SimGT
             return store.Read();
         }
         internal static string SeedDirectory(string root){
-#if SIMGT_ONLINE
+#if SIMGT_ONLINE && !SIMGT_COMBINED
             return null;
 #else
             // Only used on first launch. Continue the latest offline progress
@@ -207,6 +211,17 @@ namespace SimGT
                     if(File.Exists(candidate))return File.GetLastWriteTimeUtc(candidate);
                 return DateTime.MinValue;
             }
+#if SIMGT_COMBINED
+            string stable=Path.Combine(root,"Club-4-2");
+            if(LastSave(stable)!=DateTime.MinValue)return stable;
+            if(LastSave(prior)==DateTime.MinValue&&LastSave(Path.Combine(root,"Club"))==DateTime.MinValue){
+                var parent=Directory.GetParent(root);
+                if(parent!=null){
+                    string standalone=Path.Combine(parent.FullName,"SimGT Online","Online-1");
+                    if(LastSave(standalone)!=DateTime.MinValue)return standalone;
+                }
+            }
+#endif
             DateTime stamp=LastSave(prior);
 #if !SIMGT_PREVIEW
             string preview=Path.Combine(root,"Club-4-preview");
@@ -231,31 +246,13 @@ namespace SimGT
                 int chassis=ChassisOf(i/3);
                 var a=garage[i]??=Setup.Factory(chassis);
                 a.car=chassis;
-                Restrict(ref a.ecu);Restrict(ref a.turbo);Restrict(ref a.intake);Restrict(ref a.exhaust);Restrict(ref a.cooling);
-                Restrict(ref a.flywheel);Restrict(ref a.weight);Restrict(ref a.brakes);Restrict(ref a.finish,0,4);Restrict(ref a.tyre,0,Compound.All.Length-1);
-                Restrict(ref a.splitter,0,2);Restrict(ref a.skirts,0,2);Restrict(ref a.diffuser,0,2);
-                Restrict(ref a.wing,0,2);Restrict(ref a.rims,0,WheelDesign.All.Length-1);
-                Restrict(ref a.roof,0,2);
-                Restrict(ref a.paint,0,23);Restrict(ref a.accent,0,23);Restrict(ref a.stripes,0,6);Restrict(ref a.number,0,99);
-                Restrict(ref a.rimPaint,0,7);Restrict(ref a.pressureF,160,285);Restrict(ref a.pressureR,160,285);
-                Restrict(ref a.springF,60,165);Restrict(ref a.springR,60,165);Restrict(ref a.damping,60,165);
-                Restrict(ref a.arb,10,90);a.NormaliseBody();
-                Restrict(ref a.toeF,-30,30);Restrict(ref a.toeR,-30,30);Restrict(ref a.bias,48,78);Restrict(ref a.lsd,0,100);
-                Restrict(ref a.finalDrive,74,132);Restrict(ref a.driveSplit,5,75);Restrict(ref a.downforce,0,100);
                 if(version<4){
                     // Previous releases offered an adjustable fixed bias.
                     // Retain custom splits. Only stock slots default to automatic.
                     a.centre=Model.All[a.car].drive==Drive.AWD&&a.driveSplit!=Setup.Factory(a.car).driveSplit?1:0;
                     a.response=50;
                 }
-                Restrict(ref a.centre,0,1);Restrict(ref a.response,0,100);
-                Restrict(ref a.gear1,80,120);Restrict(ref a.gear2,80,120);Restrict(ref a.gear3,80,120);Restrict(ref a.gear4,80,120);
-                Restrict(ref a.gear5,80,120);Restrict(ref a.gear6,80,120);Restrict(ref a.gear7,80,120);
-                if(a.gear8==0)a.gear8=100;
-                if(a.gear9==0)a.gear9=100;
-                if(a.gear10==0)a.gear10=100;
-                Restrict(ref a.gear9,80,120);Restrict(ref a.gear10,80,120);
-                Restrict(ref a.gear8,80,120);a.NormaliseGears();a.NormaliseEngineering();a.NormaliseDesign();
+                a.NormaliseSpec();
             }
             RestoreTyres();
             if(version<5){if(tour!=null&&tour.round>0)tour.legacy=true;version=5;}
@@ -292,6 +289,7 @@ namespace SimGT
             if(mouseLook==0)mouseLook=100;
             if(showcaseZoom==0)showcaseZoom=100;
             Restrict(ref mouseLook,25,200);Restrict(ref showcaseZoom,25,200);
+            if((uint)photoShortcut>=Actions.PhotoLabels.Length)photoShortcut=0;
             Restrict(ref plan.course,0,Tracks.Count-1);Restrict(ref plan.laps,1,12);Restrict(ref plan.grid,2,8);Restrict(ref plan.level,0,Session.Levels-1);
             guideStyle=Limit(guideStyle,0,2);
             plan.mode=(Discipline)Limit((int)plan.mode,0,(int)Discipline.Free);plan.sky=(Sky)Limit((int)plan.sky,0,Weather.Count-1);

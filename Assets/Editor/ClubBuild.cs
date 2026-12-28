@@ -83,12 +83,17 @@ namespace SimGT.Editor
         public static void Online()=>OnlinePlayer(BuildTarget.StandaloneOSX);
         [MenuItem("SimGT/Build Online/Windows x64")]
         public static void OnlineWindows()=>OnlinePlayer(BuildTarget.StandaloneWindows64);
-        static void OnlinePlayer(BuildTarget target){
+        [MenuItem("SimGT/Build Combined/macOS")]
+        public static void Combined()=>OnlinePlayer(BuildTarget.StandaloneOSX,true);
+        [MenuItem("SimGT/Build Combined/Windows x64")]
+        public static void CombinedWindows()=>OnlinePlayer(BuildTarget.StandaloneWindows64,true);
+        static void OnlinePlayer(BuildTarget target,bool combined=false){
             bool mac=target==BuildTarget.StandaloneOSX;
-            string output=Environment.GetEnvironmentVariable("SIMGT_ONLINE_BUILD")??
+            string output=combined?(mac?"Builds/Beta/SimGT-Combined.app":"Builds/Beta/Combined/SimGT-Combined.exe"):
+                Environment.GetEnvironmentVariable("SIMGT_ONLINE_BUILD")??
                 (mac?$"Builds/SimGT-Online-{ClubGame.OnlineVersion}.app":$"Builds/Online-{ClubGame.OnlineVersion}/SimGT-Online.exe");
             string file=Path.GetFileName(output);
-            if(!file.StartsWith("SimGT-Online-",StringComparison.OrdinalIgnoreCase)&&
+            if(!combined&&!file.StartsWith("SimGT-Online-",StringComparison.OrdinalIgnoreCase)&&
                 !file.Equals("SimGT-Online.exe",StringComparison.OrdinalIgnoreCase))
                 throw new BuildFailedException("Use a separate SimGT-Online-<version>.app or SimGT-Online.exe path.");
             if(!file.EndsWith(mac?".app":".exe",StringComparison.OrdinalIgnoreCase))
@@ -98,15 +103,15 @@ namespace SimGT.Editor
             string project=Environment.GetEnvironmentVariable("SIMGT_RELAY_PROJECT")?.Trim();
             if(!string.IsNullOrEmpty(project)&&(!Guid.TryParseExact(project,"D",out var id)||id==Guid.Empty))
                 throw new BuildFailedException("SIMGT_RELAY_PROJECT must be a Unity Cloud Project ID.");
-            Build(target,output,mac?BuildOptions.CompressWithLz4:BuildOptions.None,true);
+            Build(target,output,mac?BuildOptions.CompressWithLz4:BuildOptions.None,true,combined:combined);
             string data=mac?Path.Combine(output,"Contents","Resources","Data"):
                 Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output)),Path.GetFileNameWithoutExtension(output)+"_Data");
             string config=Path.Combine(data,"StreamingAssets","SimGT-Project.txt");
             if(!string.IsNullOrEmpty(project))File.WriteAllText(config,project);
             else if(File.Exists(config))File.Delete(config);
-            if(mac)ConfigureTransport(Path.GetFullPath(output),true);
+            if(mac)ConfigureTransport(Path.GetFullPath(output),true,combined);
         }
-        static void Build(BuildTarget target,string path,BuildOptions compression,bool online=false,bool preview=false){
+        static void Build(BuildTarget target,string path,BuildOptions compression,bool online=false,bool preview=false,bool combined=false){
             if(!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone,target))
                 throw new BuildFailedException("Missing Unity build support for "+target);
             Prepare();
@@ -116,12 +121,18 @@ namespace SimGT.Editor
                 options=compression
             };
             BuildReport result;
-            if(online){
-                options.extraScriptingDefines=new[]{"SIMGT_ONLINE"};
+            if(combined||online){
+                options.extraScriptingDefines=combined?new[]{"SIMGT_ONLINE","SIMGT_COMBINED"}:new[]{"SIMGT_ONLINE"};
                 try{
-                    PlayerSettings.productName="SimGT Online";
-                    PlayerSettings.bundleVersion=ClubGame.OnlineVersion;
-                    PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone,"com.meridianworks.simgt.online");
+                    // Keep the combined player's data root for importing the solo
+                    // profile, but give it its own identity alongside both releases.
+                    if(combined)PlayerSettings.bundleVersion=ClubGame.CombinedVersion;
+                    else{
+                        PlayerSettings.productName="SimGT Online";
+                        PlayerSettings.bundleVersion=ClubGame.OnlineVersion;
+                    }
+                    PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone,
+                        combined?"com.meridianworks.simgt.combined":"com.meridianworks.simgt.online");
                     result=BuildPipeline.BuildPlayer(options);
                 }finally{
                     PlayerSettings.productName="SimGT";
@@ -138,7 +149,7 @@ namespace SimGT.Editor
         }
         // The local standalone player is ad-hoc signed. Include Apple's
         // consent text in that signature, without a shell or wildcard grants.
-        static void ConfigureTransport(string app,bool online=false){
+        static void ConfigureTransport(string app,bool online=false,bool combined=false){
             string plist=Path.Combine(app,"Contents","Info.plist");
             void Tool(string exe,string arguments){
                 var info=new System.Diagnostics.ProcessStartInfo(exe,arguments){UseShellExecute=false};
@@ -147,7 +158,7 @@ namespace SimGT.Editor
                 if(job.ExitCode!=0)throw new BuildFailedException(exe+" failed for "+app);
             }
             Tool("/usr/bin/plutil","-replace NSAppleEventsUsageDescription -string \"连接 Apple Music 后，SimGT 会显示当前曲目与封面，并按你的操作控制播放、切歌或调整音乐 App 音量。\" \""+plist+"\"");
-            if(online)Tool("/usr/bin/plutil","-replace CFBundleVersion -string 1 \""+plist+"\"");
+            if(online)Tool("/usr/bin/plutil","-replace CFBundleVersion -string "+(combined?"430":"1")+" \""+plist+"\"");
             if(online)Tool("/usr/bin/plutil","-replace NSLocalNetworkUsageDescription -string \"与同一网络中的车手创建或加入最多四人的比赛。\" \""+plist+"\"");
             Tool("/usr/bin/codesign","--force --sign - --preserve-metadata=identifier,entitlements,flags \""+app+"\"");
         }

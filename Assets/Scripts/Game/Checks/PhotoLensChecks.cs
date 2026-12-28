@@ -12,15 +12,23 @@ namespace SimGT
         IEnumerator PhotoLensChecks(){
             if(!Pilot.Trial||!ReplayView)yield break;
             var keys=controls.trialKeys=TrialDevice<Keyboard>("Keyboard");
-            IEnumerator PressPhotoKey(Key k){
-                InputSystem.QueueStateEvent(keys,new KeyboardState(k));yield return null;
+            int previousShortcut=pilot.photoShortcut;
+            IEnumerator PressPhotoKey(params Key[] pressed){
+                InputSystem.QueueStateEvent(keys,new KeyboardState(pressed));yield return null;
                 InputSystem.QueueStateEvent(keys,new KeyboardState());yield return null;yield return null;
             }
             try{
                 Scrub(3.59f);SetAngle(Viewpoint.Trackside);
                 float saved=reelTime;
+                pilot.photoShortcut=0;
                 yield return PressPhotoKey(Key.F);
-                Verify(page==Page.Photo,"F enters photo from paused replay");
+                Verify(page==Page.Playback,"plain F does not interrupt playback");
+                pilot.photoShortcut=Actions.PhotoOff;
+                yield return PressPhotoKey(Key.LeftCtrl,Key.F);
+                Verify(page==Page.Playback,"disabled keyboard photo shortcut");
+                pilot.photoShortcut=0;
+                yield return PressPhotoKey(Key.RightCtrl,Key.F);
+                Verify(page==Page.Photo,"Ctrl + F enters photo from paused replay");
                 if(page!=Page.Photo)yield break;
                 hidden=false;director.azimuth=169;director.elevation=6;director.zoom=1.23f;
                 yield return Expose("Camera",32);
@@ -61,7 +69,15 @@ namespace SimGT
                 yield return PressPhotoKey(Key.Escape);
                 Verify(page==Page.Playback&&Lens==Viewpoint.Trackside&&!play&&reelTime==saved,
                     "photo returns to the same take and time");
+                foreach(var key in new[]{Key.J,Key.K,Key.F8,Key.F}){
+                    pilot.photoShortcut=System.Array.IndexOf(Actions.PhotoLabels,key.ToString());
+                    yield return PressPhotoKey(key);
+                    Verify(page==Page.Photo,"remapped photo key "+key);
+                    if(page!=Page.Photo)yield break;
+                    yield return PressPhotoKey(Key.Escape);
+                }
             }finally{
+                pilot.photoShortcut=previousShortcut;
                 controls.trialKeys=null;DropTrialDevice(keys);
             }
         }

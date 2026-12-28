@@ -239,7 +239,8 @@ namespace SimGT
             }
             // Snapshot the current car and rating, with no pause during zoom.
             string label=Current.make+"    "+Current.name;
-            ModelPhoto(drivePlan!=null?catalogueCar.car:pilot.car,949,10,119,porcelain);
+            if(drivePlan!=null)ModelPhoto(catalogueCar.car,949,10,119,porcelain);
+            else GaragePortrait(pilot.Parked,949,10,119,porcelain);
             Title(label,1088,17,353,54,FitLabel(label,21,350,Face.Headline),porcelain);
             Timing("PP  "+spec.PP.ToString("F2"),1440,21,139,45,20,honey,Align.R);
             Box(1614,30,1,25,Snow(.34f));CreditLine(1643,24,237);

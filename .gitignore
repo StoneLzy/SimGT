@@ -66,6 +66,7 @@ __pycache__/
 /Docs/*
 !/Docs/Development.md
 !/Docs/Online.md
+!/Docs/Combined.md
 !/Docs/DirectNetworks.md
 !/Docs/Release.md
 !/Docs/Sources.md
@@ -88,4 +89,5 @@ __pycache__/
 
 # Release covers, captured from the update trailer.
 !/Docs/Media/Light/Supra-v2.1.0.png
+!/Docs/Media/Light/Suzuka-Grid-2.2.png
 !/Docs/Media/Light/Grid-Online-v0.1.0.png

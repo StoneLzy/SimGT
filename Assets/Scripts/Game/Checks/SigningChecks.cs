@@ -11,8 +11,8 @@ namespace SimGT
         {
             yield return Expose("Map-Overview",35);
             int count=Stations.Length;
-            Verify(page==Page.Home&&count==10&&old.Count>=count+3&&stationSheet&&Motif("SimGT"),
-                "ten live locations, account controls and wordmark loaded");
+            Verify(page==Page.Home&&count==(System.Array.IndexOf(Stations,"Online")>=0?11:10)&&old.Count>=count+3&&stationSheet&&Motif("SimGT"),
+                "live locations, account controls and wordmark loaded");
             if(old.Count<count+3||page!=Page.Home)yield break;
             bool clear=true;
             for(int i=0;i<count;i++){
@@ -20,7 +20,7 @@ namespace SimGT
                 clear&=r.Contains(mapPositions[i])&&r.yMin>80-edgeY&&r.yMax<885+edgeY;
                 for(int j=0;j<i;j++)clear&=!r.Overlaps(old[j].rect);
             }
-            Verify(clear,"ten non-overlapping map buttons inside the menu safe area");
+            Verify(clear,"non-overlapping map buttons inside the menu safe area");
             // Traverse the real nav graph. The button extents and ordering
             // vary with the aspect ratio. Include the account controls.
             int n=old.Count;

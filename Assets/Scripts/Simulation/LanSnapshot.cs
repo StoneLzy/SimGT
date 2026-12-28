@@ -13,6 +13,7 @@ namespace SimGT
     {
         internal const int Segment=4;
         const int Values=65,Capacity=LanRoom.Seats+LanRoom.MaxBots;
+        readonly int[] laps=new int[Capacity];
         readonly float[] dynamics=new float[Vehicle.ResumeSize];
         int groups;
         internal int serial,ack;
@@ -35,10 +36,12 @@ namespace SimGT
             for(int i=first;i<Math.Min(first+Segment,session.field.Length);i++){
                 var e=session.field[i];
                 var v=e.car;
-                int flags=(e.rank-1)|(e.completed<<3)|(v.gear<<7)|(e.started?1<<11:0)|(e.done?1<<12:0)|
+                int flags=(e.rank-1)|((e.completed&15)<<3)|(v.gear<<7)|(e.started?1<<11:0)|(e.done?1<<12:0)|
                     (e.lowBeam?1<<13:0)|(v.absActive?1<<14:0)|(v.tcActive?1<<15:0)|(v.espActive?1<<16:0)|
                     (e.lastSector<<17)|(e.splitValid?1<<19:0)|((int)e.invalid<<20)|((int)v.tyre<<23);
                 w.Write(flags);
+                // A free session can exceed the four-bit sprint lap count.
+                w.Write((byte)(Math.Min(4095,e.completed)>>4));
                 w.Write(v.s);w.Write(v.d);w.Write(v.position.x);w.Write(v.position.z);
                 w.Write(v.velocity.x);w.Write(v.velocity.z);w.Write(v.height);w.Write(v.yaw);
                 w.Write(v.roll);w.Write(v.pitch);w.Write(v.steer);w.Write(v.displayedRack);
@@ -75,8 +78,9 @@ namespace SimGT
             if((groups&part)!=0)return false;
             for(int i=first;i<Math.Min(first+Segment,n);i++){
                 int b=bits[i]=r.ReadInt32();
+                laps[i]=(r.ReadByte()<<4)|((b>>3)&15);
                 if((b&7)>=n||(b>>23)<0||(b>>23)>=Compound.All.Length||
-                   ((b>>20)&7)>5||((b>>3)&15)>12||((b>>7)&15)>12)return false;
+                   ((b>>20)&7)>5||((b>>7)&15)>12)return false;
                 for(int j=0;j<(i==owner?Values:33);j++){
                     float x=r.ReadSingle();
                     if(!(Math.Abs(x)<1000000))return false;
@@ -119,7 +123,7 @@ namespace SimGT
                 float f=own||Math.Abs(a.frames[k,0]-frames[k,0])>18?1:mix;
                 float At(int j)=>f>=1?frames[k,j]:Lerp(a.frames[k,j],frames[k,j],f);
                 float Turn(int j)=>f>=1?frames[k,j]:a.frames[k,j]+f*WrapAngle(frames[k,j]-a.frames[k,j]);
-                e.rank=(flags&7)+1;e.completed=(flags>>3)&15;v.gear=Math.Min(v.spec.model.Gears,(flags>>7)&15);
+                e.rank=(flags&7)+1;e.completed=laps[k];v.gear=Math.Min(v.spec.model.Gears,(flags>>7)&15);
                 e.started=(flags&2048)!=0;e.done=(flags&4096)!=0;
                 if(!own){e.lowBeam=(flags&8192)!=0;e.lampTravel=At(24);}
                 v.absActive=(flags&16384)!=0;v.tcActive=(flags&32768)!=0;v.espActive=(flags&65536)!=0;

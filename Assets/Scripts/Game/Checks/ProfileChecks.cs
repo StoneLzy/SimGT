@@ -34,6 +34,17 @@ namespace SimGT
                 copy.credits++;
                 Verify(preview.Write(copy)&&Preview().Read().credits==431261&&File.ReadAllText(oldFile)==oldData,
                     "preview progress never writes back to 4.1.1");
+#elif SIMGT_COMBINED
+                string stable=Path.Combine(sandbox,"Club-4-2");
+                Directory.CreateDirectory(stable);
+                string source=Path.Combine(stable,"Driver.json");
+                string data=JsonUtility.ToJson(new Pilot{credits=431260});
+                File.WriteAllText(source,data);
+                var merged=new ProfileStore(Path.Combine(sandbox,"Club-Combined","Driver.json"),Pilot.SeedDirectory(sandbox));
+                var imported=merged.Read();
+                Verify(imported.credits==431260,"combined player imports current single-player save");
+                imported.credits++;
+                Verify(merged.Write(imported)&&File.ReadAllText(source)==data,"combined progression never overwrites standalone save");
 #elif SIMGT_ONLINE
                 Verify(Pilot.SeedDirectory(sandbox)==null,"online does not import offline saves");
 #endif

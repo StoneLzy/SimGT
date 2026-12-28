@@ -78,7 +78,7 @@ namespace SimGT
             bool ev=model.Electric;
             const float x=1150,w=699;
             StudioPane(62,735,963,p.OpenLaps?199:259,32,1,.621f);
-            ModelPhoto(gridCar.car,82,758,348,frost);
+            GaragePortrait(GridRow,82,758,348,frost,gridSeries?.slot??-1);
             Timing(model.make+"    /    "+model.code,470,758,528,38,18,honey);
             CourseName(model.name,469,794,529,58,36,frost);
             string mode=gridSeries==null?EventNames[(int)p.mode]:gridSeries.Group.title;
