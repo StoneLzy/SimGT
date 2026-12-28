@@ -40,9 +40,9 @@ done
 grep -q 'DUO FJWhite both=362/362 sliding=362 cuts=0' "$root/tandem/player.log"
 grep -q 'contacts=0 outside=0 walls=0' "$root/tandem/player.log"
 mkdir -p "$root/stills"
-# The README uses frame 2344 of the pre-trim 2.1 edit (zero-based).
-# The Fuji shot started at 35 s, or frame 2100. Raw frames are one-based.
-cp "$root/tandem/FJWhite/00245.jpg" "$root/stills/FujiDuo-2.1-2344.jpg"
+# Match the original cover's camera pose. Raw frames start at 1.
+# 343 = 111.5 + 342/60 s in v2.0 or 35 + 342/60 s in the untrimmed 2.1 cut.
+sips -s format png "$root/tandem/FJWhite/00343.jpg" --out "$root/stills/FujiDuo-2.1-F0343.png" >/dev/null
 cp "$root/focus/Rivazza-08.png" "$root/stills/ImolaSun.png"
 cp "$root/focus/Shiba-07.png" "$root/stills/NightPass.png"
 cp "$root/focus/Harbour-Road-44.png" "$root/stills/TokyoStorm.png"
