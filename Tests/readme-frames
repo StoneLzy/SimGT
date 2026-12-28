@@ -40,11 +40,9 @@ done
 grep -q 'DUO FJWhite both=362/362 sliding=362 cuts=0' "$root/tandem/player.log"
 grep -q 'contacts=0 outside=0 walls=0' "$root/tandem/player.log"
 mkdir -p "$root/stills"
-# 6 s trailer insert begins at 111.50 s with raw frames 1..360.
-# +342 frames = 117.20 s, both pop-ups up, end of the close tracking move.
-cp "$root/tandem/FJWhite/00343.jpg" "$root/stills/FujiTandem.jpg"
-# See RoadPhotography in Assets/Scripts/Game/LightPhotography.cs.
-# These are the ordinary shots, not the fixed-focus diagnostic variants.
+# The README uses frame 2344 of the pre-trim 2.1 edit (zero-based).
+# The Fuji shot started at 35 s, or frame 2100. Raw frames are one-based.
+cp "$root/tandem/FJWhite/00245.jpg" "$root/stills/FujiDuo-2.1-2344.jpg"
 cp "$root/focus/Rivazza-08.png" "$root/stills/ImolaSun.png"
 cp "$root/focus/Shiba-07.png" "$root/stills/NightPass.png"
 cp "$root/focus/Harbour-Road-44.png" "$root/stills/TokyoStorm.png"

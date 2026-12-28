@@ -13,7 +13,7 @@
 
 SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在富士练漂移，跟随幽灵车找出一圈里丢掉的半秒，也可以坐上指挥席，为一场天气多变的 GT 比赛安排进站。
 
-[![黄昏的富士高速赛道，白色 AE86 领漂，黄色 RX-7 紧随其后](Docs/Media/Light/FujiTandem.jpg)](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Preview-480p.mp4)
+[![黄昏的富士高速赛道，白色 AE86 领漂，黄色 RX-7 紧随其后](Docs/Media/Light/FujiDuo-2.1-2344.jpg)](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Preview-480p.mp4)
 
 ## 下载安装
 
