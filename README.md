@@ -1,12 +1,19 @@
-# SimGT
+<h1 align="center">
+  <img src="Assets/Art/SimGT.png" width="128" height="128" alt="SimGT 应用图标"><br>
+  SimGT
+</h1>
 
-**55 款车　·　13 条赛道　·　16 项锦标赛　·　50 项驾照挑战**
+<p align="center">
+  <strong>55 款车　·　13 条赛道　·　16 项锦标赛　·　50 项驾照挑战</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.0.0"><strong>下载 v2.0.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Trailer-1080p60.mp4">宣传片 1080p60</a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Preview-480p.mp4">手机预览 9.9 MiB</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>
+</p>
 
 SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在富士练漂移，跟随幽灵车找出一圈里丢掉的半秒，也可以坐上指挥席，为一场天气多变的 GT 比赛安排进站。
 
 [![黄昏的富士高速赛道，白色 AE86 领漂，黄色 RX-7 紧随其后](Docs/Media/Light/FujiTandem.jpg)](https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Preview-480p.mp4)
-
-[**下载 v2.0.0**](https://github.com/StoneLzy/SimGT/releases/tag/v2.0.0)　·　[宣传片 1080p60](https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Trailer-1080p60.mp4)　·　[手机预览 9.9 MiB](https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Preview-480p.mp4)　·　[更新记录](Docs/Release.md)
 
 ## 下载安装
 
