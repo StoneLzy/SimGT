@@ -12,6 +12,8 @@ partial class Probe
         if(args.Length>0&&args[0]=="weekends"){WeekendTest(args);return;}
         if(args.Length>0&&args[0]=="workshop"){ClubBuilds();return;}
         if(args.Length>0&&args[0]=="guidance"){Guidance();return;}
+        if(args.Length>0&&args[0]=="keyboard"){KeyboardDriveChecks();return;}
+        if(args.Length>0&&args[0]=="shifts"){GearChangeChecks();return;}
         if(args.Length>0&&args[0]=="exhaust"){ExhaustLab();return;}
         if(args.Length>0&&args[0]=="kerbrun"){KerbDrive();return;}
         if(args.Length>0&&args[0]=="spaces"){SoundFieldTests(args);return;}

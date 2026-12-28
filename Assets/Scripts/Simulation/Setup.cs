@@ -211,6 +211,7 @@ namespace SimGT
     {
         public float throttle,brake,steer,handbrake;
         public bool up,down,analog,autoDriver,directThrottle,directBrake;
+        internal bool keyboard; // Physical device source. Stick and trigger flags override per axis.
         internal float cornerTrim; // Physical rack radians, applied before rate limiting.
     }
 }

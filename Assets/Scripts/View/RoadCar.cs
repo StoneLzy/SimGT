@@ -9,6 +9,9 @@ namespace SimGT
     {
         public Vector3 center;
         public float yaw, pitch, roll, steer, brake, stopLight, speed, rpm, throttle, fuel, skid;
+        // Only the cabin wheel and the driver's grip use this signed offset.
+        // Static models and older ghost formats naturally default to zero.
+        internal float handwheelOffset;
         public Vector4 heights, wheelSpin, wheelRate, wheelTurn, travel, water, film, residue, rotor;
         public float lift,boost,lapClock,lampTravel,energy,driftAngle;
         public Vector4 screenWater;
@@ -16,6 +19,9 @@ namespace SimGT
         public float frontShare,driveTorque,kerbAudio,looseAudio,impact;
         public ContactSound contactSound;
         public bool recordedLamps;
+        // One-based to keep zero-initialised studio poses and old ghosts on
+        // the selected setup. The pit crew can carry a different set.
+        internal byte fittedTyre,freshTyre;
         public int gear;
         public Quaternion Orientation=>VFX.Attitude(yaw,pitch,roll);
         public Quaternion Heading=>Quaternion.Euler(0,yaw*Mathf.Rad2Deg,0);
@@ -28,7 +34,9 @@ namespace SimGT
         public static CarPose Get(Entrant e){
             var v=e.car;
             var p=new CarPose{center=v.Mid.XYZ(v.height+v.pitch*v.bodyCenter),
+                fittedTyre=(byte)(1+(int)v.tyre),freshTyre=(byte)(e.TyreWork?1+(int)e.order:0),
                 roll=v.roll,pitch=v.pitch,yaw=v.yaw,steer=v.steer,brake=Mathf.Max(v.brake,v.handbrake),stopLight=v.stopLight,
+                handwheelOffset=v.displayedRack-v.steer,
                 driftAngle=v.spec.setup.driftControls&&v.vf>0?Mathf.Atan2(v.vr,v.vf)*Mathf.Rad2Deg:0,
                 rpm=v.rpm,speed=v.Speed,gear=v.gear,throttle=v.throttle,fuel=v.Remaining*34,energy=v.spec.model.hasKers?v.kers.Fill:v.Remaining,skid=v.skid,
                 screenWater=new Vector4(e.wipers.Turns,e.wipers.Gap,e.wipers.Film,e.wipers.Flow),
@@ -52,6 +60,7 @@ namespace SimGT
         public static CarPose Interpolate(CarPose a,CarPose b,float k,float period=SMath.Step){
             if((a.center-b.center).sqrMagnitude>120)return b;
             var p=new CarPose{center=Vector3.LerpUnclamped(a.center,b.center,k),
+                fittedTyre=k<.5f?a.fittedTyre:b.fittedTyre,freshTyre=k<.5f?a.freshTyre:b.freshTyre,
                 yaw=Angle(a.yaw,b.yaw,k),pitch=Angle(a.pitch,b.pitch,k),roll=Angle(a.roll,b.roll,k),
                 driftAngle=Mathf.LerpUnclamped(a.driftAngle,b.driftAngle,k),
                 wheelRate=Vector4.LerpUnclamped(a.wheelRate,b.wheelRate,k),
@@ -68,6 +77,7 @@ namespace SimGT
                 speed=Mathf.LerpUnclamped(a.speed,b.speed,k),brake=Mathf.LerpUnclamped(a.brake,b.brake,k),
                 throttle=Mathf.LerpUnclamped(a.throttle,b.throttle,k),rpm=Mathf.LerpUnclamped(a.rpm,b.rpm,k),
                 steer=Mathf.LerpUnclamped(a.steer,b.steer,k),lift=Mathf.LerpUnclamped(a.lift,b.lift,k),
+                handwheelOffset=Mathf.LerpUnclamped(a.handwheelOffset,b.handwheelOffset,k),
                 boost=Mathf.LerpUnclamped(a.boost,b.boost,k),
                 contactSound=ContactSound.Blend(a.contactSound,b.contactSound,k),impact=Mathf.LerpUnclamped(a.impact,b.impact,k),
                 kerbAudio=Mathf.LerpUnclamped(a.kerbAudio,b.kerbAudio,k),looseAudio=Mathf.LerpUnclamped(a.looseAudio,b.looseAudio,k),
@@ -216,7 +226,7 @@ namespace SimGT
                     int original=MotorPool.Paint[setup.car-MotorPool.First];
                     team=setup.enamel!=0||setup.paint!=original||setup.bonnet!=0||setup.canopy!=0||setup.stripes!=0?2:1;
                 }
-                mat.SetVector("_CoatTuning",new Vector4(setup.clear*.0037f,setup.flake!=0?1:0,team,0));
+                mat.SetVector("_CoatTuning",new Vector4(setup.clear*.0037f,setup.flake!=0?1:0,team,setup.rimFinish));
                 mat.SetVector("_PanelFlags",new Vector4(press!=null?1:0,
                     setup.bonnet!=0||setup.canopy!=0?1:0,model.BumperBias-model.length*.5f,roof?1:0));
                 mat.SetTexture("_Transfers",press?.Map);
@@ -638,6 +648,7 @@ namespace SimGT
                 if(wheel){
                     int k=p.name[3]-'0';
                     var trs=Make(p,FixedBrake(p)?hubs[k]:rollers[k]);
+                    RegisterTyre(trs,p,k,false);
                     if(!ghost&&IsDisc(p))RegisterRotor(trs,k,false);
                     fromWorks.Add(trs.gameObject);
                     continue;
@@ -748,7 +759,11 @@ namespace SimGT
                 float w=(i<2?model.widthF:model.widthR)/.248f,r=(i<2?model.radiusF:model.radiusR)/.334f;
                 foreach(var p in kit.parts){
                     if(p.name.StartsWith("Rim",StringComparison.Ordinal)&&p.name!="Rim0")continue;
+                    // This legacy plate embossed a fixed four-groove tyre
+                    // even on slicks. The rubber now carries its own tread.
+                    if(p.name=="Sidewall"&&!ghost)continue;
                     var tr=Make(p,FixedBrake(p)?hubs[i]:rollers[i]);
+                    RegisterTyre(tr,p,i,true);
                     if(p.name=="Rim0")rimCentres[i]=tr.GetComponent<MeshFilter>();
                     tr.localScale=new Vector3(i%2==0?-w:w,r,r);
                     if(!ghost&&p.name=="Rotor")RegisterRotor(tr,i,true);
@@ -779,6 +794,7 @@ namespace SimGT
             if(t.rims!=0&&spokes.Count==0)Forged();
             if(setup.rims!=0)FitForging(applied.wheel);
             foreach(var part in spokes)part.gameObject.SetActive(setup.rims!=0);
+            mountedCompound=-1;DressTyres(setup.tyre);
         }
         internal bool Traced{get;private set;}
         bool hitMap;
@@ -826,6 +842,7 @@ namespace SimGT
         }
         public void Pose(CarPose p){
             pose=p;
+            DressTyres(p.fittedTyre>0?p.fittedTyre-1:setup.tyre);
             if(p.recordedLamps)ApplyLights(p.lampTravel);
             materials.Water(p);
             glazing?.Water(p.screenWater,p.wiperRate,p.wetFeed,p.speed);
@@ -877,7 +894,7 @@ namespace SimGT
                 }
             }
             if(p.gear>=0){
-                float angle=-p.steer*13.3f*Mathf.Rad2Deg;
+                float angle=-(p.steer+p.handwheelOffset)*13.3f*Mathf.Rad2Deg;
                 var axis=RacingDriver.SteeringAxis(setup.car);
                 if(level<2)driver?.Pose(p,angle);
                 for(int j=0;j<steering.Count;j++)steering[j].localRotation=Quaternion.AngleAxis(angle,axis);

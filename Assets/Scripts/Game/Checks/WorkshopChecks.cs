@@ -34,6 +34,7 @@ namespace SimGT
                 switch(j){
                     case 49:TestPoint(305,328);break;
                     case 84:TestPoint(596,318);break;
+                    case 111:TestPoint(596,318,true);break;
                     case 116:TestPoint(323,689);break;
                     case 141:TestPoint(601,689);break;
                     case 180:TestPoint(601,689,true);break;
@@ -44,7 +45,7 @@ namespace SimGT
                     case 349:TestPoint(578,398,true);break;
                     case 393:TestPoint(CategoryX(5),198,true);break;
                     case 445:TestPoint(393,371,true);break;
-                    case 477:TestPoint(331,589,true);break;
+                    case 477:TestPoint(331,732,true);break;
                     case 537:TestPoint(CategoryX(6),198,true);break;
                     case 585:TestPoint(258,548);break;
                     case 617:TestPoint(336,548,true);break;
@@ -68,6 +69,14 @@ namespace SimGT
             TestPoint(884,302);
             var original=pilot.Tune.Copy();
             yield return Expose("Engine",43);
+            for(int slot=0;slot<8;slot++){
+                TestPoint(141+slot%4*152,311+slot/4*135,true);
+                yield return WaitFrames(2);
+                TestPoint(141+(slot+1)%4*152,441);
+                yield return WaitFrames(2);
+                Verify(motorItem==slot,"powertrain click survives pointer crossing row "+slot);
+            }
+            TestPoint(594,310,true);yield return WaitFrames(3);
             TestPoint(606,686);
             yield return Expose("Turbo",18);
             Verify(spec.hp>Current.hp*1.31f&&bench.Edit.turbo==0&&pilot.Tune.turbo==0,"hover turbo stays off draft and save");

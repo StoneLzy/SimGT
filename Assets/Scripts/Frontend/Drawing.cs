@@ -344,10 +344,12 @@ namespace SimGT
             if(pilot==null||leaving||Event.current.type!=EventType.Repaint||photoBusy)return;
             var stage=PanelOutput.latest;
             var display=HDROutputSettings.main;
-            if(PanelOutput.UsesPQ){
+            bool pq=PanelOutput.UsesPQ;
+            bool current=stage&&stage.frame==Time.frameCount&&stage.scene&&stage.pqScene==pq;
+            if(pq||(!display.active&&current&&pilot.sdrBrightness!=100)){
                 // During a mode transition the old camera may no longer
                 // own the display. Never send linear ink into PQ storage.
-                if(!stage||stage.frame!=Time.frameCount||!stage.scene)return;
+                if(!current)return;
                 var target=RenderTexture.active;
                 if(!panelTransfer)panelTransfer=VFX.Paint("PanelOutput");
                 bool chart=calibrating;
@@ -359,6 +361,15 @@ namespace SimGT
                 }finally{
                     RenderTexture.active=target;
                     GL.PopMatrix();
+                }
+                if(!pq){
+                    // Composite first so the harbour, instruments, opening
+                    // title, race and menus all use one display transfer.
+                    float level=(pilot.sdrBrightness-100)*.01f;
+                    float gain=Mathf.Pow(2,level*3),white=1+.5f*Mathf.Min(level,0);
+                    panelTransfer.SetVector("_SdrRange",new Vector4(gain,gain/white-1,0,0));
+                    UnityEngine.Graphics.Blit(stage.scene,target,panelTransfer,3);
+                    return;
                 }
                 panelTransfer.SetFloat("_Paper",stage.paper);
                 if(chart){
@@ -402,7 +413,14 @@ namespace SimGT
                 case Page.Archive:RecordScreen();break;
                 case Page.Credits:CreditsScreen();break;
                 case Page.Busy:LoadScreen();break;
-                case Page.Run:DrivingHUD();break;
+                case Page.Run:DrivingHUD();
+#if SIMGT_ONLINE
+                    LanHUD();
+#endif
+                    break;
+#if SIMGT_ONLINE
+                case Page.Lobby:LobbyScreen();break;
+#endif
                 case Page.Pause:PauseScreen();break;
                 case Page.Finish:if(resultBoard)StandingsScreen();else FinishDisplay();break;
                 case Page.Photo:PictureScreen();break;

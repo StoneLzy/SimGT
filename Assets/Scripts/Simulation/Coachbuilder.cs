@@ -84,6 +84,7 @@ namespace SimGT
             "GT3RS"    =>new(CircuitRoom,"北环试车日","松针绿双层翼与淡金轮圈，高速弯强化后轴稳定性",Circuit,1,0,2,12,1,-13,102,0x165549,0xe5b656,0xb69357,49,92),
             "M3Comp"   =>new(Pass,"蓝岭公路","淡紫蓝双腰线配碳黑车顶，双涡轮偏重中段响应",Bend,2,1,1,14,2,-29,106,0x606ac3,0xdeebb9,0x444651,68,80),
             "SLS"      =>new(Classic,"银翼巡游","冰银车身配红色细线与复古圆形车号，保留自吸八缸",Bend,1,0,1,12,1,-21,103,0xb5c2c9,0xb6272e,0x454b51,68,71),
+            "GRSupra"  =>new(Pass,"箱根拂晓","钛银车身配绯红双线，八挡街车为山路出弯调校增压",Bend,2,1,1,12,1,-28,106,0xbec4c9,0xc61631,0x45484f,56,90),
             "AMGGT16"  =>new(City,"黑森林夜行","深青金属漆配暖金腰线，拉长七挡降低巡航转速",Street,2,1,0,11,1,-22,99,0x103b3b,0xd4ad70,0x947857,60,16),
             _=>throw new ArgumentOutOfRangeException(nameof(key),key,"No coachbuilt specification")
         };
@@ -359,6 +360,11 @@ namespace SimGT
                     Top(a,129,302,24,345);Top(Ink,147,302,6,345);
                     Line(a,-252,13,0,419,-12);Line(Ink,-270,5,0,419,-12);
                     Roundel(Cream,Ink,-35,-42,79);break;
+                case "GRSupra":
+                    Kit(1,1,2);t.cooling=2;t.turboBand=1;t.toeR=12;t.lsd=39;t.caliper=a+1;
+                    Roof(Ink);Top(a,248,321,24,348,-6);Top(Ink,225,321,6,348,-6);
+                    Line(a,-208,17,0,525,-33);Line(Ink,-226,5,0,525,-33);
+                    Panel(Band,a,-249,-158,14,68,-24);break;
                 case "AMGGT16":
                     Kit(1,1,1);t.response=46;t.turboBand=1;t.cooling=2;t.toeR=12;t.driveLock=-4;
                     t.SetGear(7,97);t.caliper=Coal+1;

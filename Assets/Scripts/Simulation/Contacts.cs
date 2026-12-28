@@ -32,6 +32,26 @@ namespace SimGT
             }
             return depth;
         }
+#if SIMGT_ONLINE
+        // Test the guest's visible body rather than its simulated centre.
+        // Return a visual offset only, never a physics impulse or a penalty.
+        internal static V2 DisplaySeparation(Vehicle local,V2 localMid,float heading,Vehicle other){
+            if(Abs(local.height-other.height)>1.4f)return default;
+            var af=V2.Heading(local.yaw+heading);var bf=other.Forward;
+            var ab=other.Mid+bf*other.spec.model.BumperBias-(localMid+af*local.spec.model.BumperBias);
+            if(ab.Sq>49)return default;
+            float depth=100;
+            V2 n=default;
+            for(int i=0;i<4;i++){
+                var axis=i==0?af:i==1?af.Right:i==2?bf:bf.Right;
+                float d=ab.Dot(axis);
+                float overlap=Span(local,axis,af)+Span(other,axis,bf)-Abs(d);
+                if(overlap<=0)return default;
+                if(overlap<depth){depth=overlap;n=d<0?-axis:axis;}
+            }
+            return n*(depth+.002f);
+        }
+#endif
         public static float Resolve(Vehicle a,Vehicle b)
         {
             float depth=Intersection(a,b,out var centerA,out _,out var ab,out var af,out var bf,out var n);

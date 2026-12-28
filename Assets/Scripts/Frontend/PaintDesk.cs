@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace SimGT
 {
@@ -13,16 +14,85 @@ namespace SimGT
         int inkZone,inkSource=-1,hue,saturation,brightness,colourSpace;
         string typeBuffer="";
         Texture2D hueRail;
+        Setup inkDraft;
+        Vector2 paintReturnPoint;
+        bool paintReturning;
+        bool Mixing=>desk==Desk.Mix||desk==Desk.Code;
         bool MarkEdition=>desk==Desk.Add||desk==Desk.Layers||desk==Desk.Letters||
             (desk==Desk.Mix||desk==Desk.Code)&&inkZone==6;
         bool FocusCanvas=>page==Page.Parts&&MarkEdition&&flatSheet;
         void DeskChange(Desk target){
+            if(Mixing&&target!=Desk.Mix&&target!=Desk.Code){
+                // A swatch or a pad often sits over a different finish on
+                // the parent page. Hover must resume with a new movement.
+                paintReturning=true;paintReturnPoint=controls.pointer;
+            }
             desk=target;inkSource=-1;lastPreview=suggestion=null;inputEntry=Time.frameCount;
+            if(!Mixing)inkDraft=null;
             if(target==Desk.None)flatSheet=false;
             dragging=-1;workClock=interfaceClock;
-            selected=6+partTab;keyboard=controls.withPad;
+            selected=Mixing?0:6+partTab;keyboard=controls.withPad;
         }
-        void OpenSwatches(int zone){inkZone=zone;DeskChange(Desk.Mix);}
+        // The canvas is one transaction. A drag, several colour zones and
+        // an exact HEX edit become a single undo step only on Apply.
+        void OpenSwatches(int zone){
+            inkZone=zone;inkDraft=bench.Edit.Copy();DeskChange(Desk.Mix);
+        }
+        int PaintCode(Setup a)=>inkZone==6&&markIndex>=0&&markIndex<a.Layers?
+            a.marks[markIndex].rgb:Finishes.RGB(a,Math.Min(inkZone,5));
+        void InkHeader(){
+            var from=PaintCode(bench.Edit);var dest=PaintCode(inkDraft);
+            Word("调色预览",Bed,120,21,frost);
+            Type(inkZone==6?"贴花 "+(markIndex+1):TintZone[inkZone],205,107,180,52,20,honey);
+            Timing("PAINT  /  "+Slots[bench.active],416,107,253,52,16,cloud,Align.R);
+            Panel(55,164,634,60,23,Shade(.48f));
+            for(int j=0;j<2;j++){
+                int rgb=j==0?from:dest;float x=75+304*j;
+                Dot(x+17,194,16,VFX.Hex(rgb));
+                Rim(x,177,34,34,17,Snow(.48f),1.5f);
+                Word(j==0?"调色前":"当前色",x+49,182,18,cloud);
+                Timing("#"+rgb.ToString("X6"),x+129,166,126,56,20,frost);
+            }
+            Box(357,177,1,34,Snow(.22f));
+        }
+        void EnterHex(char c){
+            if(typeBuffer.Length>=6)typeBuffer="";
+            typeBuffer+=c;
+        }
+        void PasteHex(){
+            string s=(NameClipboard??"").Trim();
+            if(s.StartsWith("#",StringComparison.Ordinal))s=s.Substring(1);
+            if(s.Length==6&&int.TryParse(s,NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out int number))
+                typeBuffer=number.ToString("X6");
+            else Notice("请输入六位色值，例如 #174051",1.57f);
+        }
+        void SetHex(){
+            if(typeBuffer.Length!=6){Notice("请补齐六位色值",1.32f);return;}
+            StoreMix(inkDraft,int.Parse(typeBuffer,NumberStyles.HexNumber,CultureInfo.InvariantCulture));
+            BackDesk();
+        }
+        // The top row starts at 1, the numeric keypad at 0.
+        static bool DigitDown(Keyboard k,int i)=>k[i==0?Key.Digit0:Key.Digit1+(i-1)].wasPressedThisFrame||
+            k[Key.Numpad0+i].wasPressedThisFrame;
+        void HexInput(){
+            var k=NameDevice;if(k==null)return;
+            if(NameCommand(k)){
+                if(k.aKey.wasPressedThisFrame)typeBuffer="";
+                if(k.vKey.wasPressedThisFrame)PasteHex();
+            }else if(k.backspaceKey.wasPressedThisFrame||k.deleteKey.wasPressedThisFrame){
+                if(typeBuffer.Length!=0)typeBuffer=typeBuffer.Substring(0,typeBuffer.Length-1);
+                controls.back=false;
+            }else if(k.enterKey.wasPressedThisFrame||k.numpadEnterKey.wasPressedThisFrame){
+                controls.accept=false;SetHex();
+            }else if(k.anyKey.wasPressedThisFrame||k.anyKey.isPressed){
+                for(int i=0;i<10;i++)if(DigitDown(k,i))EnterHex((char)('0'+i));
+                for(int i=0;i<6;i++)if(k[Key.A+i].wasPressedThisFrame)EnterHex((char)('A'+i));
+            }
+            if(!controls.withPad){
+                controls.next=controls.prev=controls.recover=controls.camera=controls.lights=false;
+                if(k.aKey.isPressed||k.dKey.isPressed||k.sKey.isPressed||k.wKey.isPressed)controls.navX=controls.navY=0;
+            }
+        }
         void BackDesk(){
             if(desk==Desk.Code)DeskChange(Desk.Mix);
             else if(desk==Desk.Letters||desk==Desk.Add||desk==Desk.Mix&&inkZone==6)DeskChange(Desk.Layers);
@@ -111,11 +181,14 @@ namespace SimGT
             if(inkZone==0){
                 Dial(ref a.flake,"金属颗粒",654,0,101,"",a.flake==0?"自动":(a.flake-1)+"%",true,43);
                 Dial(ref a.clear,"漆面粗糙度",697,-35,35,"",a.clear.ToString("+0;-0;0"),true,43);
+            }else if(inkZone==2){
+                Word("轮圈表面",Bed+2,654,18,cloud);
+                ChooseWheelFinish(a,687);
             }else{
                 Word(inkZone==1?"辅助色也控制珠光的侧视色与基础条纹。":
                     inkZone==6?"颜色叠加在车漆上，透明度在图层内独立设定。":
                     inkZone==3?"保留刹车盘材质和热辉光，仅改变卡钳漆色。":
-                    inkZone==2?"轮圈使用带有清漆高光的喷粉表面。":"仅对可喷涂的面板着色，保留玻璃、灯具和装饰件。",Bed+2,685,17.7f,cloud);
+                    "仅对可喷涂的面板着色，保留玻璃、灯具和装饰件。",Bed+2,685,17.7f,cloud);
             }
             for(int i=0;i<10;i++){
                 float x=Bed+30+i*60;
@@ -123,6 +196,7 @@ namespace SimGT
                 bool pick=Hit(new Rect(x-25,749,50,48),out bool hot,false,code>0);
                 Dot(x,773,18,code>0?VFX.Hex(code-1):Snow(.052f));
                 Rim(x-19,754,38,38,19,Snow(hot?.84f:.231f),hot?2.7f:1);
+                if(code==0){Box(x-6,772,12,1.5f,Snow(.24f));Box(x-.75f,767,1.5f,12,Snow(.24f));}
                 if(pick){StoreMix(a,code-1);inkSource=-1;}
             }
             if(Button(Bed,819,188,51,"收藏颜色",false,true,19)){
@@ -130,10 +204,11 @@ namespace SimGT
             }
             if(Button(269,819,192,51,"恢复默认",false,true,19)){
                 if(inkZone==0)a.clear=a.flake=0;
+                if(inkZone==2)a.rimFinish=0;
                 if(inkZone<6)a.Ink(inkZone,0);else a.marks[markIndex].rgb=Finishes.RGB(a,1);
                 inkSource=-1;
             }
-            if(Button(471,819,201,51,"完成调色",true,true,19))BackDesk();
+            if(Button(471,819,201,51,"取消调色",false,true,19))BackDesk();
         }
         void TextPanel(Setup a){
             bool code=desk==Desk.Code;
@@ -149,21 +224,22 @@ namespace SimGT
             for(int i=0;i<keys.Length;i++){
                 char ch=keys[i];
                 if(Button(Bed+w*(i%cols),408+i/cols*step,w-5,step-6,ch==' '?"空格":ch.ToString(),false,true,ch==' '?16:20)){
-                    if(typeBuffer.Length<length)typeBuffer+=ch;
-                    else if(code)typeBuffer=ch.ToString();
+                    if(code)EnterHex(ch);
+                    else if(typeBuffer.Length<length)typeBuffer+=ch;
                 }
             }
             if(Button(Bed,718,186,49,"清空",false,true,18))typeBuffer="";
             if(Button(269,718,189,49,"退格",false,typeBuffer.Length>0,18))typeBuffer=typeBuffer.Substring(0,typeBuffer.Length-1);
             if(Button(470,718,201,49,"粘贴",false,true,18)){
-                string input=(GUIUtility.systemCopyBuffer??"").Trim();
-                if(!code)typeBuffer=Mark.Caption(input);
-                else if(input.TrimStart('#').Length==6&&int.TryParse(input.TrimStart('#'),NumberStyles.HexNumber,CultureInfo.InvariantCulture,out int copy))typeBuffer=copy.ToString("X6");
-                else Notice("请输入六位色值",1.3f);
+                if(code)PasteHex();else typeBuffer=Mark.Caption((NameClipboard??"").Trim());
             }
-            if(Button(Bed,818,262,50,"取消",false,true,19))BackDesk();
-            if(Button(346,818,326,50,"应用",true,code?typeBuffer.Length==6:!string.IsNullOrWhiteSpace(typeBuffer),19)){
-                if(code)StoreMix(a,int.Parse(typeBuffer,NumberStyles.HexNumber,CultureInfo.InvariantCulture));
+            if(code){
+                Word("支持键盘输入或粘贴六位色值，按回车预览",Bed,912,19,cloud);
+                if(typeBuffer.Length==6)Panel(584,321,69,46,13,VFX.Hex(int.Parse(typeBuffer,NumberStyles.HexNumber,CultureInfo.InvariantCulture)));
+            }
+            if(Button(Bed,818,262,50,"取消",false,true,19)){BackDesk();return;}
+            if(Button(346,818,326,50,code?"预览颜色":"应用",true,code?typeBuffer.Length==6:!string.IsNullOrWhiteSpace(typeBuffer),19)){
+                if(code){SetHex();return;}
                 else a.marks[markIndex].text=typeBuffer.Trim();
                 BackDesk();
             }

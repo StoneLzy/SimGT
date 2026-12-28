@@ -17,6 +17,7 @@ namespace SimGT
         static readonly string[] LockPlates={"原装","1.5 Way","2 Way"};
         static readonly string[] Centres={"动态分配","固定比例"};
         static readonly string[] PaintFinishes={"亮光","金属","哑光","双色珠光","电镀"};
+        static readonly string[] RimFinishes={"自动","金属","缎光","哑光","抛光"};
         static readonly string[] Graphics={"纯色","双中线","肩线","偏心条纹","斜切竞速","三重折线","复古耐力"};
         static readonly string[] Wheels=Array.ConvertAll(WheelDesign.All,w=>w.name);
         static readonly string[] Presets={"原厂","抓地","极速","湿地"};
@@ -43,7 +44,7 @@ namespace SimGT
             "加快制动散热，代价是额外的重量和风阻。"};
         static readonly string[] Grades={"原装","街道","运动","竞赛"};
         static readonly string[] TabHead={"POWERTRAIN","TYRES","SUSPENSION","GEARING","AERODYNAMICS","WHEELS","BODY COLOUR","LIVERY","ENGINEERING","BODYWORK","CLUB BUILDS"};
-        int previewCopy,workSlot=-1,motorItem=3;
+        int previewCopy,workSlot=-1,motorItem;
         WorkshopSession bench;
         Page workFrom;
         Setup lastPreview,suggestion;
@@ -62,7 +63,7 @@ namespace SimGT
             }
         }
         void ChangePart(int id){
-            int was=partTab;desk=Desk.None;flatSheet=false;
+            int was=partTab;desk=Desk.None;inkDraft=null;paintReturning=false;flatSheet=false;
             partTab=Roll(id,0,Parts.Length);
             workDirection=partTab==Roll(was,-1,Parts.Length)?-1:1;
             workClock=hardwareClock=interfaceClock;lastPreview=suggestion=null;
@@ -77,9 +78,9 @@ namespace SimGT
             director.feature=wheel?new Vector3(.457f,Current.radiusF-.579f,Current.wheelbase*.5f-d-.087f):
                 wing?new Vector3(0,.133f,-Current.length*.356f):
                 partZoom?new Vector3(.122f,.119f,Current.length*.223f):Vector3.zero;
-            director.azimuth=wheel?72.2f:wing?153.2f:partTab switch{2=>80,4=>134,5=>58,7=>77.5f,9=>68.6f,10=>49,3=>139,_=>41.5f};
+            director.azimuth=wheel?(partTab==1?56f:72.2f):wing?153.2f:partTab switch{2=>80,4=>134,5=>58,7=>77.5f,9=>68.6f,10=>49,3=>139,_=>41.5f};
             director.elevation=wheel?6.7f:wing?14.7f:partTab==7?8.3f:partTab==2||partTab==9?4.8f:10.24f;
-            director.radius=wheel?3.417f:wing?4.84f:partZoom?4.958f:partTab==7?8.16f:7.669f;
+            director.radius=wheel?(partTab==1?2.95f:3.417f):wing?4.84f:partZoom?4.958f:partTab==7?8.16f:7.669f;
             moveClock=interfaceClock;
         }
         void ShowWork(Setup view){
@@ -94,7 +95,7 @@ namespace SimGT
                 dispHP=beforePart.hp;dispMass=beforePart.mass;dispIndex=beforePart.PP;
             }
             compareSetup=controls.rank;
-            ShowWork(compareSetup?bench.Original:lastPreview??bench.Edit);
+            ShowWork(compareSetup?(Mixing?bench.Edit:bench.Original):lastPreview??inkDraft??bench.Edit);
             float a=1-Mathf.Exp(-uiDt*21);
             dispHP=Mathf.Lerp(dispHP,spec.hp,a);
             dispMass=Mathf.Lerp(dispMass,spec.mass,a);
@@ -130,6 +131,7 @@ namespace SimGT
                 Notice("保存失败，车库中的原方案已保留",4);
                 return false;
             }
+            QueueGaragePortrait(pilot.Parked,bench.active);
             lastPreview=null;workSlot=-1;valuesTime=interfaceClock;
             if(workFrom==Page.Cup&&pilot.tour.Active){
                 pilot.tour.slot=bench.active;Save();
@@ -191,6 +193,7 @@ namespace SimGT
             Rim(x+4,y+3,w-8,h-8,18,Color.Lerp(Snow(.139f+.55f*u),A(honey,.842f),k),1.2f+.7f*k);
             CardIcon(part,x+w*.5f,cy-u*3,size,1f);
             if(level>=0){
+                if(chosen)Stamp("Tick",x+21,y+19,17,honey);
                 for(int t=1;t<=3;t++)Box(x+w-22,y+14+(t-1)*6,10,3.2f,level>=4-t?honey:Snow(.228f));
             }else if(k>.02f)Stamp("Tick",x+w-21,y+19,17,A(honey,k));
             Type(title,x+3,y+h-39,w-6,31,FitLabel(title,18,w-16,Face.CN),hot||chosen?porcelain:mistGrey,Face.CN,Align.C);
@@ -219,26 +222,30 @@ namespace SimGT
         }
         void PowerPanel(Setup edit){
             var labels=Current.Electric?ElectricParts:Mechanisms;
+            bool jump=false;
             for(int i=0;i<Hardware.Length;i++){
                 int level=UpgradeLevel(edit,i);
-                bool choose=PartTile(i,labels[i],Hardware[i],Bed-4+(i%4)*152.5f,244+(i/4)*135,152.5f,133,i==motorItem,out var hot,level);
-                if((choose||hot)&&motorItem!=i){
-                    motorItem=i;hardwareClock=interfaceClock;
-                    if(!keyboard)sound.Cue(ClubCue.Adjust);
+                // Moving across row two on the way to the grade selector
+                // must never change the component selected in row one.
+                if(PartTile(i,labels[i],Hardware[i],Bed-4+(i%4)*152.5f,244+(i/4)*135,152.5f,133,i==motorItem,out _,level)){
+                    if(motorItem!=i){motorItem=i;hardwareClock=interfaceClock;}
+                    jump=keyboard;
                 }
             }
             float entrance=EaseOut((interfaceClock-hardwareClock)/.224f);
             int selectedLevel=UpgradeLevel(edit,motorItem);
             float keep=opacity;opacity*=entrance;
-            Letter("0"+(motorItem+1)+"   /   08",Bed+5,527+12*(1-entrance),200,33,15,honey);
+            Letter("0"+(motorItem+1)+"   /   08",Bed+5,527+12*(1-entrance),110,33,15,honey);
+            Type("已选中    ·    选择下方等级试装",Bed+110,527,355,32,17,cloud);
             Type(labels[motorItem],Bed+5,560,389,39,26,porcelain,Face.Medium);
             Word(Current.Electric&&motorItem<ElectricNotes.Length?ElectricNotes[motorItem]:Engineering[motorItem],Bed+5,608,18.5f,mistGrey);
             CardIcon(Hardware[motorItem],600-21*(1-entrance),576,116);
             opacity=keep;
+            if(jump)selected=elements.Count+selectedLevel;
             int applied=Choices(Bed-3,666,SpaceWork+6,53,Grades,selectedLevel,out int over);
             if(applied>=0)Install(edit,motorItem,applied);
             else if(over>=0&&over!=selectedLevel){suggestion=edit.Copy();Install(suggestion,motorItem,over);}
-            int phase=over>=0?over:selectedLevel;
+            int phase=applied>=0?applied:over>=0?over:selectedLevel;
             var test=suggestion??edit;
             var result=new Spec(test);
             string note=motorItem switch{
@@ -413,18 +420,27 @@ namespace SimGT
             }
             opacity=keep;
         }
+        void ChooseWheelFinish(Setup edit,float y){
+            int pick=Choices(Bed-3,y,SpaceWork+6,43,RimFinishes,edit.rimFinish,out int over);
+            if(pick>=0)edit.rimFinish=pick;
+            else if(over>=0&&over!=edit.rimFinish){
+                suggestion=edit.Copy();suggestion.rimFinish=over;
+            }
+        }
         void WheelsPanel(Setup edit){
             SectionTitle("轮圈样式","WHEEL DESIGN",235);
             for(int i=0;i<Wheels.Length;i++){
-                bool take=PartTile(i,Wheels[i],"Rim"+i,Bed-4+122*(i%5),277+111*(i/5),122,111,edit.rims==i,out bool preview);
+                bool take=PartTile(i,Wheels[i],"Rim"+i,Bed-4+122*(i%5),276+96*(i/5),122,96,edit.rims==i,out bool preview);
                 if(take)edit.rims=i;
                 else if(preview&&i!=edit.rims){suggestion=edit.Copy();suggestion.rims=i;}
             }
-            FinishingPanel(edit,618,0);
+            Word("表面工艺",Bed+3,570,19,frost);
+            ChooseWheelFinish(edit,607);
+            FinishingPanel(edit,657,0);
             var a=suggestion??edit;
             string tyre=$"胎宽   {Mathf.RoundToInt(Current.widthF*1000)+a.sectionF} / {Mathf.RoundToInt(Current.widthR*1000)+a.sectionR} mm";
-            Word(tyre,Bed+3,750,18,cloud);
-            Word("单轮簧下质量   "+a.Wheel.kg.ToString("+0.00;-0.00;±0.00")+" kg",Bed+222,750,18,a.Wheel.kg<0?frost:mistGrey,366,Align.R);
+            Word(tyre,Bed+3,767,18,cloud);
+            Word("单轮簧下质量   "+a.Wheel.kg.ToString("+0.00;-0.00;±0.00")+" kg",Bed+222,767,18,a.Wheel.kg<0?frost:mistGrey,366,Align.R);
         }
         void PaintPanel(Setup edit){
             SectionTitle("漆面工艺","PAINT FINISH",244);
@@ -533,14 +549,25 @@ namespace SimGT
             var m=GUI.matrix;Push(0,off);
             StudioPane(742,775,1154,201,32,1,.882f);
             Box(1235,814,1,119,Snow(.15f));
-            if(partTab==9)BodyData(spec,prior);
+            if(Mixing){
+                var item=spec.setup;
+                int rgb=PaintCode(item);
+                string zone=inkZone==6?"贴花 "+(markIndex+1):TintZone[inkZone];
+                if(inkZone==2)zone+="   /   "+RimFinishes[item.rimFinish];
+                else if(inkZone==0)zone+="   /   "+PaintFinishes[item.finish];
+                Letter("PAINT PREVIEW",779,821,373,34,15.7f,honey);
+                Type(zone,778,859,335,36,21,porcelain);
+                Timing("#"+rgb.ToString("X6"),778,899,289,31,19,cloud);
+                Panel(1096,830,93,93,23,VFX.Hex(rgb));
+                Rim(1096,830,93,93,23,Snow(.38f),1.6f);
+            }else if(partTab==9)BodyData(spec,prior);
             else if(partTab==8)EngineeringReadout(spec,prior);
             else if(partTab==1)ThermalPlot(spec,prior);
             else if(partTab==0||partTab==3)Plot(partTab==3,782,831,402,95);
             else{
                 var snippet=partTab switch{
                     1=>Tyres[spec.setup.tyre],2=>"车身高度  "+spec.setup.ride.ToString("+0;-0;0")+" mm",
-                    4=>Valances[spec.setup.diffuser]+"  /  "+Wings[spec.setup.wing],5=>Wheels[spec.setup.rims],
+                    4=>Valances[spec.setup.diffuser]+"  /  "+Wings[spec.setup.wing],5=>Wheels[spec.setup.rims]+"  ·  "+RimFinishes[spec.setup.rimFinish],
                     6=>PaintFinishes[spec.setup.finish]+"   "+(spec.setup.enamel!=0?"#"+Finishes.RGB(spec.setup,0).ToString("X6"):Colours[spec.setup.paint]),
                     7=>Graphics[spec.setup.stripes]+"   /   "+spec.setup.Layers+" 层",
                     10=>BodyStages[spec.setup.arches]+"   /   "+RideStages[spec.setup.strut],_=>Graphics[spec.setup.stripes]};
@@ -564,7 +591,7 @@ namespace SimGT
             float label=Reveal(.03f,.241f);
             bool preview=lastPreview!=null&&!WorkshopSession.Same(bench.Edit,lastPreview);
             bool changed=bench.Dirty;
-            string state=compareSetup?"查看已存方案":preview?"预览零件":changed?"试装中":"已保存";
+            string state=Mixing?(compareSetup?"调色前":"调色预览"):compareSetup?"查看已存方案":preview?"预览零件":changed?"试装中":"已保存";
             float left=776;
             Panel(left,135,221,49,24,A(nightInk,.737f*label));
             Stamp(compareSetup?"Repeat":preview?"Frame":changed?"Works":"Tick",left+25,159,21,A(compareSetup?ice:honey,label));
@@ -583,10 +610,18 @@ namespace SimGT
             Chrome(partTab==6||partTab==7?"涂装中心":"改装工坊",Current.make+"     "+Current.name+"     /     "+Current.code);
             if(page!=Page.Parts)return;
             if(controls.next||controls.prev){
-                ChangePart(partTab+(controls.next?1:-1));
-                selected=6+partTab;keyboard=true;
+                int step=controls.next?1:-1;
+                if(desk==Desk.Mix&&inkZone!=6){
+                    inkZone=Roll(inkZone,step,6);inkSource=-1;
+                }else if(desk==Desk.None){
+                    ChangePart(partTab+step);
+                    selected=6+partTab;keyboard=true;
+                }
             }
-            WorkshopSlots();
+            if(paintReturning&&(controls.press||controls.navX!=0||controls.navY!=0||
+                controls.accept||(paintReturnPoint-controls.pointer).sqrMagnitude>4))paintReturning=false;
+            bool swatches=Mixing;
+            if(swatches)InkHeader();else WorkshopSlots();
             if(page!=Page.Parts)return;
             var edit=bench.Edit.Copy();
             suggestion=null;
@@ -597,11 +632,25 @@ namespace SimGT
             GUI.matrix=m;opacity=a;
             if(page!=Page.Parts)return;
             Box(Bed,802,SpaceWork,1,Snow(.17f));
+            if(swatches||Mixing){
+                lastPreview=suggestion;
+                if(desk==Desk.Mix){
+                    Word("应用后，记得保存方案",Bed+1,915,18,cloud);
+                    if(Button(355,899,316,59,"应用到方案 "+Slots[bench.active],true,true,20)){
+                        edit.ApplyDesign(inkDraft);
+                        if(!WorkshopSession.Same(bench.Edit,edit))bench.Set(edit);
+                        BackDesk();
+                    }
+                    if(inkZone!=6)KeyHint(268,1013,controls.withPad?"LB RB":"Q  E","切换分区",77);
+                    KeyHint(487,1013,controls.withPad?"L3":"TAB","按住对比",63);
+                }
+                PartReadout();Foot(true);return;
+            }
             if(!WorkshopSession.Same(bench.Edit,edit)){
                 bench.Set(edit,controls.drag&&dragging>=0&&!controls.press);
                 suggestion=null;valuesTime=interfaceClock;
             }
-            lastPreview=suggestion;
+            lastPreview=paintReturning?null:suggestion;
             if(Button(71,899,153,59,"撤销",false,bench.CanUndo,20)||controls.recover&&bench.CanUndo){
                 bench.Undo();lastPreview=null;workSlot=-1;
             }

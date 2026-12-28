@@ -25,7 +25,7 @@ namespace SimGT
         public float Fill=>energy/Window;
         public float Available=>Min(LimitJ-delivered,energy*DriveEfficiency);
         public float Display=> (assist-recovered-exhaust)/1000;
-        float brakingTime,demand;
+        internal float brakingTime,demand;
         public void Start(bool lap=false,float length=13629){
             this=default;
             lapLimited=lap;

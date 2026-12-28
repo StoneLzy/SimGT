@@ -1,0 +1,51 @@
+#!/bin/zsh
+# SIMGT_BUILD=/path/to/SimGT.app Tests/readme-frames
+# Tests/readme-frames --from .work/NextArt   (verify existing raw captures)
+# No processing or in-place publishing. Inspect the four staged frames first.
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p .work/checks
+if (( $# == 0 )); then
+    app="${SIMGT_BUILD:-Builds/Local/SimGT.app}"
+    player="$app/Contents/MacOS/SimGT"
+    [[ -x "$player" ]] || { echo "Set SIMGT_BUILD to an existing SimGT.app." >&2; exit 2; }
+    root=$(mktemp -d "$PWD/.work/checks/readme-XXXXXXXX")
+    mkdir "$root/tandem" "$root/focus"
+    cat >"$root/tandem/cuts.txt" <<'CUTS'
+FJ/White -.056 362 0 -38 5.5 1.115 42
+FJ/Speed 15.68 14.44
+FJ/Apex 702.75 1.25 3.75 155 708
+FJ/Dolly 2.01 11 4 .727 .51
+FJ/Rack .23 .81 .18 2.2
+FJ/Finish .099
+FJ/Timebase 144
+CUTS
+    function renderReadmeSequence() {
+        "$player" -screen-fullscreen 0 -screen-width 1920 -screen-height 1080 \
+            -logFile "$root/$1/player.log" -simCheck "$root/$1" -simSuite "$2" \
+            >"$root/$1/console.log" 2>&1
+    }
+    renderReadmeSequence tandem betadrift
+    renderReadmeSequence focus focus
+elif (( $# == 2 )) && [[ "$1" == --from ]]; then
+    root="$2"
+else
+    echo "Usage: Tests/readme-frames [--from capture-directory]" >&2
+    exit 2
+fi
+for name in tandem focus; do
+    grep -q 'CHECK DRAINED 0' "$root/$name/player.log"
+    grep -q '1920x1080' "$root/$name/player.log"
+done
+grep -q 'DUO FJWhite both=362/362 sliding=362 cuts=0' "$root/tandem/player.log"
+grep -q 'contacts=0 outside=0 walls=0' "$root/tandem/player.log"
+mkdir -p "$root/stills"
+# 6 s trailer insert begins at 111.50 s with raw frames 1..360.
+# +342 frames = 117.20 s, both pop-ups up, end of the close tracking move.
+cp "$root/tandem/FJWhite/00343.jpg" "$root/stills/FujiTandem.jpg"
+# See RoadPhotography in Assets/Scripts/Game/LightPhotography.cs.
+# These are the ordinary shots, not the fixed-focus diagnostic variants.
+cp "$root/focus/Rivazza-08.png" "$root/stills/ImolaSun.png"
+cp "$root/focus/Shiba-07.png" "$root/stills/NightPass.png"
+cp "$root/focus/Harbour-Road-44.png" "$root/stills/TokyoStorm.png"
+echo "Check the radiator, clearances, motion and lamp reflections in $root/stills"

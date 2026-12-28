@@ -8,7 +8,13 @@ namespace SimGT
     public enum Invalid { None, Limits, Barrier, Reset, Service, Contact }
     public sealed class Entrant
     {
+#if SIMGT_ONLINE
+        // The host resolves duplicate names after the local driver card has
+        // been loaded. Keep this per-entry label out of the saved profile.
+        public string name{get;internal set;}
+#else
         public readonly string name;
+#endif
         public readonly Vehicle car;
         public readonly Driver ai;
         public int level=>ai.level;
@@ -548,6 +554,7 @@ namespace SimGT
             if(e.blendLink)v.height+=e.drop*(1-Smooth((rel-e.acquiredAt)/e.blendLength));
             v.roll=-crossfall;v.lateralG=0;v.longitudinalG=0;
             v.steer=Clamp(Atan2(v.yawRate*v.spec.model.wheelbase,Max(.7f,e.pitV)),-.53f,.53f);
+            v.displayedRack=SteeringDisplay.Follow(v.displayedRack,v.steer,v.spec.setup.driftControls,dt);
             v.gear=e.pitV<12||v.spec.model.Gears==1?1:2;
             v.rpm=Max(v.spec.model.Electric?0:981,e.pitV/v.spec.model.radius*v.spec.ratios[v.gear]*Rpm);
             v.brake=e.InBox||e.pitV>goal+.01f?1:0;v.throttle=e.pitV<goal-.01f?.6f:0;
@@ -635,6 +642,9 @@ namespace SimGT
             if(!player.Human)guide=default;
             for(int i=0;i<field.Length;i++){
                 var e=field[i];var v=e.car;
+#if SIMGT_ONLINE
+                if(room!=null&&room.Gone(i))continue;
+#endif
                 if(e.done)e.clock=time;
                 v.Wetness(sky,time);
                 if(paths!=null){
@@ -661,6 +671,9 @@ namespace SimGT
                 if(e.Guided)PitStep(e,Step);
                 else{
                     bool computer=i>0||ComputerDriver||e.done;
+#if SIMGT_ONLINE
+                    if(room!=null)computer=i>=room.Count||e.done;
+#endif
                     if(computer&&e.rescueWait>0){
                         e.rescueWait=Max(0,e.rescueWait-Step);
                         if(e.rescueWait==0){
@@ -672,7 +685,13 @@ namespace SimGT
                     }
                     if(computer&&((ticks-1)%4==0||e.done&&time-e.flagTime<2*Step))commands[i]=Auto(e);
                     if(!computer){
-                        commands[i]=ApplyGuidance(Handover(input));v.draft=0;
+                        if(guidanceLocked)input.keyboard=false;
+#if SIMGT_ONLINE
+                        if(room!=null)commands[i]=i==0?input:room.Remote(i,this);
+                        else
+#endif
+                        commands[i]=ApplyGuidance(Handover(input));
+                        v.draft=0;
                         foreach(var q in field){
                             if(q==e||q.Guided||q.done)continue;
                             float gap=road.Signed(q.car.s-v.s);
@@ -690,6 +709,9 @@ namespace SimGT
                        Floor((oldS-road.entry)/road.length)<Floor((v.s-road.entry)/road.length)&&
                        (OpenLaps||e.completed+1<laps))BeginPit(e);
                     else if(!computer&&e.started&&v.s>oldS&&v.GroundSpeed>.1f&&
+#if SIMGT_ONLINE
+                            room==null&&
+#endif
                             road.InPitMouth(v.s,v.d,v.current))BeginPit(e,true);
                     if(computer&&!e.done){
                         e.stuck=v.GroundSpeed<1.25f||Abs(v.d)>v.current.width+2?e.stuck+Step:0;

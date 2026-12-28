@@ -65,7 +65,7 @@ namespace SimGT
             if(suite=="meter"){
                 bool first=output.active;
                 foreach(bool want in new[]{!first,first}){
-                    if((SystemInfo.hdrDisplaySupportFlags&HDRDisplaySupportFlags.RuntimeSwitchable)==0)break;
+                    if(!output.available||(SystemInfo.hdrDisplaySupportFlags&HDRDisplaySupportFlags.RuntimeSwitchable)==0)break;
                     output.RequestHDRModeChange(want);
                     yield return WaitFrames(35);
                     Debug.Log($"DISPLAY request {want} available {output.available} active {output.active} format {output.graphicsFormat} auto {output.automaticHDRTonemapping} pending {output.HDRModeChangeRequested}");

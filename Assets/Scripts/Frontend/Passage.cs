@@ -75,7 +75,7 @@ namespace SimGT
             if(!back){
                 Flag(Nations[Venue],left+3,385,23);
                 Timing(Area[Venue],left+58,373,777,48,19,porcelain);
-            }else Timing("SIM GT     /     "+Version,left+3,373,681,48,19,porcelain);
+            }else Timing("SIM GT     /     v"+ReleaseVersion,left+3,373,681,48,19,porcelain);
             string label=back?factoryRun?"Motor Gallery":"Koyo Bay":Venues[Venue];
             float size=FitLabel(label,108,1032,Face.Headline);
             Title(label,left-4,412,1057,147,size,frost);

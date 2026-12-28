@@ -9,13 +9,16 @@ Shader "SimGT/Multi-layer enamel"
         _Canopy("Roof",Color)=(0,0,0,0)
         _CaliperInk("Caliper",Color)=(0,0,0,0)
         _Transfers("Transfers",2D)="black"{}
-        _CoatTuning("Roughness, flake override",Vector)=(0,0,0,0)
+        _CoatTuning("Roughness, flake override, livery, wheel finish",Vector)=(0,0,0,0)
         _Alloy("Rim",Color)=(.8,.8,.8,1)
         _Mat("Family, metal, roughness, emission",Vector)=(0,.2,.3,0)
         _Kit("Finish, graphics, width, height",Vector)=(0,0,1.76,1.3)
         _Reference("Paint normalization",Float)=1
         _Brake("Stop lamps",Float)=0
         [PerRendererData] _RotorHeat("Disc incandescence",Vector)=(0,0,0,0)
+        [PerRendererData] _TyreFit("Radius, half width, offset, hand",Vector)=(0,0,0,0)
+        [PerRendererData] _TreadType("Compound",Vector)=(0,0,0,0)
+        [PerRendererData] _TyreInk("Compound ink",Vector)=(0,0,0,0)
         _Head("Headlight",Float)=0
         _Reverse("Reversing lamps",Float)=0
         _CabinView("Optical mirrors",Float)=0
@@ -65,6 +68,10 @@ Shader "SimGT/Multi-layer enamel"
             #include "VehicleRays.cginc"
             #include "Wiper.cginc"
             #include "Finish.cginc"
+            #if defined(SG_NOCUT) && !defined(SG_PLANE_VIEW)
+            #define SG_RUBBER
+            #include "Tread.cginc"
+            #endif
             #include "Lacquer.cginc"
             #include "NightPaint.cginc"
             #include "LowerAero.cginc"
@@ -335,6 +342,11 @@ Shader "SimGT/Multi-layer enamel"
                           (1.-smoothstep(.24,.282,rad));
                     N=normalize(N+outDir*crown*(1.-smoothstep(4.7,12.,dis)));
                 }
+                #ifdef SG_RUBBER
+                float3 tread=0.;
+                if(k==13. && _TyreFit.x>0. && dis<13. && _EnvPass<.5)
+                    tread=tyreMould(i.local,dis,N);
+                #endif
                 float nv=saturate(dot(N,V));
                 float3 R=reflect(-V,N);
                 float coatWidth=k==1||k==2?filmRoughness(_Kit.x,coverage):
@@ -640,6 +652,14 @@ Shader "SimGT/Multi-layer enamel"
                 }else if(k==13){
                     c=clamp(c,.006,.061);
                     if(tex.r>.52 && vertex.r>.18)c=tex.rgb*vertex;
+                    #ifdef SG_RUBBER
+                    if(_TyreFit.x>0.){
+                        c=clamp(c,.009,.032);
+                        c=lerp(c,_TyreInk.rgb,max(tread.y,tread.z));
+                        ao*=1.-.79*tread.x;
+                        rough=lerp(_TreadType.x==2.?.57:.664,.87,tread.x);
+                    }
+                    #endif
                 #ifdef SG_LIGHTS_AND_BADGES
                 }else if(k==15){
                     float2 q=(float2(abs(p.x),p.y)-(p.y>.45?float2(.5976,.6604):float2(.4465,.2692)))/(p.y>.45?.097:.067);

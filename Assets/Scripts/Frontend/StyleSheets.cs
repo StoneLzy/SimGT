@@ -57,9 +57,10 @@ namespace SimGT
                 switch(desk){
                     case Desk.Add:AddPanel(edit);break;
                     case Desk.Layers:MarkLayerPanel(edit);break;
-                    case Desk.Mix:MixPanel(edit);break;
+                    case Desk.Mix:MixPanel(inkDraft);break;
                     case Desk.Library:StyleLibrary(edit);break;
-                    case Desk.Code:case Desk.Letters:TextPanel(edit);break;
+                    case Desk.Code:TextPanel(inkDraft);break;
+                    case Desk.Letters:TextPanel(edit);break;
                 }
                 return;
             }

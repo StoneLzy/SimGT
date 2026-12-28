@@ -264,13 +264,16 @@ void fleetOptic(float k,float3 p,float3 v,float4 tex,inout float3 c,inout float3
             bright=1.-smoothstep(.68,1.055,length(internal));
             inv=0.;
         }
-        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=48.)){
+        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=49.)){
             // Real guide meshes separate the two Yaris bars, the GT R
             // strip and the LC's stepped reflectors. The clear reverse
             // inserts have their own k==36 surface on each of these cars.
             float along=plane.x*97.+plane.y*19.;
             if(layout==36.&&plane.y<.753)along=plane.y*113.+plane.x*17.;
             bright=.858+.142*mould(along);
+            // The A90 has a textured horseshoe and an unlit return inside
+            // it. Follow the donor's diode mask along the whole outer guide.
+            if(layout==49.&&k==34.)bright*=.78+.37*saturate(tex.r*1.5);
             internal=float2(.21,.43);
             inv=0.;
         }
@@ -315,7 +318,7 @@ void fleetOptic(float k,float3 p,float3 v,float4 tex,inout float3 c,inout float3
         // running circuit its own current, especially for fine LED rings.
         float running=layout==17.?.585:layout==27.?.448:layout==24.?.376:layout==10.?.265:.196;
         float rated=layout==17.?2.861:layout==27.?2.481:1.843;
-        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=48.)){
+        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=49.)){
             running=layout==35.?.441:.332;
             rated=layout==35.?2.396:2.097;
             if(layout==45.){

@@ -192,7 +192,8 @@ namespace SimGT
                     Verify(rig.film.outputEncoding!=null,"display chart submitted");
                     var png=ScreenCapture.CaptureScreenshotAsTexture();
                     string format=rig.film.outputEncoding;
-                    Debug.Log($"CHART HDR={display.active} support={display.available} output={format} source={rig.film.encoding} capture={png.graphicsFormat} display={display.graphicsFormat}");
+                    string transfer=display.available?display.graphicsFormat.ToString():"SDR";
+                    Debug.Log($"CHART HDR={display.active} support={display.available} output={format} source={rig.film.encoding} capture={png.graphicsFormat} display={transfer}");
                     for(int y=5;y<=11;y++)for(int x=0;x<16;x++){
                         int u=(2*x+1)*w/32,v=(2*y+1)*h/32;
                         Color a=display.active?Color.clear:raw.GetPixel(u,v),b=png.GetPixel(u,v);

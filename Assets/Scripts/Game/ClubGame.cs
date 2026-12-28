@@ -10,7 +10,11 @@ namespace SimGT
     {
         enum Page { Home, Garage, Dealer, Parts, Races, Cup, Setup, Archive, Credits, Showcase,
                     Busy, Run, Pause, Finish, Playback, Photo, Confirm, Grid, Profile, World, Region,
-                    Academy, Assessment, Guides }
+                    Academy, Assessment, Guides
+#if SIMGT_ONLINE
+                    , Lobby
+#endif
+        }
         Page page=Page.Home, optionFrom, photoFrom, playFrom, detailFrom, confirmFrom;
         Pilot pilot;
         LightingRig rig;
@@ -43,7 +47,14 @@ namespace SimGT
         bool inspecting;
         int inputEntry=-1;
         int award;
-        public const string Version="4.1.1";
+        public const string OnlineVersion="0.1.0";
+#if SIMGT_ONLINE
+        public const string Version=OnlineVersion;
+        public const string ReleaseVersion=OnlineVersion;
+#else
+        public const string Version="4.2.0";
+        public const string ReleaseVersion="2.1.0";
+#endif
         bool InEvent=>race!=null;
         bool ReplayView=>page==Page.Playback||page==Page.Photo&&photoFrom==Page.Playback;
         bool OnTrack=>page==Page.Run;
@@ -141,7 +152,7 @@ namespace SimGT
                     FocusCup(pilot.tour.cup);
                 }
                 if(target==Page.Parts&&page!=Page.Confirm){
-                    desk=Desk.None;flatSheet=false;markIndex=0;
+                    desk=Desk.None;inkDraft=null;flatSheet=false;markIndex=0;
                     bench=new WorkshopSession(pilot);workFrom=page==Page.Cup?Page.Cup:page==Page.Garage?Page.Garage:Page.Home;
                     workSlot=-1;lastPreview=null;
                 }else if(bench!=null&&target!=Page.Parts&&target!=Page.Confirm){
@@ -201,6 +212,9 @@ namespace SimGT
                     if(travelling){CancelTrip();break;}
                     RequestConfirmation("退出游戏",music.PauseOnQuit&&music.Playing?
                         "进度会自动保存，Apple Music 将暂停播放。":"车库方案、圈速和锦标赛进度都会自动保存。","保存并退出",ExitGame);break;
+#if SIMGT_ONLINE
+                case Page.Lobby:LeaveLobby();break;
+#endif
                 case Page.Profile:CloseProfile(false);break;
                 case Page.Academy:Save();Change(academyFrom,academyOrigin);break;
                 case Page.Assessment:LeaveEvent();break;
@@ -269,7 +283,12 @@ namespace SimGT
             if(!focused&&pilot!=null&&!inspecting){
                 controls.DrivePointer(false);
                 controls.StopFeedback();
-                if(page==Page.Run)Change(Page.Pause);
+                if(page==Page.Run){
+#if SIMGT_ONLINE
+                    if(!OnlineRace)
+#endif
+                    Change(Page.Pause);
+                }
                 else if(page==Page.Playback)play=false;
                 Save();
             }
@@ -310,6 +329,10 @@ namespace SimGT
         void ReleaseResources(){
             if(disposed)return;
             disposed=true;
+#if SIMGT_ONLINE
+            lan.Dispose();
+#endif
+            ReleaseGaragePortraits();
             ReleaseTitle();
             FramePacer.Release();
             music?.Dispose();
@@ -328,6 +351,9 @@ namespace SimGT
         void Update(){
             if(wasFlat&&!FocusCanvas)LeaveProjection();
             if(pilot==null||leaving)return;
+#if SIMGT_ONLINE
+            LanPoll();
+#endif
             uiMeter?.Begin();
             if(FramePacer.measuring)frameTrace.Begin();
             float dt=Mathf.Min(.12f,Time.unscaledDeltaTime);
@@ -355,10 +381,18 @@ namespace SimGT
             if(!inspecting)controls.DrivePointer(relativeView&&Application.isFocused);
             controls.Read(dt,pilot.pad,page==Page.Setup,page==Page.Playback,inspecting);
             if(inspecting&&suite=="orbit")InjectSight(ref dt);
-            if(controls.padLost&&!leaving){
+            if(controls.padLost&&!leaving
+#if SIMGT_ONLINE
+               &&!OnlineRace
+#endif
+            ){
                 if(page==Page.Run&&!race.demo){Change(Page.Pause);Notice("手柄已断开，比赛暂停",3.3f);return;}
                 if(page==Page.Playback)play=false;
             }
+#if SIMGT_ONLINE
+            if(!inspecting&&!Application.isFocused&&OnlineRace)controls.drive=new Command{brake=.62f,directBrake=true};
+            else
+#endif
             if(!inspecting&&!Application.isFocused)return;
             if(!inspecting)Cursor.visible=!relativeView&&!controls.withPad;
             if(opening){
@@ -367,11 +401,21 @@ namespace SimGT
                 return;
             }
             if(page==Page.Home)ApplyClubCodes();
+#if SIMGT_ONLINE
+            if(page==Page.Lobby)LobbyInput();
+#endif
             if(uiMeter!=null)MenuInput();
             if(inspecting&&injectCursor)InjectMenu();
             if(controls.transport>0&&page!=Page.Profile&&page!=Page.Busy&&page!=Page.Photo
                 &&(music.External||lounge||roadMusic))MusicCommand(controls.transport);
             if(page==Page.Profile)ProfileInput(dt);
+            if(page==Page.Parts&&desk==Desk.Code)HexInput();
+#if SIMGT_ONLINE
+            if(OnlineRace&&page==Page.Run){
+                if(LanExitInput(dt))return;
+                if(Application.isFocused||inspecting)RaceKeys();
+            }else
+#endif
             if(controls.back&&page!=Page.Busy&&!photoBusy){
                 Back();
             }else if(page!=Page.Busy){
@@ -445,6 +489,7 @@ namespace SimGT
                 if(inspecting&&suite=="emblems"&&page==Page.Showcase)InspectEmblem();
                 if(inspecting&&suite=="lampscope"&&page==Page.Showcase)LampStudyView();
                 sound.Quiet(Volume);
+                TickGaragePortraits();
             }
             if(FramePacer.measuring)frameTrace.End();
         }

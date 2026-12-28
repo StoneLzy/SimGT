@@ -59,6 +59,16 @@ namespace SimGT.Editor
             Build(BuildTarget.StandaloneOSX,path,BuildOptions.CompressWithLz4);
             ConfigureTransport(Path.GetFullPath(path));
         }
+        // This player can be kept beside the last release while evaluating
+        // save format changes. Never promote the symbol to PlayerSettings.
+        [MenuItem("SimGT/Build offline preview/macOS")]
+        public static void Preview(){
+            string path=Environment.GetEnvironmentVariable("SIMGT_PREVIEW_BUILD")??"Builds/SimGT-Offline-Preview.app";
+            if(!Path.GetFileName(path).Equals("SimGT-Offline-Preview.app",StringComparison.OrdinalIgnoreCase))
+                throw new BuildFailedException("The offline preview must have its own SimGT-Offline-Preview.app path.");
+            Build(BuildTarget.StandaloneOSX,path,BuildOptions.CompressWithLz4,preview:true);
+            ConfigureTransport(Path.GetFullPath(path));
+        }
         [MenuItem("SimGT/Build Windows x64 player")]
         public static void Windows(){
             string path=Environment.GetEnvironmentVariable("SIMGT_BUILD")??"Builds/Windows/SimGT.exe";
@@ -67,7 +77,36 @@ namespace SimGT.Editor
             // The shader fallback runs on D3D11 without the macOS Metal plug-in.
             Build(BuildTarget.StandaloneWindows64,path,BuildOptions.None);
         }
-        static void Build(BuildTarget target,string path,BuildOptions compression){
+        // Keep the symbol local to this player. A subsequent offline build
+        // must not inherit the networking code, identity or product directory.
+        [MenuItem("SimGT/Build Online/macOS")]
+        public static void Online()=>OnlinePlayer(BuildTarget.StandaloneOSX);
+        [MenuItem("SimGT/Build Online/Windows x64")]
+        public static void OnlineWindows()=>OnlinePlayer(BuildTarget.StandaloneWindows64);
+        static void OnlinePlayer(BuildTarget target){
+            bool mac=target==BuildTarget.StandaloneOSX;
+            string output=Environment.GetEnvironmentVariable("SIMGT_ONLINE_BUILD")??
+                (mac?$"Builds/SimGT-Online-{ClubGame.OnlineVersion}.app":$"Builds/Online-{ClubGame.OnlineVersion}/SimGT-Online.exe");
+            string file=Path.GetFileName(output);
+            if(!file.StartsWith("SimGT-Online-",StringComparison.OrdinalIgnoreCase)&&
+                !file.Equals("SimGT-Online.exe",StringComparison.OrdinalIgnoreCase))
+                throw new BuildFailedException("Use a separate SimGT-Online-<version>.app or SimGT-Online.exe path.");
+            if(!file.EndsWith(mac?".app":".exe",StringComparison.OrdinalIgnoreCase))
+                throw new BuildFailedException("Wrong platform for the online player.");
+            // The ID is public, unlike a service key. Include it only in the
+            // requested online build, never in the solo data or project assets.
+            string project=Environment.GetEnvironmentVariable("SIMGT_RELAY_PROJECT")?.Trim();
+            if(!string.IsNullOrEmpty(project)&&(!Guid.TryParseExact(project,"D",out var id)||id==Guid.Empty))
+                throw new BuildFailedException("SIMGT_RELAY_PROJECT must be a Unity Cloud Project ID.");
+            Build(target,output,mac?BuildOptions.CompressWithLz4:BuildOptions.None,true);
+            string data=mac?Path.Combine(output,"Contents","Resources","Data"):
+                Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output)),Path.GetFileNameWithoutExtension(output)+"_Data");
+            string config=Path.Combine(data,"StreamingAssets","SimGT-Project.txt");
+            if(!string.IsNullOrEmpty(project))File.WriteAllText(config,project);
+            else if(File.Exists(config))File.Delete(config);
+            if(mac)ConfigureTransport(Path.GetFullPath(output),true);
+        }
+        static void Build(BuildTarget target,string path,BuildOptions compression,bool online=false,bool preview=false){
             if(!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone,target))
                 throw new BuildFailedException("Missing Unity build support for "+target);
             Prepare();
@@ -76,13 +115,30 @@ namespace SimGT.Editor
                 scenes=new[]{ScenePath},locationPathName=path,target=target,
                 options=compression
             };
-            BuildReport result=BuildPipeline.BuildPlayer(options);
+            BuildReport result;
+            if(online){
+                options.extraScriptingDefines=new[]{"SIMGT_ONLINE"};
+                try{
+                    PlayerSettings.productName="SimGT Online";
+                    PlayerSettings.bundleVersion=ClubGame.OnlineVersion;
+                    PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone,"com.meridianworks.simgt.online");
+                    result=BuildPipeline.BuildPlayer(options);
+                }finally{
+                    PlayerSettings.productName="SimGT";
+                    PlayerSettings.bundleVersion=ClubGame.Version;
+                    PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone,"com.meridianworks.simgt");
+                    AssetDatabase.SaveAssets();
+                }
+            }else{
+                if(preview)options.extraScriptingDefines=new[]{"SIMGT_PREVIEW"};
+                result=BuildPipeline.BuildPlayer(options);
+            }
             Debug.Log($"PLAYER {result.summary.result} {result.summary.totalSize/1048576} MiB {result.summary.totalTime.TotalSeconds:F1} s");
             if(result.summary.result!=BuildResult.Succeeded)throw new BuildFailedException("See build log");
         }
         // The local standalone player is ad-hoc signed. Include Apple's
         // consent text in that signature, without a shell or wildcard grants.
-        static void ConfigureTransport(string app){
+        static void ConfigureTransport(string app,bool online=false){
             string plist=Path.Combine(app,"Contents","Info.plist");
             void Tool(string exe,string arguments){
                 var info=new System.Diagnostics.ProcessStartInfo(exe,arguments){UseShellExecute=false};
@@ -91,6 +147,8 @@ namespace SimGT.Editor
                 if(job.ExitCode!=0)throw new BuildFailedException(exe+" failed for "+app);
             }
             Tool("/usr/bin/plutil","-replace NSAppleEventsUsageDescription -string \"连接 Apple Music 后，SimGT 会显示当前曲目与封面，并按你的操作控制播放、切歌或调整音乐 App 音量。\" \""+plist+"\"");
+            if(online)Tool("/usr/bin/plutil","-replace CFBundleVersion -string 1 \""+plist+"\"");
+            if(online)Tool("/usr/bin/plutil","-replace NSLocalNetworkUsageDescription -string \"与同一网络中的车手创建或加入最多四人的比赛。\" \""+plist+"\"");
             Tool("/usr/bin/codesign","--force --sign - --preserve-metadata=identifier,entitlements,flags \""+app+"\"");
         }
     }

@@ -68,7 +68,7 @@ namespace SimGT
                         }
                         int revision=p.version;
                         p.Validate();
-                        if(revision<7){
+                        if(revision<Pilot.CurrentVersion){
                             var archive=path+".v"+revision;
                             if(!File.Exists(archive)){
                                 try{File.Copy(file,archive);}

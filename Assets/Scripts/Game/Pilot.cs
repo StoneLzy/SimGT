@@ -73,7 +73,8 @@ namespace SimGT
     public sealed partial class Pilot
     {
         public TeamBook team=new TeamBook();
-        internal const int CurrentVersion=9;
+        internal const int CurrentVersion=10;
+        internal const int StandardRange=1;
         public int version=CurrentVersion,car=2,mapView;
         public int raceSerial;
         // Optional browser bookmarks. Missing fields in older profiles resume
@@ -137,14 +138,24 @@ namespace SimGT
         public bool goldGuide;
         public bool brakeArea=true;
         public bool guide=true,brakeLine,ghost=true,mirror=true,rivals=true,showInputs=true,braking=true,automaticWet=true;
+        // Missing booleans on older saves mean off for solo, on for network.
+        public bool soloNameplates,hideOnlineNameplates;
         public bool speedBlur=true,feedback=true,showFrames=false,fullscreen=false;
-        public int exposure=100,fov=0,rainMist=2,art,displayRange,antialiasing;
+        public int exposure=100,fov=0,rainMist=2,art,displayRange=StandardRange,antialiasing;
         public int mouseLook=100,showcaseZoom=100;
         public int hdrPaper,hdrMeter,hdrAutoPeak,hdrHighPeak;
+        public const int MinSdr=60,MaxSdr=140;
+        public int sdrBrightness=100;
         public Setup Tune=>garage[SlotIndex];
-        // The beta can contain cars, tuning and records an older player cannot
+        // Updates can contain cars, tuning and records an older player cannot
         // round-trip. Never write into the stable release's profile directory.
-        public static string DirectoryPath=>Path.Combine(Application.persistentDataPath,Trial?"Inspection":"Club-4-beta");
+#if SIMGT_ONLINE
+        public static string DirectoryPath=>Path.Combine(Application.persistentDataPath,Trial?"Online-Inspection":"Online-1");
+#elif SIMGT_PREVIEW
+        public static string DirectoryPath=>Path.Combine(Application.persistentDataPath,Trial?"Preview-Inspection":"Club-4-preview");
+#else
+        public static string DirectoryPath=>Path.Combine(Application.persistentDataPath,Trial?"Inspection":"Club-4-2");
+#endif
         public static bool Trial;
         static string PathName=>Path.Combine(DirectoryPath,"Driver.json");
         public static int RecordID(int car,int venue,Sky sky,DayPart time=DayPart.Noon)=>Tracks.RecordIndex(car,venue,sky,time);
@@ -180,8 +191,29 @@ namespace SimGT
             if(Trial){
                 var p=new Pilot();p.Validate();return p;
             }
-            store=new ProfileStore(PathName,Path.Combine(Application.persistentDataPath,"Club"));
+            store=new ProfileStore(PathName,SeedDirectory(Application.persistentDataPath));
             return store.Read();
+        }
+        internal static string SeedDirectory(string root){
+#if SIMGT_ONLINE
+            return null;
+#else
+            // Only used on first launch. Continue the latest offline progress
+            // without writing back to either the previous release or preview.
+            string prior=Path.Combine(root,"Club-4-beta");
+            DateTime LastSave(string directory){
+                string file=Path.Combine(directory,"Driver.json");
+                foreach(var candidate in new[]{file,file+".previous",file+".pending"})
+                    if(File.Exists(candidate))return File.GetLastWriteTimeUtc(candidate);
+                return DateTime.MinValue;
+            }
+            DateTime stamp=LastSave(prior);
+#if !SIMGT_PREVIEW
+            string preview=Path.Combine(root,"Club-4-preview");
+            if(LastSave(preview)>stamp)return preview;
+#endif
+            return stamp!=DateTime.MinValue?prior:Path.Combine(root,"Club");
+#endif
         }
         static void Restrict(ref int n,int lo=0,int hi=3)=>n=Limit(n,lo,hi);
         public void Validate(){
@@ -231,7 +263,13 @@ namespace SimGT
             plan??=new WeekendPlan();aids??=new Assists();
             if(version<7){plan.period=Weather.ClockFor(plan.sky,DayPart.Noon);version=7;}
             if(version<8){rainMist=2;version=8;}
-            Restrict(ref rainMist);Restrict(ref art,0,2);Restrict(ref displayRange,0,2);Restrict(ref antialiasing,0,4);
+            Restrict(ref rainMist);Restrict(ref art,0,2);Restrict(ref antialiasing,0,4);
+            // Older profiles inherited automatic HDR (0). Migrate only once,
+            // preserving explicit HDR, calibration and subsequent Auto choices.
+            if((uint)displayRange>2||version<10&&displayRange==0)displayRange=StandardRange;
+            // A v10 profile also predates this optional display control.
+            if(sdrBrightness==0)sdrBrightness=100;
+            Restrict(ref sdrBrightness,MinSdr,MaxSdr);
             if(hdrPaper!=0)Restrict(ref hdrPaper,HdrLevels.MinWhite,HdrLevels.MaxWhite);
             if(hdrMeter!=0)Restrict(ref hdrMeter,HdrLevels.MinWhite,HdrLevels.MaxWhite);
             if(hdrAutoPeak!=0)Restrict(ref hdrAutoPeak,200,1200);
@@ -243,6 +281,7 @@ namespace SimGT
                 if(tour!=null)tour.level=Limit(tour.level,0,2)*2;
                 version=9;
             }
+            if(version<10)version=10;
             RestoreSeasons();
             Restrict(ref aids.steer);Restrict(ref aids.tc);Restrict(ref aids.stability);
             Restrict(ref aids.corner);Restrict(ref aids.slowing);

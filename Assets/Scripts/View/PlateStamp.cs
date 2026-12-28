@@ -24,6 +24,28 @@ namespace SimGT
                 offset.Add((char)(glyphs[i]|glyphs[i+1]<<8),i+2);
         }
         static Color32 RGB(int c)=>new Color32((byte)(c>>16),(byte)(c>>8),(byte)c,255);
+        // Use the same licensed glyphs for the small mould stamps on tyres.
+        // This buffer is independent of the registration plate being edited.
+        internal static Texture2D RubberLabel(string code){
+            Font();
+            const int w=512,h=128;
+            var pixels=new byte[w*h];
+            void Print(string word,int x,int y,int width,int height){
+                for(int i=0;i<word.Length;i++){
+                    if(!offset.TryGetValue(word[i],out int start))continue;
+                    for(int row=0;row<height;row++){
+                        int src=start+(Gh-1-(2*row+1)*Gh/(2*height))*Gw;
+                        int dest=(y+row)*w+x+i*(width+3)+row/6;
+                        for(int j=0;j<width;j++)pixels[dest+j]=glyphs[src+(2*j+1)*Gw/(2*width)];
+                    }
+                }
+            }
+            Print("SIMGT",15,24,56,79);
+            Print(code,code.Length==1?391:353,13,66,100);
+            var stamp=new Texture2D(w,h,TextureFormat.R8,true,true){
+                name="Sidewall "+code,wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Trilinear};
+            stamp.SetPixelData(pixels,0);stamp.Apply(true,true);return stamp;
+        }
         static readonly Color32[] ink=new Color32[Width*Height];
         static void Box(int x,int y,int w,int h,Color32 value){
             int start=Math.Max(x,0),end=Math.Min(x+w,Width);

@@ -153,8 +153,12 @@ namespace SimGT
             Foot();
         }
 
+        // GUI tint vertices use 8-bit linear colour. 8 and 16 sRGB both
+        // quantise to 1/255 there. Use distinct low-end steps on Metal.
+        static readonly byte[] brightnessSteps={0,13,22,34,46,69,96,128,163,197,222,238,247,255};
         void DisplaySettings(float x,float y,float w){
-            float h=RangeAvailable?45.85f:49.42f;
+            bool sdr=!HDROutputSettings.main.active;
+            const float h=45.85f;
             Select(x,y,w,h,"渲染风格",ref pilot.art,rendering);y+=h;
             Select(x,y,w,h,"画质预设",ref pilot.quality,Quality);y+=h;
             Select(x,y,w,h,"抗锯齿",ref pilot.antialiasing,edgeLabels);y+=h;
@@ -165,10 +169,9 @@ namespace SimGT
             Select(x,y,w,h,"帧率上限",ref pilot.frameCap,rateLabels);y+=h;
             bool available=RangeAvailable;
             Select(x,y,w,h,"动态范围",ref pilot.displayRange,available?rangeLabels:rangeUnavailable,available);y+=h;
-            if(available){
-                if(Button(x+5,y+2,w-10,h-4,"校准 HDR 亮度",false,ReadableHDR,20))CalibrateHDR();
-                y+=h;
-            }
+            if(sdr)Range(x,y,w,h,"SDR 全局亮度",ref pilot.sdrBrightness,Pilot.MinSdr,Pilot.MaxSdr,"%",2);
+            else if(Button(x+5,y+2,w-10,h-4,"校准 HDR 亮度",false,ReadableHDR,20))CalibrateHDR();
+            y+=h;
             Toggle(x,y,w,h,"速度模糊",ref pilot.speedBlur);y+=h;
             Toggle(x,y,w,h,"附加后视镜",ref pilot.mirror);y+=h;
             Select(x,y,w,h,"雨天雾气",ref pilot.rainMist,rainLabels);y+=h;
@@ -187,16 +190,24 @@ namespace SimGT
                 "返回后应用，画质预设不会更改分辨率与帧率上限。",1043,520,20,cloud,770);
             Word("雨天雾气只影响能见度，雨量、积水和轮胎抓地力保持不变。",1043,560,19,cloud,770);
             Box(1043,596,735,1,Snow(.18f));
-            Latin(SystemInfo.graphicsDeviceName+"    /    "+SystemInfo.graphicsDeviceType,1043,628,24,frost,710);
+            Latin(SystemInfo.graphicsDeviceName+"    /    "+SystemInfo.graphicsDeviceType,1043,sdr?608:628,24,frost,710);
             string info=rig.HardwareRays?"Metal 硬件光线追踪可用":"使用着色器光线追踪";
-            Word(info,1043,674,19,cloud,720);
-            string range=HDROutputSettings.main.active?HDROutputSettings.main.displayColorGamut.ToString():"SDR";
-            Word($"当前输出    {Screen.width} × {Screen.height}     {range}     {fps:0} FPS",1043,714,20,sand,720);
-            string advice=!available?"当前显示器使用标准动态范围。":
-                pilot.displayRange==1?"标准 SDR 不使用 HDR 校准。":
-                !ReadableHDR?(HDROutputSettings.main.active?"亮度校准需要 HDR10 输出。":"先应用 HDR 输出，再校准亮度。"):
-                $"界面 {MenuWhite}    仪表 {HUDWhite}    赛道高光 {HdrLevels.Peak(pilot.displayRange,FocusPeak)} 尼特";
-            Word(advice,1043,751,18,cloud,746);
+            Word(info,1043,sdr?645:674,19,cloud,720);
+            string range=sdr?"SDR":HDROutputSettings.main.displayColorGamut.ToString();
+            Word($"当前输出    {Screen.width} × {Screen.height}     {range}     {fps:0} FPS",1043,sdr?678:714,20,sand,720);
+            if(sdr){
+                Word("全局亮度实时调整画面和界面。请让灰阶两端的相邻色块都能分辨。",1043,712,18,cloud,746);
+                for(int i=0;i<brightnessSteps.Length;i++){
+                    byte g=brightnessSteps[i];
+                    Box(1043+37*i,750,37,30,new Color32(g,g,g,255));
+                }
+                if(Button(1580,742,197,46,"亮度恢复 100%",false,true,19))pilot.sdrBrightness=100;
+            }else{
+                string advice=pilot.displayRange==1?"应用设置后可调整 SDR 全局亮度。":
+                    !ReadableHDR?"亮度校准需要 HDR10 输出。":
+                    $"界面 {MenuWhite}    仪表 {HUDWhite}    赛道高光 {HdrLevels.Peak(pilot.displayRange,FocusPeak)} 尼特";
+                Word(advice,1043,751,18,cloud,746);
+            }
             if(Button(1043,803,348,68,"应用画面设置")){
                 ApplyOptions();Notice("已应用画面设置");
             }

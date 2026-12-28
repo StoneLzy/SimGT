@@ -5,14 +5,14 @@
 仓库包含游戏代码、Unity 场景、着色器、音效与资源处理脚本。较大的模型、贴图、字体和赛道环境资源随对应的 GitHub Release 发布。**首次打开 Unity 前先恢复资源**，避免导入不完整的项目。
 
 ```sh
-git clone --branch v2.0.0 https://github.com/StoneLzy/SimGT.git
+git clone --branch v2.1.0 https://github.com/StoneLzy/SimGT.git
 cd SimGT
 python3 Tools/restore.py
 ```
 
 Windows 上可用 `py -3` 替代 `python3`。脚本调用系统的 curl，按 [资源包清单](../Tools/UnityPacks.sha256)下载两个归档，并按[逐文件清单](../Tools/UnityResources.sha256)检查内容。它只补入缺失文件。遇到已改动的文件时会停下并提示路径，可以先将本地改动另存。
 
-离线环境可从 [v2.0.0 附件](https://github.com/StoneLzy/SimGT/releases/tag/v2.0.0) 取得 `SimGT-v2.0.0-Unity-Environment.tar.gz` 和 `SimGT-v2.0.0-Unity-Models.tar.gz`，保留原名放到同一目录。
+离线环境可从 [v2.1.0 附件](https://github.com/StoneLzy/SimGT/releases/tag/v2.1.0) 取得 `SimGT-v2.1.0-Unity-Environment.tar.gz` 和 `SimGT-v2.1.0-Unity-Models.tar.gz`，保留原名放到同一目录。
 
 ```sh
 python3 Tools/restore.py --from-dir /path/to/packs
@@ -21,6 +21,8 @@ python3 Tools/restore.py --from-dir /path/to/packs
 只查看资源是否齐全可用 `python3 Tools/restore.py --check`。工程需要 Unity **6000.6.0f1**。等待资源导入后打开 `Assets/Scenes/Club.unity`。
 
 ## 构建玩家端
+
+以下命令构建单机版 v2.1.0。联机版有独立的构建入口、应用标识和存档，房间码配置与复验步骤见[联机指南](Online.md)。
 
 ### Windows x64
 

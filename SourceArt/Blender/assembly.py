@@ -921,6 +921,9 @@ def build_local(name,registry):
             if name=='AMGGT':
                 import c190
                 record=c190.build(source,out)
+            elif name=='GRSupra':
+                import gr_supra
+                record=gr_supra.build(source,out)
             else:
                 if name=='Supra':
                     import supra_oem
@@ -951,7 +954,7 @@ def build_local(name,registry):
         META.write_text(json.dumps(registry,indent=2,default=float)+'\n')
 
 def build(name,registry):
-    if name in ('AMGGT','AMGGT16','Supra'):
+    if name in ('AMGGT','AMGGT16','Supra','GRSupra'):
         return build_local(name,registry)
     spec=cars[name];cfg=fits[name]
     body,wheels=import_source(name)
@@ -978,6 +981,9 @@ def build(name,registry):
         make_mesh(node+' '+k,k,parts,pivots.get(node,(0,0,0)),coll)
     pane=screen(name,body)
     speed,rpm=equipment(name,body,bumper)
+    if name=='Trueno':
+        import trueno_cooling
+        trueno_cooling.fit()
     registry[name]=dict(bumper=round(bumper,6),pane=pane,speed=speed,rpm=rpm)
     wetkit.glass[name]=pane
     if name!='LMP':wetkit.build(name)

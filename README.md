@@ -4,24 +4,28 @@
 </h1>
 
 <p align="center">
-  <strong>55 款车　·　13 条赛道　·　16 项锦标赛　·　50 项驾照挑战</strong>
+  <strong>56 款车　·　13 条赛道　·　16 项锦标赛　·　50 项驾照挑战</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.0.0"><strong>下载 v2.0.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Trailer-1080p60.mp4">宣传片 1080p60</a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Preview-480p.mp4">手机预览 9.9 MiB</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>
+  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.1.0"><strong>单机版 v2.1.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Trailer-1080p60.mp4">宣传片 1080p60</a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Preview-480p.mp4">手机预览</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>
 </p>
 
 SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在富士练漂移，跟随幽灵车找出一圈里丢掉的半秒，也可以坐上指挥席，为一场天气多变的 GT 比赛安排进站。
 
-[![黄昏的富士高速赛道，白色 AE86 领漂，黄色 RX-7 紧随其后](Docs/Media/Light/FujiTandem.jpg)](https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Preview-480p.mp4)
+[![黄昏的富士高速赛道，白色 AE86 领漂，黄色 RX-7 紧随其后](Docs/Media/Light/FujiTandem.jpg)](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Preview-480p.mp4)
 
 ## 下载安装
 
-**下载对应平台的两份文件即可。** 运行游戏无需安装 Unity 或 Blender。想核对下载是否完整，可以查看 [SHA-256 校验值](https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SHA256SUMS.txt)。
+要和远方的朋友同场比赛，请另下 **[SimGT Online v0.1.0 联机预览](https://github.com/StoneLzy/SimGT/releases/tag/online-v0.1.0)**。最多 4 名玩家，可另加 0 到 4 名 AI 车手。大家使用同一版联机包，在「联机大厅」输入房间码即可加入。详见[联机指南](Docs/Online.md)。
+
+以下链接为 **单机版 v2.1.0**。
+
+**下载对应平台的两份文件即可。** 运行游戏无需安装 Unity 或 Blender。想核对下载是否完整，可以查看 [SHA-256 校验值](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SHA256SUMS.txt)。
 
 ### Windows x64
 
-[① 程序包 · Player.zip](https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Windows-x64-Player.zip)　＋　[② 数据包 · Data.zip](https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-Windows-x64-Data.zip)
+[① 程序包 · Player.zip](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Windows-x64-Player.zip)　＋　[② 数据包 · Data.zip](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Windows-x64-Data.zip)
 
 1. 把两个 ZIP 分别解压到**同一个空目录**，合并同名的 `SimGT` 文件夹。
 2. 打开 `SimGT` 文件夹，保持 `SimGT_Data`、`MonoBleedingEdge` 和各运行库的位置不变，运行 `SimGT.exe`。
@@ -30,14 +34,20 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 
 ### macOS · Apple Silicon
 
-[① 安装镜像 · .dmg](https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-macOS-arm64.dmg)　＋　[② 第二卷 · .002.dmgpart](https://github.com/StoneLzy/SimGT/releases/download/v2.0.0/SimGT-v2.0.0-macOS-arm64.002.dmgpart)
+[① 安装镜像 · .dmg](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-macOS-arm64.dmg)　＋　[② 第二卷 · .002.dmgpart](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-macOS-arm64.002.dmgpart)
 
 1. 把两卷放进同一个文件夹，保留下载时的文件名。
 2. 双击 `.dmg`，将 SimGT 拖入「应用程序」。第二卷会自动读取。
 
 建议使用 macOS 13 或更高版本。应用采用本地签名，未经 Apple 公证。Mac 版可选用本机的「音乐」App 播放和控制 Apple Music。
 
-> v2.0.0 对应游戏内版本 **4.1.1（Build 411）**。本次发布未做运行测试。首次启动时，如果还没有 4.x 存档，游戏会尝试从 v1.0 复制车手资料和个人幽灵记录。两版此后分别保存进度。
+> 单机版对应内部版本 **4.2.0（Build 420）**。首次启动会尝试复制上一版的车手资料和个人幽灵记录，保留原存档。联机版单独安装、单独存档。
+
+## 这次更新
+
+- **Toyota GR Supra RZ（A90）** 加入车库。轮圈可单独选表面质感，换胎时能看见胎纹变化，改装和涂装后的车也会更新缩略图。
+- **键盘驾驶** 仍用 WASD。轻点 S 可以轻刹，持续按住逐渐加大制动力，左右转向也有过渡。自动换挡时的异常转速回冲已修正。
+- **画面设置** 默认使用 SDR，可在游戏内调亮度或在兼容的显示器上开启 HDR。黄昏与夜赛的光束从灯罩向前展开。
 
 ## 从第一圈开始
 
@@ -81,7 +91,7 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 
 ## 从源码构建
 
-在首次用 Unity **6000.6.0f1** 打开项目前，从仓库根目录执行以下命令。脚本会下载 v2.0.0 的模型包和环境包，核对每个文件的校验值，保留已经修改过的本地文件。
+在首次用 Unity **6000.6.0f1** 打开项目前，从仓库根目录执行以下命令。脚本会单机版 v2.1.0 的模型包和环境包，核对每个文件的校验值，保留已经修改过的本地文件。
 
 ```sh
 python3 Tools/restore.py

@@ -13,7 +13,7 @@ namespace SimGT
             pilot.exposure=100;pilot.speedBlur=false;pilot.art=0;
             detailFrom=Page.Dealer;Change(Page.Showcase);rotate=false;hidden=true;
             garageSlide=0;rig.film.fixedMeter=true;
-            foreach(string name in new[]{"Supra","Altezza","AMGGT","Yaris","GRYaris","SLS","AMGGT16"}){
+            foreach(string name in new[]{"Supra","Altezza","AMGGT","Yaris","GRYaris","SLS","AMGGT16","GRSupra"}){
                 int id=Array.FindIndex(Model.All,m=>m.file==name);
                 ChangeCar(id);display.Fit(Setup.Factory(id));display.Pose(CarPose.Static(Current));
                 foreach(var shot in new[]{"Nose","Tail","Side","Back","Window","Lamp","Apron","Door","Arch","Bay"}){
@@ -204,12 +204,15 @@ namespace SimGT
                                 foreach(int sign in new[]{-1,1}){
                                     float exit=ports[8+(i>>2)][i&3];
                                     Vector3 source=centre+side*(axes[i].w*sign)+axis*(sign*exit);
+                                    var face=VehicleLights.LitWindow(c.setup.car);
+                                    float halfX=Mathf.Max(.339f*ports[i].x,1.17f*Mathf.Abs(face.x)+Mathf.Abs(face.z));
+                                    float halfY=Mathf.Max(.195f*ports[i].x,1.17f*face.y+Mathf.Abs(face.w));
                                     // Project the physical bounds independently of the shader.
                                     // Use the same near clipping plane as the ray integral.
                                     for(int corner=0;corner<8;corner++){
                                         float z=corner<4?0:9.25f;
-                                        float x=((corner&1)==0?-1:1)*.339f*(ports[i].x+z);
-                                        float y=((corner&2)==0?-1:1)*(.195f*ports[i].x+.267f*z)-z*(.091f+ports[i].y);
+                                        float x=((corner&1)==0?-1:1)*(halfX+.339f*z);
+                                        float y=((corner&2)==0?-1:1)*(halfY+.267f*z)-z*(.091f+ports[i].y);
                                         var edge=cam.WorldToScreenPoint(source+z*axis+x*side+y*up);
                                         extents.WriteLine(FormattableString.Invariant($"{shot},{i},{sign},{corner},{edge.x:F4},{Screen.height-edge.y:F4},{edge.z:F5}"));
                                     }

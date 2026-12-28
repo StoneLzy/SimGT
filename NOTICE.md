@@ -12,7 +12,9 @@ SimGT 是一款独立赛车游戏。商标、车型设计和赛道名称归各�
 
 SimGT is an independent project. No additional open-source license has been granted for original project material. Third-party works remain subject to their own terms. See the credits and notices linked above. The Apple Music integration controls the user's local Music app. No Apple Music library or account data is included.
 
-## v2.0.0 的非商业发布
+## v2.1.0 与 Online v0.1.0 的非商业发布
+
+[Toyota GR Supra](https://sketchfab.com/3d-models/toyota-gr-supra-9231f2d5e71a43dd87603dc0b339d99d) 由 thelightning 发布，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。源文件节点另有 noTTo3Ds 署名。游戏为日规 RZ 适配了右舵内饰、灯具、仪表和实时渲染网格。
 
 本版本免费分发。游戏包含按 CC BY 4.0、CC BY-NC 4.0 和 CC BY-NC-SA 4.0 等许可提供的作品。作者、来源、修改内容、上游署名与适用许可逐项记录在[作品清单](Docs/Sources.md)。带有相同方式共享要求的作品，其改编部分继续使用相同许可。原始创作者提供的授权不代表汽车厂商或其他权利人的背书。
 

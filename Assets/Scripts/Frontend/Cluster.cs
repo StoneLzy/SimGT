@@ -30,6 +30,7 @@ namespace SimGT
             float high=-edgeY*.624f-39*up,low=edgeY*.676f+75*up;
             Image(fadeDown,-edgeX,-edgeY,1920+2*edgeX,263+edgeY,Shade(.741f));
             Image(fadeUp,-edgeX,799+edgeY*.364f,1920+2*edgeX,281+edgeY*.636f,Shade(.643f));
+            if(started&&!e.Guided&&!InStudy&&race.GreenClock>1.18f)DriverNameplates();
             Push(0,high);
             bool showingMirror=rig.seeBehind&&pilot.mirror&&rig.RearView&&!controls.reverse&&!Lens.InCar();
             if(showingMirror){

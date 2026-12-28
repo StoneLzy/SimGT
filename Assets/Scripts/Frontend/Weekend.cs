@@ -136,6 +136,12 @@ namespace SimGT
             var sky=t.sky;var period=t.TimeOfDay;
             if(source==Page.Grid){venue=gridPlan.course;sky=gridPlan.sky;period=gridPlan.TimeOfDay;}
             else if(source==Page.Races||source==Page.Guides)venue=t.course;
+#if SIMGT_ONLINE
+            else if(source==Page.Lobby){
+                venue=lan.Connected?lan.Course:pilot.plan.course;
+                if(lan.Connected){sky=lan.Weather;period=lan.Period;}
+            }
+#endif
             else if(source==Page.Academy){
                 var lesson=DrivingSchool.Lessons[lessonFocus];
                 venue=lesson.course;sky=lesson.sky;period=Weather.ClockFor(sky,lesson.period);
@@ -158,14 +164,14 @@ namespace SimGT
             sound.Quiet(Volume);
             return true;
         }
-        void Scrim(float split=1164){
+        void Scrim(float split=1164,bool pane=true){
             Image(fadeRight,-edgeX,-edgeY,split+edgeX,1080+2*edgeY,Shade(.783f));
             Image(fadeDown,-edgeX,0,1920+2*edgeX,527,Shade(.653f));
             Image(fadeUp,-edgeX,274,1920+2*edgeX,807+edgeY,Shade(.895f));
             Image(fadeUp,-edgeX,568,1920+2*edgeX,513+edgeY,A(nightInk,.976f));
             Image(pool,-693,drawn==Page.Cup?-76:-103,2143,691,Shade(drawn==Page.Cup?.819f:.65f));
             float top=drawn==Page.Cup?185:100;
-            StudioPane(split,top,1886-split,964-top,36,0,.905f);
+            if(pane)StudioPane(split,top,1886-split,964-top,36,0,.905f);
         }
         void Flag(string code,float x,float y,float size){
             var flag=Motif("Nation"+code);

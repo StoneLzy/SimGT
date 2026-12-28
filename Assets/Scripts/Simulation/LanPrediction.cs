@@ -1,0 +1,137 @@
+#if SIMGT_ONLINE
+using System;
+using System.IO;
+using static SimGT.SMath;
+
+namespace SimGT
+{
+    public sealed partial class Vehicle
+    {
+        // These scalars supplement the presentation snapshot for its owner
+        // only. Without them each correction resets the clutch, wheel loads
+        // and pedal ramps even if both machines applied identical inputs.
+        internal const int ResumeSize=34+11*4;
+        internal void WriteDrive(BinaryWriter w){
+            w.Write(heave);w.Write(rollRate);w.Write(pitchRate);w.Write(handbrake);
+            w.Write(shift);w.Write(clutch);w.Write(tcs);w.Write(impact);
+            w.Write(brakeSmooth);w.Write(reverseDelay);w.Write(changeLock);w.Write(angular);
+            w.Write(spinLimiter);w.Write(roadReaction);w.Write(draft);w.Write(lastWall);
+            w.Write(coupling.command);w.Write(coupling.pressure);w.Write(coupling.share);w.Write(coupling.tendency);
+            w.Write(kers.energy);w.Write(kers.delivered);w.Write(kers.brakingTime);w.Write(kers.demand);
+            w.Write(battery.torque);w.Write(battery.regen);w.Write(battery.requestedRegen);w.Write(battery.power);
+            w.Write((float)((lastUp?1:0)|(lastDown?2:0)|(overlap?4:0)));
+            w.Write(shaftTorque);w.Write(airborne);w.Write(coupling.frontTorque);w.Write(coupling.rearTorque);w.Write(distance);
+            foreach(var t in wheels){
+                w.Write(t.vy);w.Write(t.load);w.Write(t.slip);w.Write(t.fx);w.Write(t.fy);
+                w.Write(t.braking);w.Write(t.abs);w.Write(t.core);w.Write(t.grit);w.Write(t.verticalShear);w.Write(t.contact.h);
+            }
+        }
+        internal void ResumeDrive(float[] values){
+            int j=0;
+            float Take()=>values[j++];
+            heave=Take();rollRate=Take();pitchRate=Take();handbrake=Take();
+            shift=Take();clutch=Take();tcs=Take();impact=Take();
+            throttleSmooth=requestedThrottle;brake=brakeSmooth=Take();reverseDelay=Take();changeLock=Take();angular=Take();
+            spinLimiter=Take();roadReaction=Take();draft=Take();lastWall=Take();
+            coupling.command=Take();coupling.pressure=Take();coupling.share=Take();coupling.tendency=Take();
+            kers.energy=Take();kers.delivered=Take();kers.brakingTime=Take();kers.demand=Take();
+            battery.torque=Take();battery.regen=Take();battery.requestedRegen=Take();battery.power=Take();
+            int state=(int)Take();lastUp=(state&1)!=0;lastDown=(state&2)!=0;overlap=(state&4)!=0;
+            shaftTorque=Take();airborne=Take();coupling.frontTorque=Take();coupling.rearTorque=Take();distance=Take();
+            foreach(var t in wheels){
+                t.vy=Take();t.load=Take();t.slip=Take();t.fx=Take();t.fy=Take();
+                t.braking=Take();t.abs=Take();t.core=Take();t.grit=Take();t.verticalShear=Take();t.contact.h=Take();
+            }
+        }
+    }
+
+    // Every guest runs its own real wheel, steering, transmission and brake
+    // simulation immediately. Only the host can commit contact between cars,
+    // lap crossings and results. No client sends a position, speed or time.
+    internal sealed class LanPrediction
+    {
+        const int Capacity=128, MaxReplay=84;
+        readonly Command[] history=new Command[Capacity];
+        internal int Ticks{get;private set;}
+        internal int Replayed{get;private set;}
+        internal int Corrections{get;private set;}
+        internal V2 Offset{get;private set;}
+        internal float Heading{get;private set;}
+        readonly LanTraffic traffic=new LanTraffic();
+        float fraction;
+        int applied,wetTick;
+        internal void Reset(){
+            Ticks=Replayed=applied=Corrections=wetTick=0;fraction=Heading=0;traffic.Reset();Offset=default;
+        }
+        void WetLine(Session race){
+            if(race.paths==null||race.Classified||race.player.done)return;
+            int tick=race.ticks;
+            // Feed the local wet-road shader at its simulation cadence.
+            // Replaying steering history must never dry the road twice.
+            wetTick=Math.Max(wetTick,(tick-80)&~7);
+            while(wetTick+8<=tick){
+                race.ticks=wetTick+=8;
+                race.paths.Update(race);
+            }
+            race.ticks=tick;
+        }
+        internal void Drive(Session race,LanRoom room,LanSnapshot a,LanSnapshot b,float blend,Command cmd,float dt){
+            var car=race.player.car;
+            bool repeat=applied==b.serial;
+            V2 before=car.Mid+Offset;
+            float oldYaw=car.yaw+Heading;
+            bool rolling=applied!=0&&Ticks>0;
+            b.Apply(race,room,a,blend,true,repeat);
+            if(b.countdown<=0)WetLine(race);
+            applied=b.serial;
+            if(race.player.done){
+                Offset=default;Heading=0;traffic.Draw(race,room,b,dt,0,default,0);return;
+            }
+            if(b.countdown>0){
+                // Do not wait for the pedal round trip on the grid.
+                if(!repeat)b.Restore(car);
+                float gas=cmd.keyboard&&!cmd.directThrottle&&cmd.throttle>0?
+                    KeyboardDrive.Gas(car.requestedThrottle,cmd.throttle,dt):cmd.throttle;
+                car.Stage(gas,dt);return;
+            }
+
+            // The acknowledgment names the first local tick that is still
+            // missing from this particular authoritative state. A lost frame
+            // never causes a replay of inputs against an unrelated baseline.
+            if(!repeat){
+                b.Restore(car);
+                int start=Limit(b.ack,Math.Max(0,Ticks-MaxReplay),Ticks);
+                for(int j=start;j<Ticks;j++){
+                    car.Wetness(race.sky,b.time+(j-start+1)*Step);
+                    car.Tick(history[j%Capacity]);
+                }
+                Replayed+=Ticks-start;
+                Corrections++;
+                // Smooth only the rendered pose. Future physics always starts
+                // at the corrected position. Cut immediately on a recovery.
+                V2 error=before-car.Mid;
+                float turn=WrapAngle(oldYaw-car.yaw);
+                if(rolling&&error.Sq<9&&Math.Abs(turn)<.4f){
+                    Offset=error;Heading=turn;
+                }else{Offset=default;Heading=0;}
+            }
+            float decay=MathF.Exp(-dt*(car.impact>.6f?34f:14f));
+            // A rear impact can change a car's velocity on the host several
+            // frames before the guest knows. Apply that velocity now, but
+            // amortise the short positional correction over the next frames.
+            Offset*=MathF.Max(decay,1-18*dt/MathF.Max(.001f,Offset.Length));
+            Heading*=decay;
+            cmd.autoDriver=false;cmd.cornerTrim=0;
+            fraction+=Clamp(dt,0,.1f);
+            while(fraction>=Step){
+                history[Ticks%Capacity]=cmd;
+                car.Wetness(race.sky,b.time+Clamp(Ticks-b.ack+1,0,MaxReplay)*Step);
+                car.Tick(cmd);
+                Ticks++;fraction-=Step;
+            }
+            float lead=Clamp(Ticks-b.ack,0,MaxReplay)*Step+fraction;
+            traffic.Draw(race,room,b,dt,lead,Offset,Heading);
+        }
+    }
+}
+#endif

@@ -11,6 +11,7 @@ float _ApertureAir;
 float4 _Mist;
 float _DryAerosol,_ClearFraction;
 float4 _RoadLights[8],_LightAxis[8],_LightAcross[8],_BeamColour[8],_BeamObstacles[16],_BeamPort[10];
+float4 _BeamWindow[8];
 float _LightCount;
 
 // One draw for the whole field. Render only the exits of the 16 bounded
@@ -24,6 +25,7 @@ struct PortSample {
     nointerpolation float4 stop0:TEXCOORD4;
     nointerpolation float4 stop1:TEXCOORD5;
     nointerpolation float4 vertical:TEXCOORD6;
+    nointerpolation float4 aperture:TEXCOORD7;
 };
 static const uint portFaces[36]={
     0,2,3,0,3,1,4,5,7,4,7,6,1,3,7,1,7,5,
@@ -50,6 +52,9 @@ PortSample portVertex(uint id:SV_VertexID){
     float strength=smoothstep(-.22,.16,incidence);
     if(strength<=0.)return o;
     float4 port=_BeamPort[j],colour=_BeamColour[j];
+    float4 window=_BeamWindow[j];
+    window.z*=sign(offset);
+    o.aperture=window;
     // From the side the eye traverses a much thinner column and sees
     // mostly the broad shoulder from the fluted glass.
     float oblique=1.-smoothstep(.78,.977,incidence);
@@ -72,8 +77,9 @@ PortSample portVertex(uint id:SV_VertexID){
     o.stop0.w=port.z;o.stop1.w=port.w;
     uint k=portFaces[id%36];
     float z=k>=4?PORT_END:0.;
-    float x=((k&1u)!=0u?1.:-1.)*(.339*(port.x+z));
-    float y=((k&2u)!=0u?1.:-1.)*(.195*port.x+.267*z);
+    float2 baseSize=max(float2(.339,.195)*port.x,1.17*abs(window.xy)+abs(window.zw));
+    float x=((k&1u)!=0u?1.:-1.)*(baseSize.x+.339*z);
+    float y=((k&2u)!=0u?1.:-1.)*(baseSize.y+.267*z);
     float3 q=lens+z*axis.xyz+side*x+up*(y-z*(.091+port.y));
     o.pos=UnityWorldToClipPos(q);
     return o;
@@ -97,6 +103,69 @@ float portIntegral(float2 a,float2 b,out float centre){
     float2 k=d*(span*.38729833462);
     float3 w=saturate(1.-float3(dot(c-k,c-k),dot(c,c),dot(c+k,c+k)));
     return span*dot(w*w,float3(.27777778,.44444444,.27777778));
+}
+// Normalised radiance and its first moment along a view ray. Each slice of
+// the finite emitter redistributes the original dipped beam's flux. Relative
+// to integral pi/3 of (1-r²)², the circular and rectangular quartic profiles
+// have normalisation factors 5/8 and .52951. A side view sees the entire
+// luminous lens, including the corners of a raised rectangular headlamp.
+float2 windowSample(float t,float2 entry,float2 delta,float2 halfSize,float2 spread,
+                    float mix0,float mixD,float rectangular,float reference){
+    float2 inv=rcp(halfSize+t*spread);
+    float2 u=(entry+t*delta)*inv;
+    float2 q=u*u;
+    float d=q.x+q.y;
+    float3 rim=saturate(1.-float3(d,d*d,dot(q,q)));
+    rim*=rim;
+    float power=lerp(rim.x,lerp(.625*rim.y,.52951*rim.z,rectangular),mix0+mixD*t);
+    return float2(1.,t)*(power*reference*inv.x*inv.y);
+}
+float2 portWindow(float2 a,float2 b,float2 rz,float v,float2 focus,float4 window){
+    // The lens footprint joins the original far distribution at 2.15 m.
+    // Reciprocal depth is affine in the tangent plane, so both the bounds
+    // and the centre of a multi-projector array are straight lines here.
+    const float joinZ=2.15;
+    float2 ramp=((joinZ+v)*rz-1.)*(v/joinZ);
+    float2 nearPart=float2(0.,1.);
+    float2 accum=0.;
+    if(min(ramp.x,ramp.y)<0.){
+        float cut=saturate(abs(ramp.x)/max(1.e-7,abs(ramp.x-ramp.y)));
+        if(max(ramp.x,ramp.y)<=0.)nearPart=0.;
+        else nearPart=ramp.x>0.?float2(0.,cut):float2(cut,1.);
+        float2 farPart=nearPart.x>0.?float2(0.,nearPart.x):float2(nearPart.y,1.);
+        float centre=0.;
+        float farArea=portIntegral(lerp(a,b,farPart.x)*focus,lerp(a,b,farPart.y)*focus,centre);
+        accum=farArea*(farPart.y-farPart.x)*float2(1.,lerp(farPart.x,farPart.y,centre));
+    }
+    [branch]if(nearPart.y>nearPart.x){
+        float2 base=rcp(focus);
+        float2 enlarge=max(0.,1.16*abs(window.xy)/v-base);
+        float2 shift=window.zw/v;
+        float2 w=base+enlarge*ramp.x;
+        float2 dw=enlarge*(ramp.y-ramp.x);
+        float2 entry=a-shift*ramp.x;
+        float2 d=(b-shift*ramp.y)-entry;
+        // Clip before quadrature so a thin lens seen in profile cannot fall
+        // between samples of a long eye ray.
+        float4 gap=float4(w+entry,w-entry);
+        float4 rate=float4(dw+d,dw-d);
+        float4 t=-gap*lerp(-1.,1.,step(0.,rate))/max(1.e-8,abs(rate));
+        float4 lo=lerp(float4(0.,0.,0.,0.),t,step(0.,rate));
+        float4 hi=lerp(t,float4(1.,1.,1.,1.),step(0.,rate));
+        float left=max(nearPart.x,max(max(lo.x,lo.y),max(lo.z,lo.w)));
+        float right=min(nearPart.y,min(min(hi.x,hi.y),min(hi.z,hi.w)));
+        [branch]if(right>left){
+            float mid=.5*(right+left),span=right-left;
+            float rect=step(window.x,0.);
+            #define WINDOW_AT(P) windowSample(P,entry,d,w,dw,ramp.x,ramp.y-ramp.x,rect,base.x*base.y)
+            float2 total=.2844444444*WINDOW_AT(mid);
+            total+=.2393143352*(WINDOW_AT(mid-.269234655*span)+WINDOW_AT(mid+.269234655*span));
+            total+=.1184634425*(WINDOW_AT(mid-.453089923*span)+WINDOW_AT(mid+.453089923*span));
+            #undef WINDOW_AT
+            accum+=span*total;
+        }
+    }
+    return accum;
 }
 float portBaffle(float4 wall,float shift,float2 at){
     if(wall.w<=0.||wall.w>=PORT_END+.32)return 1.;
@@ -131,29 +200,26 @@ half4 portPixel(PortSample i):SV_Target {
     float2 r=rcp(max(.07,float2(p.z,q.z)+v));
     float2 u0=float2(p.x,p.y+(.022+i.frame.w)*p.z)*r.x;
     float2 u1=float2(q.x,q.y+(.022+i.frame.w)*q.z)*r.y;
-    // An opaque object may have cut off the entire illuminated part. In
-    // tangent space both lobes project to straight segments. Test their
-    // conservative supports before doing either quadrature.
+    // Account for the real emitting window as well as the far lobes.
     float2 lower=min(u0,u1),upper=max(u0,u1);
-    [branch]if(lower.x>.338||upper.x<-.338||lower.y>.187||upper.y<-.312)return 0.;
-    float c0,c1;
+    float2 edge=(1.17*abs(i.aperture.xy)+abs(i.aperture.zw))*max(r.x,r.y);
+    float2 ext=max(float2(.339,.187),edge);
+    [branch]if(lower.x>ext.x||upper.x< -ext.x||lower.y>ext.y||upper.y< -max(.312,ext.y))return 0.;
+    float c1;
     // With the eye inside the near shaft, the coarse rain grid already
     // resolves much of its skirt. Only restore the tighter missing core.
     float nearEye=i.vertical.w;
     float2 focus=lerp(float2(4.25,6.04),float2(4.78,6.67),nearEye);
-    // One ellipse at the lens, widening in 3D. The visible core in dry air
-    // is tighter than the broad lobe lifted by spray. Limit the angle, not
-    // the length, to retain an unbroken path from the cover to the asphalt.
     focus*=lerp(float2(1.,1.),float2(1.35,1.47),_ClearFraction);
-    float core=portIntegral(u0*focus,u1*focus,c0);
+    float2 core=portWindow(u0,u1,r,v,focus,i.aperture);
     // The volume opens a little above the optical axis. Keep the
     // road pool at its old elevation and the surface cutoff unchanged.
     u0.y+=.121*p.z*r.x;u1.y+=.121*q.z*r.y;
     float pool=(.219-.076*nearEye)*lerp(1.,.17,_ClearFraction)
               *portIntegral(u0*float2(2.96,5.76),u1*float2(2.96,5.76),c1);
-    float area=core+pool;
+    float area=core.x+pool;
     if(!(area>1.e-6))return 0.;
-    float t=(core*c0+pool*c1)/area;
+    float t=(core.y+pool*c1)/area;
     float sampleT=lerp(begin,end,t*r.y/lerp(r.x,r.y,t));
     float3 samplePos=eye+dir*sampleT;
     float occlusion=portBaffle(i.stop0,i.side.w,samplePos.xz)*portBaffle(i.stop1,i.side.w,samplePos.xz);

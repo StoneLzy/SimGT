@@ -97,6 +97,10 @@ namespace SimGT
             yield return null;
             race=new Session(road,submitted,observe?Instructor.Controls:pilot.DriverSettings(submitted),plan.mode,plan.sky,plan.Length,plan.level,demo,plan.Count,plan.TimeOfDay,plan.mode==Discipline.Cup?series.cup:0,drySelection,entryEnergy,pilot.card.name,plan.directing&&!factoryRun,
                 plan.startMode>0,Session.SpacingChoice(plan.startMode),!demo&&!InStudy&&!factoryRun?pilot.team:null,plan.freeFly,plan.freeConsumption){suggestWet=pilot.automaticWet};
+#if SIMGT_ONLINE
+            if(onlineTrip&&lan.Active)race.PlaceDrivers(lan);
+            else
+#endif
             if(!demo&&!InStudy&&!race.OpenLaps&&race.field.Length>1){
                 pilot.raceSerial=pilot.raceSerial<0||pilot.raceSerial==int.MaxValue?1:pilot.raceSerial+1;
                 race.BriefDrivers(pilot.raceSerial);
@@ -171,6 +175,9 @@ namespace SimGT
             yield return null;
             EndPassage();
             Change(Page.Run);
+#if SIMGT_ONLINE
+            if(onlineTrip){lan.Ready(Time.realtimeSinceStartupAsDouble);yield break;}
+#endif
             if(!InStudy&&race.TimeTrial&&!factoryRun&&pilot.ghost&&Book.reference>0&&referenceLap==null)
                 Notice(best==null?"当前设定未跑出有效参考圈，请检查轮胎和燃油":"当前设定未跑出有效参考圈，已显示个人最佳",3.5f);
             if(race.FreeRun){
@@ -209,6 +216,9 @@ namespace SimGT
             EndPassage();
             elapsedToast=0;
             referenceLap=null;guideSetup=null;
+#if SIMGT_ONLINE
+            if(onlineTrip){onlineTrip=false;Change(Page.Lobby);yield break;}
+#endif
             if(InStudy)StudyExit();
             else if(factoryRun){
                 factoryRun=false;RestoreTestModel();
@@ -249,6 +259,14 @@ namespace SimGT
                 pilot.guide=!pilot.guide;
                 Notice(!pilot.guide?"行车线已关闭":pilot.brakeLine?"行车线仅显示制动区":"弯道引导已开启");
             }
+#if SIMGT_ONLINE
+            if(OnlineRace){
+                if(lan.Host&&controls.recover&&started&&!Player.done&&hold<=0){
+                    race.Reposition(Player);director.Cut();hold=2;
+                }
+                return;
+            }
+#endif
             if(controls.photo){PhotoMode();return;}
             if(race.demo)return;
             if(InStudy){if(controls.recover&&started)Restart();return;}
@@ -334,6 +352,9 @@ namespace SimGT
             Save();
         }
         void AdvanceClock(float dt){
+#if SIMGT_ONLINE
+            if(onlineTrip){LanDrive(dt);return;}
+#endif
             if(inspecting&&holdGuidePose)return;
             Command cmd=controls.drive;
             if(inspecting)InspectionInput(ref cmd,ref dt);
@@ -348,7 +369,7 @@ namespace SimGT
                 // Sample the current pedal all the way through release.
                 // Only the part before GO can spin the free engine. Advance
                 // the rest once below, with the live drivetrain connected.
-                if(!race.OpenLaps)race.Stage(cmd.throttle,prestage);
+                if(!race.OpenLaps)race.StageControls(cmd,prestage);
                 Player.MoveLights(prestage);
                 race.GridRain(prestage);
                 Snapshot(now);Array.Copy(now,last,now.Length);

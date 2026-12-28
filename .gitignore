@@ -65,6 +65,8 @@ __pycache__/
 # Local comparison galleries and superseded technical notes stay with the author.
 /Docs/*
 !/Docs/Development.md
+!/Docs/Online.md
+!/Docs/DirectNetworks.md
 !/Docs/Release.md
 !/Docs/Sources.md
 !/Docs/Legal/

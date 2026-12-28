@@ -28,10 +28,11 @@ namespace SimGT
                 panelCamera=rig.camera.gameObject.AddComponent<PanelOutput>();
             }
             bool pq=PanelOutput.UsesPQ;
-            panelCamera.enabled=pq;
+            bool composite=pq||(!HDROutputSettings.main.active&&pilot.sdrBrightness!=100);
+            panelCamera.enabled=composite;
             if(calibrating&&(!pq||page!=Page.Setup))CloseCalibration(false);
             int menuPaper=pq?MenuWhite:100;
-            harbour?.Range(pq,menuPaper);
+            harbour?.Range(composite,menuPaper);
             if(pq){
                 if(!panelTransfer)panelTransfer=VFX.Paint("PanelOutput");
                 panelCamera.transfer=panelTransfer;panelCamera.lens=rig.film;

@@ -18,7 +18,7 @@ from circuitlight import chunks, dst, root
 W,H,D=48,36,96
 TAIL=36
 STEP=.06
-PACK=(7,4,2)  # 55 cars and one hardtop. See BodyFields.cginc.
+PACK=(8,4,2)  # Reserve the tile after the last model for the 458 roof. See BodyFields.cginc.
 SHIFT=np.array([W/2,3,D/2])
 SHAPE=np.array([W,H,D])
 PATH=dst/'BodyFields.bytes'

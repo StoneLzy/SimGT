@@ -54,16 +54,33 @@ namespace SimGT
         public RenderTexture scene;
         public int frame;
         internal float paper=100;
+        internal bool pqScene;
         internal FilmLook lens;
         internal Material transfer;
         void OnRenderImage(RenderTexture src,RenderTexture dst){
-            if(UsesPQ){
-                if(scene&&(scene.width!=src.width||scene.height!=src.height))VFX.Release(ref scene);
-                if(!scene)scene=VFX.Target(src.width,src.height,0,"Linear scene and interface");
+            // At neutral SDR this component is disabled on both cameras.
+            // A non-neutral SDR panel needs only a native 8-bit colour buffer.
+            bool pq=UsesPQ;
+            if(pq||!HDROutputSettings.main.active){
+                if(scene&&(scene.width!=src.width||scene.height!=src.height||pqScene!=pq))VFX.Release(ref scene);
+                pqScene=pq;
+                if(!scene){
+                    if(pq)scene=VFX.Target(src.width,src.height,0,"Linear scene and interface");
+                    else{
+                        // An 8-bit *linear* attachment collapses dark sRGB
+                        // values 7..17 into one texel before brightness is
+                        // applied. Encode on store and decode when sampling.
+                        scene=new RenderTexture(src.width,src.height,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB){
+                            name="sRGB scene and interface",wrapMode=TextureWrapMode.Clamp,
+                            filterMode=FilterMode.Bilinear,useMipMap=false,autoGenerateMips=false
+                        };
+                        scene.Create();
+                    }
+                }
                 // Rescale only the track. The harbour and showroom follow
                 // menu white. Keep the existing half-float copy and fuse the
                 // compensation into its blit, before transparent overlays.
-                if(lens&&lens.exterior&&transfer){
+                if(pq&&lens&&lens.exterior&&transfer){
                     transfer.SetFloat("_SceneGain",HdrLevels.SceneWhite/paper);
                     Graphics.Blit(src,scene,transfer,1);
                 }else Graphics.Blit(src,scene);

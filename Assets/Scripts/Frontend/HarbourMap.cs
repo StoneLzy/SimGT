@@ -7,8 +7,13 @@ namespace SimGT
     public sealed partial class ClubGame
     {
         static readonly string[] Stations={"Race","Garage","Dealer","Works","Cups","Photo","Livery","Archive","School","Salon"};
-        static readonly string[] Places={"赛事中心","车库","汽车展厅","改装工坊","锦标赛","摄影棚","涂装中心","圈速档案","驾照学院","改装车商店"};
-        static readonly string[] Quarters={"WORLD CIRCUITS","GARAGE","MOTOR GALLERY","WORKS","CHAMPIONSHIPS","PHOTO STUDIO","LIVERY STUDIO","RECORDS","DRIVING ACADEMY","TUNER COLLECTION"};
+#if SIMGT_ONLINE
+        const string EventLabel="联机大厅",EventHeading="SIMGT ONLINE";
+#else
+        const string EventLabel="赛事中心",EventHeading="WORLD CIRCUITS";
+#endif
+        static readonly string[] Places={EventLabel,"车库","汽车展厅","改装工坊","锦标赛","摄影棚","涂装中心","圈速档案","驾照学院","改装车商店"};
+        static readonly string[] Quarters={EventHeading,"GARAGE","MOTOR GALLERY","WORKS","CHAMPIONSHIPS","PHOTO STUDIO","LIVERY STUDIO","RECORDS","DRIVING ACADEMY","TUNER COLLECTION"};
         static readonly Vector2[] MapFlags={
             new Vector2(-116,-86),new Vector2(0,-81),new Vector2(2,-93),new Vector2(6,-85),
             new Vector2(0,-87),new Vector2(-57,59),new Vector2(-12,-90),new Vector2(-12,-86),
@@ -80,7 +85,11 @@ namespace SimGT
         void Arrive(){
             TravelReset();
             switch(place){
+#if SIMGT_ONLINE
+                case 0:Change(Page.Lobby,1);break;
+#else
                 case 0:WorldOverview(true);break;
+#endif
                 case 1:Change(Page.Garage,1);break;
                 case 2:OpenDealer();break;
                 case 3:case 6:ChangePart(place==3?0:7);Change(Page.Parts,1);break;

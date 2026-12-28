@@ -106,7 +106,7 @@ namespace SimGT
         public float exposure=1.02f, aperture, focalDistance=5, motion, rain, saturation=1.015f;
         public float bloom=.079f, vignette=.264f, contrast=.096f;
         public Color tint=Color.white;
-        public int quality=2,art,displayRange;
+        public int quality=2,art,displayRange=Pilot.StandardRange;
         internal int preferredPeak;
         internal float Headroom{get;private set;}=1;
         internal bool exportPhoto,sampleOutput;

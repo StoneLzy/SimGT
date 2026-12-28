@@ -119,6 +119,7 @@ namespace SimGT
                 if(classic){primary=Trackside.Mic.Classic;induction=Trackside.Mic.Tail;}
                 if(high)induction=Trackside.Mic.Vtec;
                 if(spec.file=="E36"){primary=Trackside.Mic.Bavaria;induction=Trackside.Mic.Six;coast=Trackside.Mic.Cabin;}
+                if(spec.file=="GRSupra"){primary=Trackside.Mic.Six;induction=Trackside.Mic.Mount;coast=Trackside.Mic.Compression;}
                 if(spec.file=="R34"){primary=Trackside.Mic.Six;induction=Trackside.Mic.Bavaria;coast=Trackside.Mic.Cabin;}
                 if(spec.file=="R35"){induction=Trackside.Mic.Six;coast=Trackside.Mic.Compression;}
                 if(spec.file=="Quattro"){induction=Trackside.Mic.Induction;coast=Trackside.Mic.Lift;}

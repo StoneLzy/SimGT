@@ -55,6 +55,7 @@ outer_panels={
     'Turbo':{'Trim':3540,'Paint':3900,'Metal':1320},
     'AMGGT':{'Trim':1250},'AMGGT16':{'Trim':2300,'Bottom':254},
     'GRYaris':{'Trim':1520},
+    'GRSupra':{'Trim':1950,'Paint':3510,'Bottom':245},
     'MustangGT3':{'Wrap':4180,'Trim':520},
     'M4GT3':{'Wrap':3770,'Trim':1040,'Badges@M4GT3_39':150},
     'MaseratiGT3':{'Trim':1390,'Carbon':1540,'Badges@MaseratiGT3_42':320,'Paint':2890},
@@ -87,6 +88,7 @@ def policy(name,label,kind,n):
         # The Ferrari disc was assigned the generic bare-metal finish.
         if s=='Metal' and name=='Ferrari':return 5,0,58
         if s=='Rubber':return 3,0,240
+        if s=='Rim' and name=='GRSupra':return 4,0,160
         if s=='Rim':return 4,0,146 if name in ('Elise','Ferrari','Hybrid','GT1') else 107
         if s in ('Disc','Rotor'):return 5,0,45
         if s=='Caliper':return 10,0,27

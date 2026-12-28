@@ -244,6 +244,14 @@ def reduce_part(v,original,mat,ob,tier,name,bezel=None):
         error=(.0017,.0037,.0075)[tier];normal=(.024,.022,.013)[tier]
     else:
         error=(.00107,.00232,.00495)[tier];normal=(.082,.071,.049)[tier]
+    if name=='GRSupra':
+        if key==b'Paint':
+            error=(.00069,.00158,.00351)[tier]
+            normal=(.105,.085,.075)[tier]
+        if key==b'Disc':error*=(1.72,2.4,2.6)[tier]
+        if key==b'Trim' and not wheel:error*=(1.20,1.33,1.37)[tier]
+        if key==b'Cluster':error=(.0008,.0016,.0025)[tier]
+        if key==b'Exhaust':error=(.00057,.0012,.0024)[tier]
     # Keep the shoulder of the GR Yaris tyre and reduce the drilled discs.
     if name=='GRYaris' and wheel and key in (b'Rubber',b'Disc'):
         # Keep enough of the drilled annulus to remain circular at the
@@ -327,12 +335,14 @@ def reduce_part(v,original,mat,ob,tier,name,bezel=None):
         w=np.float32([normal]*3+[.114 if panel else .042]*2)
         if gt and not panel and not decals and not optic:
             w[3:]=.007 if wheel or cabin else .014
+        if name=='GRSupra':w[3:]=.015 if wheel else .006 if cabin else .036
         _,where,keys=np.unique(p.view('V12').ravel(),return_index=True,return_inverse=True)
         difference=np.abs(v['uv']-v['uv'][where[keys]])
         seam=.0
         if gt and not decals:
             if key in (b'Wrap',b'Paint'):seam=.000018
             elif not optic and not panel:seam=(.008,.042,.183)[tier]
+        if name=='GRSupra':seam=.017 if cabin else .002
         lock[(difference>seam).any(axis=1)]=PROTECT_SEAM
     else:
         a=np.ascontiguousarray(v['n'],'f')

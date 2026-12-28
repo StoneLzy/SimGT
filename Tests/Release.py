@@ -43,6 +43,8 @@ def check_app(app):
     assert (resources/info['CFBundleIconFile']).is_file()
     assert (data/'Managed/Assembly-CSharp.dll').stat().st_size>100000
     boot=(data/'boot.config').read_text()
+    assert 'allowHDRDisplaySupport: 1' in settings and 'useHDRDisplay: 1' in settings
+    # Metal needs the runtime API enabled even when the selected output is SDR.
     assert 'hdr-display-enabled=1' in boot and 'wait-for-native-debugger=0' in boot
     assert 'development=1' not in boot
     run('codesign','--verify','--deep','--strict',app)

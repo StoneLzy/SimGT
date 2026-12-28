@@ -85,6 +85,7 @@ namespace SimGT
             "FerrariGT3"=>new Sites(new Mount(411,370,81,-2054,-.19f,0)),
             "GT3RS"=>new Sites(new Mount(500,370,78,-2255,-.188f,0),new Mount(280,379,85,2232,.04f,0,ledge:337)),
             "SLS"=>new Sites(new Mount(434,444,107,-2309,0f,0),new Mount(268,478,100,2278,0f,0,depth:42)),
+            "GRSupra"=>new Sites(new Mount(560,338,138,-2091,-.23f,0,depth:15),new Mount(466,330,120,2189,.018f,0,depth:33)),
             "AMGGT16"=>new Sites(new Mount(446,327,127,-2289,.166f,0,depth:32),new Mount(300,328,108,2191,0,0,ledge:368)),
             "M3Comp"=>new Sites(new Mount(790,370,78,-2224,-.219f,0),new Mount(440,310,64,2157,.096f,0,depth:27)),
             "GRYaris"=>new Sites(new Mount(828,438,98,-1738,-.3054f,0,depth:26),new Mount(450,451,96,2112,-.0401f,0,depth:24)),

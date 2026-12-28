@@ -36,7 +36,7 @@ namespace SimGT
     // Four contact patches, unsprung wheel masses and a three-axis sprung
     // platform. Longitudinal and lateral tyre forces share a friction ellipse.
     // A wheel is attached to the car by its spring, damper and anti-roll bar.
-    public sealed class Vehicle
+    public sealed partial class Vehicle
     {
         public readonly Road road;
         public readonly Spec spec;
@@ -46,6 +46,7 @@ namespace SimGT
         public V2 position,velocity;
         public float yaw,yawRate,height,heave,roll,rollRate,pitch,pitchRate;
         public float s,d,vf,vr,lateralG,longitudinalG,steer,throttle,brake,handbrake;
+        internal float displayedRack;
         public float stopLight;
         public float impact,rpm,shift,clutch,boost,rain,flood,draft,fuel=Tank,wearRate=1;
         public const int Tank=34;
@@ -148,7 +149,7 @@ namespace SimGT
             velocity=current.t*speed;vf=speed;vr=0;
             height=current.Elevation(d);heave=0;
             roll=-current.Crossfall(offset);pitch=current.Longitudinal(offset);
-            rollRate=pitchRate=yawRate=steer=0;
+            rollRate=pitchRate=yawRate=steer=displayedRack=0;
             lateralG=longitudinalG=stopLight=throttle=brake=handbrake=throttleSmooth=brakeSmooth=0;
             reverseDelay=shift=changeLock=boost=impact=airborne=0;
             lastWall=shaftTorque=requestedThrottle=draft=rumble=skid=roadNoise=0;
@@ -260,8 +261,13 @@ namespace SimGT
             }
             lastUp=cmd.up;lastDown=cmd.down;
             bool swapped=aids.automatic&&!cmd.autoDriver&&gear==0;
-            throttleSmooth=(swapped?cmd.directBrake:cmd.directThrottle)?go:Approach(throttleSmooth,go,dt*(go<throttleSmooth?14f:cmd.analog?10:5.3f));
-            brakeSmooth=(swapped?cmd.directThrottle:cmd.directBrake)?stop:Approach(brakeSmooth,stop,dt*(cmd.analog?14:8));
+            bool keys=cmd.keyboard&&!cmd.autoDriver&&!spec.setup.driftControls;
+            if(swapped?cmd.directBrake:cmd.directThrottle)throttleSmooth=go;
+            else if(keys)throttleSmooth=go==0&&stop>0?0:KeyboardDrive.Gas(throttleSmooth,go,dt);
+            else throttleSmooth=Approach(throttleSmooth,go,dt*(go<throttleSmooth?14f:cmd.analog?10:5.3f));
+            if(swapped?cmd.directThrottle:cmd.directBrake)brakeSmooth=stop;
+            else if(keys)brakeSmooth=stop==0&&go>0?0:KeyboardDrive.Stop(brakeSmooth,stop,dt);
+            else brakeSmooth=Approach(brakeSmooth,stop,dt*(cmd.analog?14:8));
             requestedThrottle=throttleSmooth;
             brake=brakeSmooth;
             UpdateStopLight(dt);
@@ -292,6 +298,7 @@ namespace SimGT
             }
             float rate=cmd.autoDriver?3.2f:cmd.analog?2.49f:1.83f;
             if(!cmd.autoDriver&&spec.setup.driftControls)rate=DriftSteering.Rate(angle,steer,cmd.analog);
+            else if(keys&&!cmd.analog)rate=KeyboardDrive.RackRate(steer,angle,speed);
             else if(!cmd.autoDriver){
                 rate*=Lerp(1,.335f,Smooth((speed-7)/31));
                 if(steer*x<0||Abs(angle)<Abs(steer))rate*=1.65f;
@@ -332,22 +339,35 @@ namespace SimGT
             boost+=(boostGoal-boost)*dt*(boostGoal>boost?1/Max(.012f,lag):7.3f);
             float target=Sat((Abs(vf)-.35f)/4+pedal*.69f);
             if(shaft<idle*.52f&&pedal<.12f)target=0;
-            if(shift>0&&overlap){
-                // Overlap of the off-going and on-coming clutches keeps a
-                // positive, torque-limited path to the wheels during upshifts.
-                float progress=1-shift/spec.shiftTime;
-                pedal*=.55f+.45f*progress;
-                target=.58f+.42f*progress;
-                angular=Approach(angular,Max(idle,shaft),dt*full*2.19f);
-            }else if(shift>0){
-                pedal=0;target=0;
-                angular=Approach(angular,Max(idle,shaft),dt*full*4.45f);
+            if(shift>0){
+                if(overlap){
+                    // Overlap of the off-going and on-coming clutches keeps a
+                    // positive, torque-limited path to the wheels during upshifts.
+                    float progress=1-shift/spec.shiftTime;
+                    pedal*=.55f+.45f*progress;
+                    target=.58f+.42f*progress;
+                }else{
+                    pedal=0;target=0;
+                }
+                // Finish the speed match inside the shift even with a wide
+                // ratio gap or a short shift kit. Keep genuine downshift blips.
+                float match=Clamp(shaft,idle,full*.995f);
+                float rate=Max(full*(overlap?2.19f:4.45f),Abs(match-angular)/Max(shift,dt));
+                angular=Approach(angular,match,dt*rate);
             }
             // Pulling the independent rear lever opens the auto-clutch
             // on drift builds. The driven wheels can then decelerate
             // without dragging the engine down to their locked speed.
             if(a.driftControls&&handbrake>.1f)target*=1-Smooth((handbrake-.1f)/.4f);
-            clutch=Approach(clutch,target,dt*(target>clutch?4.7f:18));
+            // An in-motion shift takes up slack much faster than a launch.
+            // Restore torque with actual plate pressure so the unloaded crank
+            // cannot flare while the driver keeps the accelerator down.
+            bool engaging=shift<=0&&changeLock>0&&gear>0&&Abs(vf)>4&&
+                !(a.driftControls&&handbrake>.1f);
+            float bite=engaging?Clamp(1.8f/spec.shiftTime,7f,18f):4.7f;
+            clutch=Approach(clutch,target,dt*(target>clutch?bite:18));
+            if(engaging&&!overlap)pedal*=Min(1,clutch*1.18f);
+            if(shift>0||engaging)throttle=pedal;
             float idleTorque=Clamp((idle-angular)*6,0,155);
             if(angular>=full)spinLimiter=.056f;
             spinLimiter=Max(0,spinLimiter-dt);
@@ -739,6 +759,7 @@ namespace SimGT
             vf=velocity.Dot(f);vr=velocity.Dot(r);
             float speed=Speed;
             Controls(cmd,dt);
+            displayedRack=SteeringDisplay.Follow(displayedRack,steer,spec.setup.driftControls,dt);
             Engine(dt);
             float aero=.6125f*Sq(vf)*(1-.24f*draft);
             Suspension(dt,aero);

@@ -9,7 +9,7 @@ namespace SimGT
     public struct Coupling
     {
         public float command,pressure,share,frontTorque,rearTorque;
-        float tendency;
+        internal float tendency;
         public void Reset(Spec s){
             this=default;
             if(s.model.drive!=Drive.AWD||s.setup.centre==1)pressure=command=share=s.split;

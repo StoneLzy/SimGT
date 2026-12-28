@@ -143,6 +143,7 @@ namespace SimGT
             bool throttleAxis=pad&&!keyGas&&(rt>0||padActive||lastThrottle);
             bool brakeAxis=pad&&!keyBrake&&(lt>0||padActive||lastBrake);
             drive=new Command{
+                keyboard=k!=null,
                 steer=digital!=0?digital:ax,
                 throttle=keyGas?1:rt,brake=keyBrake?1:lt,
                 directThrottle=throttleAxis,directBrake=brakeAxis,

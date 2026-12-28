@@ -171,7 +171,7 @@ namespace SimGT
                 }else if(optionTab==4){
                     ListeningRoom(x,y,w);
                 }else{
-                    h=49;
+                    h=46.25f;
                     int nextCamera=Cycle(x,y,w,h,"驾驶镜头",DrivingAngles[ActiveView]);y+=h;
                     if(nextCamera!=0)StepDriveAngle(nextCamera);
                     Range(x,y,w,h,"鼠标环视灵敏度",ref pilot.mouseLook,25,200,"%",5);y+=h;
@@ -182,10 +182,19 @@ namespace SimGT
                     if(Select(x,y,w,h,"行车线配色",ref hue,GuideColours))pilot.goldGuide=hue==1;
                     y+=h;
                     Toggle(x,y,w,h,"地面制动区",ref pilot.brakeArea);y+=h;
+#if SIMGT_ONLINE
+                    h=40.5f;
+#endif
                     Toggle(x,y,w,h,"仪表制动提示",ref pilot.braking);y+=h;
                     Toggle(x,y,w,h,"踏板与转向输入",ref pilot.showInputs);y+=h;
                     Toggle(x,y,w,h,"计时赛幽灵车",ref pilot.ghost);y+=h;
                     Toggle(x,y,w,h,"对手与车距",ref pilot.rivals);y+=h;
+                    Toggle(x,y,w,h,"单机车顶名牌",ref pilot.soloNameplates);y+=h;
+#if SIMGT_ONLINE
+                    bool onlineNames=!pilot.hideOnlineNameplates;
+                    if(Toggle(x,y,w,h,"联机车顶名牌",ref onlineNames))pilot.hideOnlineNameplates=!onlineNames;
+                    y+=h;
+#endif
                     Select(x,y,w,h,"赛道小地图",ref pilot.mapView,MapViews);y+=h;
                     Toggle(x,y,w,h,"后视镜",ref pilot.mirror);
                     GuideLegend();
@@ -204,7 +213,7 @@ namespace SimGT
         }
         void CreditsScreen(){
             GuardBackdrop();
-            Chrome("制作人员与素材许可","SIM GT    /    "+Version);
+            Chrome("制作人员与素材许可","SIM GT    /    v"+ReleaseVersion+(Version==ReleaseVersion?"":"    ·    Build "+Version));
             var artists=new string[]{"wallon","tiedtke    /    @Louweee___","ARjun.JS","vicent091036    /    three.js","Karol Miklas    /    Lionsharp Studios","TGRRRR    /    PolyTigr"};
             Latin("VEHICLE ART     /     CC BY 4.0",82,177,21,acid);
             for(int j=0;j<6;j++){

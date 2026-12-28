@@ -34,10 +34,10 @@ namespace SimGT
             geometryPage=2;yield return Expose("Coach-05-slant",17);
             director.azimuth=10;
             yield return Expose("Coach-06-nose",50);
-            ChangePart(6);OpenSwatches(0);
+            ChangePart(6);
             var custom=wide.Copy();custom.enamel=0x174051+1;custom.bonnet=0x232525+1;
             custom.canopy=0x101115+1;custom.flake=65;custom.clear=4;
-            bench.Set(custom);
+            bench.Set(custom);OpenSwatches(0);
             yield return Expose("Coach-07-tint",55);
             Verify(Finishes.RGB(spec.setup,0)==0x174051,"sRGB override");
             ChangePart(7);OpenMarks(custom);

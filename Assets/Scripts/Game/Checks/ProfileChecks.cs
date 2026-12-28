@@ -17,9 +17,39 @@ namespace SimGT
             string previous=file+".previous",pending=file+".pending";
             ProfileStore Open()=>new ProfileStore(file);
             try{
+#if SIMGT_PREVIEW
+                string previousRoot=Path.Combine(sandbox,"Club-4-beta");
+                string previewRoot=Path.Combine(sandbox,"Club-4-preview");
+                Directory.CreateDirectory(previousRoot);
+                Verify(Pilot.SeedDirectory(sandbox)==Path.Combine(sandbox,"Club"),"preview can inherit a legacy profile");
+                string oldFile=Path.Combine(previousRoot,"Driver.json");
+                string oldData=JsonUtility.ToJson(new Pilot{version=9,credits=431260,displayRange=0});
+                File.WriteAllText(oldFile,oldData);
+                string target=Path.Combine(previewRoot,"Driver.json");
+                ProfileStore Preview()=>new ProfileStore(target,Pilot.SeedDirectory(sandbox));
+                var preview=Preview();
+                var copy=preview.Read();
+                Verify(copy.credits==431260&&copy.displayRange==Pilot.StandardRange&&File.ReadAllText(target+".v9")==oldData,
+                    "preview imports the 4.1.1 profile before migration");
+                copy.credits++;
+                Verify(preview.Write(copy)&&Preview().Read().credits==431261&&File.ReadAllText(oldFile)==oldData,
+                    "preview progress never writes back to 4.1.1");
+#elif SIMGT_ONLINE
+                Verify(Pilot.SeedDirectory(sandbox)==null,"online does not import offline saves");
+#endif
                 var store=Open();
                 var p=store.Read();
                 Verify(!store.ReadOnly&&store.Message==null&&p.Tune.car==p.car,"empty installation");
+                Verify(p.displayRange==Pilot.StandardRange,"first launch uses SDR");
+                foreach(int mode in new[]{-1,0,1,2,3}){
+                    var priorRange=new Pilot{version=9,displayRange=mode,hdrPaper=95,hdrHighPeak=620};
+                    priorRange.Validate();
+                    Verify(priorRange.displayRange==(mode==2?2:Pilot.StandardRange)&&priorRange.hdrPaper==95&&
+                        priorRange.hdrHighPeak==620,"display migration and calibration "+mode);
+                    priorRange.displayRange=0;
+                    priorRange=JsonUtility.FromJson<Pilot>(JsonUtility.ToJson(priorRange));priorRange.Validate();
+                    Verify(priorRange.displayRange==0,"explicit Auto after migration");
+                }
                 p.credits=431255;p.card.name="车手 29";p.wins=6;p.Tune.paint=19;
                 p.plan.course=10;p.plan.level=4;p.tour.round=2;p.tour.points[0]=35;
                 p.Record(p.car,10,Sky.Storm,DayPart.Night).best=95.31f;

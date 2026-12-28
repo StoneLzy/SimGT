@@ -46,9 +46,9 @@ namespace SimGT
             hasKers=file=="LeMans"||lapHybrid;
             sequential=Competition;
             hasPassenger=!Competition;
-            dualClutch=!sequential&&!Electric&&file!="SVJ"&&file!="R8"&&file!="LC500"&&file!="Yaris"&&shiftTime<.16f;
+            dualClutch=!sequential&&!Electric&&file!="SVJ"&&file!="R8"&&file!="LC500"&&file!="GRSupra"&&file!="Yaris"&&shiftTime<.16f;
             transmission=Electric?"单速":file=="SVJ"?"7 ISR":file=="R8"?"6 R tronic":
-                file=="LC500"?"10AT":file=="Yaris"?"CVT · 7":ratios.Length+(sequential?"SEQ":dualClutch?"DCT":"MT");
+                file=="LC500"?"10AT":file=="GRSupra"?"8AT":file=="Yaris"?"CVT · 7":ratios.Length+(sequential?"SEQ":dualClutch?"DCT":"MT");
         }
 
         // Piecewise torque samples, interpolated with a smooth monotone slope.

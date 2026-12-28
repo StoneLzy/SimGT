@@ -386,3 +386,15 @@ cars.update({
         122000,0xfaad17,'Mercedes-Benz · AMG GT coupé, technical data (UK, 2015)',
         'https://xr793.com/wp-content/uploads/2022/12/2015-Mercedes-Benz-AMG-GT-V2-UK.pdf#page=40'),
 })
+
+# User-supplied road-going A90. Do not reuse the A80 or GT300 slot.
+# May 2019 Japan RZ 8AT. Nominal tyre radii from 255/35 and 275/35 R19.
+cars.update({
+    'GRSupra':RoadSpec(('TOYOTA','GR Supra RZ','A90',2019,'B58   3.0 L   I6  T','FR',6),
+        (4380,1865,1290,2470,1595,1590,331,338,255,275),
+        (1520,340,500,1600,5000,7000),(.452,.501,.643,.093,1.862,.118,.094),
+        (3.154,3.712,5.25,3.36,2.172,1.720,1.316,1.,.822,.640),
+        (680,137,980,253,1280,389,1470,467,2120,500,3400,500,4500,500,4800,491,5300,450,5600,426,5900,404,6200,385,6500,367,6850,330,7000,298,7500,213),
+        68900,0xc4171d,'Toyota · Supra RZ, Japan, May 2019',
+        'https://toyota.jp/pages/contents/carlineup/archive/supra/2019-05/pdf/supra_main_s_201905.pdf'),
+})

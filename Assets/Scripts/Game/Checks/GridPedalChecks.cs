@@ -78,11 +78,13 @@ namespace SimGT
                         if(started&&cue<0)cue=j;
                         if(Mathf.Abs(actual-gas)>.003f)tracking++;
                         if(!started){
-                            if(Mathf.Abs(request-(team?.78f:actual))>.001f||Mathf.Abs(request-v.throttle)>.001f)tracking++;
+                            float target=team?.78f:actual;
+                            if(keys&&gas>0)target=Mathf.Clamp01((j-(j>=118?118:24)+1)/(60f*.32f));
+                            if(Mathf.Abs(request-target)>.001f||Mathf.Abs(request-v.throttle)>.001f)tracking++;
                             if(Mathf.Abs(mixer.throttle-v.throttle)>.001f||Mathf.Abs(mixer.rpm-v.rpm)>v.rpm*.05f+.1f)source++;
                             if(race.ticks!=0||v.Speed>.001f||Mathf.Abs(v.shaftTorque)>.001f||other<.77f)stage++;
                             if(ev&&v.rpm!=0||!team&&!ev&&gas==0&&(j==18||j==151)&&Mathf.Abs(v.rpm-980)>1)stage++;
-                            if((radio||keys)&&j>=12&&(Mathf.Abs(pedal-actual)>.003f||
+                            if((radio||keys)&&j>=12&&(Mathf.Abs(pedal-target)>.003f||
                                 Mathf.Abs(revs-v.rpm/(1000*Mathf.CeilToInt((v.spec.limit+160)*.001f)))>.01f))meters++;
                         }else if(j==cue){
                             if(Mathf.Abs(request-actual)>.003f||gas==0&&(v.throttle!=0||Mathf.Abs(v.shaftTorque)>.01f||mixer.throttle>.001f))gearbox++;
@@ -97,6 +99,7 @@ namespace SimGT
                     Verify(meters==0,take+" live gauges before launch "+meters);
                     if(!ev&&!team)Verify(cue==196&&gearbox==0,take+" first GO frame follows the real pedal "+cue+"/"+gearbox);
                     if(take=="Wire")Verify(mixCapture.Finish(inspectionOutput,"Pedal-Wire"),"isolated engine recording");
+                    if(keys&&started)yield return KeyboardAfterLaunch();
                     Change(Page.Pause);yield return ReturnToClub();
                 }finally{
                     if(take=="Wire")sound.FilmPrint(false);
@@ -104,6 +107,88 @@ namespace SimGT
                     controls.trialKeys=null;controls.trialPad=null;
                 }
             }
+        }
+
+        IEnumerator KeyboardAfterLaunch(){
+            var ready=new WaitForEndOfFrame();
+            var pad=controls.trialPad=TrialDevice<Gamepad>("XboxGamepadMacOSNative");
+            if(pad==null){Verify(false,"mixed controls test pad");yield break;}
+            var v=Machine;
+            int pauseTick=0,meters=0,poses=0,padErrors=0;
+            float savedTime=0,frozen=0;
+            CarPose saved=default;
+            using var log=new StreamWriter(Path.Combine(inspectionOutput,"keyboard.csv"));
+            log.WriteLine("frame,ticks,rawGas,rawBrake,rawX,gas,brake,rack,display,barGas,barBrake");
+            bool WheelMatches(CarPose p){
+                var expected=Quaternion.AngleAxis(-(p.steer+p.handwheelOffset)*13.3f*Mathf.Rad2Deg,
+                    RacingDriver.SteeringAxis(v.spec.setup.car));
+                bool found=false;
+                foreach(Transform child in cars[0].hull){
+                    if(!child.name.StartsWith("Steering",StringComparison.Ordinal))continue;
+                    found=true;
+                    if(Quaternion.Angle(child.localRotation,expected)>.1f)return false;
+                }
+                return found;
+            }
+            for(int j=0;j<78;j++){
+                KeyboardState keys=j switch{
+                    <12=>new KeyboardState(Key.W,Key.A),
+                    <18=>new KeyboardState(Key.UpArrow,Key.RightArrow),
+                    <22=>new KeyboardState(),
+                    <25=>new KeyboardState(Key.S,Key.D),
+                    <27=>new KeyboardState(Key.DownArrow,Key.RightArrow),
+                    <30=>new KeyboardState(Key.W,Key.LeftArrow),
+                    >=34 and <39=>new KeyboardState(Key.W),
+                    >=39 and <45=>new KeyboardState(Key.D),
+                    >=56 and <60=>new KeyboardState(Key.A,Key.W),
+                    _=>new KeyboardState()
+                };
+                var wire=j switch{
+                    >=30 and <34=>new PadWire{x=23000,rt=137,lt=56},
+                    >=34 and <39=>new PadWire{x=-20300},
+                    >=39 and <45=>new PadWire{rt=137},
+                    >=45 and <50=>new PadWire{x=32767},
+                    >=50 and <56=>new PadWire{x=-32767},
+                    _=>default(PadWire)
+                };
+                if(j==60){pauseTick=race.ticks;frozen=v.displayedRack;Change(Page.Pause);}
+                if(j==66)Change(Page.Run);
+                InputSystem.QueueStateEvent(controls.trialKeys,keys);
+                InputSystem.QueueStateEvent(pad,wire);
+                yield return null;yield return ready;
+                var cmd=controls.drive;
+                var bar=arc?arc.GetVector("_Pedal"):Vector4.zero;
+                log.WriteLine(FormattableString.Invariant($"{j},{race.ticks},{cmd.throttle:F6},{cmd.brake:F6},{cmd.steer:F6},{v.requestedThrottle:F6},{v.brake:F6},{v.steer:F6},{v.displayedRack:F6},{bar.y:F6},{bar.x:F6}"));
+                if(j<60&&(Mathf.Abs(bar.y-v.requestedThrottle)>.003f||Mathf.Abs(bar.x-v.brake)>.003f))meters++;
+                if(!WheelMatches(frame[0].pose))poses++;
+                if(j==2)Verify(v.requestedThrottle>.12f&&v.requestedThrottle<.19f&&v.steer<0&&
+                    v.displayedRack>v.steer&&v.displayedRack<0,"keyboard light tap and handwheel follow");
+                if(j==11){savedTime=tape.End;saved=tape.At(savedTime,0).pose;}
+                if(j==17)Verify(v.requestedThrottle>.89f&&v.steer>0,"arrow continuity and countersteer");
+                if(j==21)Verify(v.requestedThrottle==0,"keyboard lift");
+                if(j==22)Verify(Mathf.Abs(v.brake-.04354f)<.003f,"keyboard light braking");
+                if(j==26)Verify(Mathf.Abs(v.brake-.32653f)<.003f,"progressive S to arrow handover");
+                if(j==27)Verify(v.brake==0&&v.requestedThrottle>0,"release brake on throttle");
+                if(j>=30&&j<34&&(!cmd.analog||Mathf.Abs(v.requestedThrottle-137/255f)>.001f||
+                   Mathf.Abs(v.brake-56/255f)>.001f))padErrors++;
+                if(j>=34&&j<39&&(!cmd.analog||cmd.steer>=0||cmd.directThrottle))padErrors++;
+                if(j>=39&&j<45&&(cmd.analog||cmd.steer!=1||Mathf.Abs(v.requestedThrottle-137/255f)>.001f))padErrors++;
+                if(j==55)Verify(cmd.analog&&cmd.steer<-.99f&&Mathf.Abs(v.displayedRack-v.steer)>.001f,"stick response and cabin damping");
+                if(j>=60&&j<66&&(race.ticks!=pauseTick||frozen!=v.displayedRack))poses++;
+            }
+            Verify(meters==0&&padErrors==0,"live key bars and mixed Xbox control "+meters+"/"+padErrors);
+            Verify(poses==0&&race.ticks>pauseTick&&v.requestedThrottle==0,"wheel animation and pause "+poses);
+            // Seek back, cut cameras and seek again. No wall-clock animation
+            // should change the recorded angle or write back to the tyres.
+            var actual=tape.At(savedTime,0).pose;
+            var live=frame[0].pose;
+            cars[0].Inside(true);cars[0].Pose(actual);
+            bool matches=WheelMatches(actual);
+            cars[0].Inside(false);cars[0].Pose(live);cars[0].Pose(actual);
+            Verify(matches&&WheelMatches(actual)&&Mathf.Abs(saved.handwheelOffset)>.001f&&
+                saved.handwheelOffset==actual.handwheelOffset&&saved.steer==actual.steer&&saved.wheelTurn==actual.wheelTurn,
+                "replay seek and camera cut preserve wheel pose");
+            cars[0].Pose(live);
         }
     }
 }

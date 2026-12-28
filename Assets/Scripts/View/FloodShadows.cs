@@ -32,13 +32,13 @@ namespace SimGT
             var asset=Resources.Load<TextAsset>("Radiance/BodyFields");
             using var stream=new MemoryStream(asset.bytes,false);
             using var read=new BinaryReader(stream);
-            const int w=7*48,h=4*36,d=2*168;
+            const int w=8*48,h=4*36,d=2*168;
             int magic=read.ReadInt32(),width=read.ReadInt32(),height=read.ReadInt32(),depth=read.ReadInt32();
             int models=read.ReadInt32();
             bool legacy=width==192&&height==180&&depth==336;
             bool club=width==240&&height==108&&depth==504;
             bool launch=width==288&&height==108&&depth==504;
-            bool repack=legacy||club||launch;
+            bool repack=legacy||club||launch||(width==336&&height==144&&depth==336);
             if(magic!=0x31534753||(!repack&&(width!=w||height!=h||depth!=d))||
                models!=Model.All.Length||models>=(width/48)*(height/36)*(depth/168)||read.ReadSingle()!=.06f)
                 throw new InvalidDataException("Lamp shadow volumes");
@@ -55,7 +55,7 @@ namespace SimGT
                 int across=width/48,rows=height/36;
                 for(int i=0;i<=models;i++){
                     int src=i%across*48+(i/across%rows*36+i/(across*rows)*168*height)*width;
-                    int dst=i%7*48+(i/7%4*36+i/28*168*h)*w;
+                    int dst=i%8*48+(i/8%4*36+i/32*168*h)*w;
                     for(int z=0;z<168;z++)
                         for(int y=0;y<36;y++)
                             Buffer.BlockCopy(pixels,src+(y+z*height)*width,expanded,dst+(y+z*h)*w,48);

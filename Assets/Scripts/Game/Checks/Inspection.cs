@@ -22,7 +22,9 @@ namespace SimGT
             suite=ix>=0&&ix+1<args.Length?args[ix+1]:"pictures";
             // Keep image and performance regressions on the same transfer
             // function across monitors. HDR trials opt in explicitly.
-            if(suite!="meter")RequestRange(suite=="xdr"||suite.StartsWith("hdr-"));
+            bool hdrTrial=suite=="xdr"||suite.StartsWith("hdr-");
+            if(hdrTrial)rig.film.displayRange=pilot.displayRange=0;
+            if(suite!="meter")RequestRange(hdrTrial);
             if(suite.StartsWith("hdr-"))suite=suite.Substring(4);
             if(suite=="driftfilm"||suite=="laurels"||suite=="passing"||suite=="audiolab"||suite=="acoustics"||suite=="soundfilm"||suite=="lightfilm"||suite=="startfilm")mixCapture=rig.camera.gameObject.AddComponent<MixCapture>();
             // Paired component tests compare identical subpixel locations.
@@ -52,6 +54,9 @@ namespace SimGT
             if(suite=="water"||suite=="waterclip")yield return GlassChecks(suite=="waterclip");
             if(suite=="startlens"||suite=="startfilm")yield return StartingChecks(suite=="startfilm");
             if(suite=="gridpedal")yield return GridPedalChecks();
+#if SIMGT_ONLINE
+            if(suite=="lanhost"||suite=="lanjoin")yield return LanChecks();
+#endif
             if(suite=="gridlights")yield return GridLightChecks();
             if(suite=="fujiroad"||suite=="fujidusk")yield return FujiRoadChecks();
             if(suite=="turfseam")yield return TurfSeamChecks();
@@ -60,6 +65,8 @@ namespace SimGT
             if(suite=="fins")yield return RearFinChecks();
             if(suite=="beamdrive"||suite=="duskdrive")yield return NightBeamDrive();
             if(suite=="panelstudy")yield return PanelStudy();
+            if(suite=="atelier")yield return AtelierChecks();
+            if(suite=="garageprint")yield return GaragePortraitChecks();
             if(suite=="platelook")yield return PlateStudy();
             if(suite is "beamorigin" or "beamload")yield return BeamOriginChecks();
             if(suite=="nightreview"||suite=="nightseek"||suite=="nighttake")yield return NightReviewChecks();
@@ -79,6 +86,8 @@ namespace SimGT
             if(suite=="vault")yield return VaultChecks();
             if(suite=="panel")yield return PanelChecks();
             if(suite=="adjustable")yield return LightCalibrationChecks();
+            if(suite=="sdrlevel")yield return SdrLevelChecks();
+            if(suite=="nameplates")yield return NameplateChecks();
             if(suite=="axle")yield return AxleChecks();
             if(suite=="wheelroll")yield return WheelRollChecks();
             if(suite=="wheelgrid")yield return FleetRollChecks();

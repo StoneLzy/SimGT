@@ -31,7 +31,7 @@ namespace SimGT
                     p.tour.points[0]=33;
                     p=JsonUtility.FromJson<Pilot>(JsonUtility.ToJson(p));p.Validate();
                     Debug.Log($"SEASON v{p.version} plan{p.plan.level} cup{p.tour.cup} round{p.tour.round} pts{p.tour.points[0]} level{p.tour.level} slot{p.tour.slot}");
-                    Verify(p.version==9&&p.plan.level==2*j&&p.tour.level==2*j&&p.tour.points[0]==33&&p.tour.round==2,"2.5 difficulty and points "+j);
+                    Verify(p.version==Pilot.CurrentVersion&&p.plan.level==2*j&&p.tour.level==2*j&&p.tour.points[0]==33&&p.tour.round==2,"2.5 difficulty and points "+j);
                     p.SelectCup(1);p.StoreCup(new Series{cup=1,car=18,round=1,slot=1,level=3});
                     p.tour.points[0]=15;
                     p=JsonUtility.FromJson<Pilot>(JsonUtility.ToJson(p));p.Validate();

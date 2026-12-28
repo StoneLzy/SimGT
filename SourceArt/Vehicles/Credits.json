@@ -516,5 +516,19 @@
     "origin": "Local source GLB. Only the SimGT adaptation is included in the non-commercial release.",
     "changes": "The supplied original AMG GT exterior by 3D Cars Studio is metric-calibrated with factory stars, grille, wheels, brake assemblies, headlamps, glass and side markings. Steering assembly and supplemental interior from the supplied 2017 Mercedes-Benz AMG GT R by Ddiaz Design (https://sketchfab.com/3d-models/2017-mercedes-benz-amg-gt-r-0906f147cd7d4b8d89fabe18cf478f89), CC BY-NC-SA 4.0. Adapted with active instruments, wipers and aero kits. Combined adaptation under CC BY-NC-SA 4.0.",
     "adaptationLicense": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+  },
+  "GRSupra": {
+    "author": "thelightning (https://sketchfab.com/thelightning)",
+    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+    "source": "https://sketchfab.com/3d-models/toyota-gr-supra-9231f2d5e71a43dd87603dc0b339d99d",
+    "title": "Toyota GR Supra",
+    "localFile": "toyota_gr_supra.glb",
+    "sha256": "ec855d484d9ea3fbdbf63cdd51c2d48e36f5b5c68d244de00ae3bc8c393dcee4",
+    "localOnly": true,
+    "file": "",
+    "origin": "Local user file. Artist credit and CC BY 4.0 as embedded. Underlying component provenance unconfirmed.",
+    "additionalCredit": "The original file includes a model node crediting noTTo3Ds. The component provenance has not been verified for a public release.",
+    "adaptationLicense": "https://creativecommons.org/licenses/by/4.0/",
+    "changes": "Metric road-going Japan RZ fitment, right-hand-drive cabin, steering and gauges, rotating hubs and brake assembly, individual dipped beams, signal and tail channels, wipers, window return separation, exhaust bores, wheelhouses, registration support, separate bolt-on wing, shading and four mesh resolutions for SimGT."
   }
 }

@@ -27,6 +27,13 @@ partial class Probe
             Expect(special.SameDesign(repeat)&&!ReferenceEquals(special.marks,repeat.marks),name+" independent dealer copies");
             Expect(!string.IsNullOrWhiteSpace(Coachbuilder.Collection(i))&&!string.IsNullOrWhiteSpace(Coachbuilder.Title(i))&&
                 !string.IsNullOrWhiteSpace(Coachbuilder.Detail(i)),name+" dealer listing");
+            if(name=="GRSupra"){
+                Expect(i==55&&m.make=="TOYOTA"&&m.year==2019&&m.drive==Drive.FR&&m.cylinders==6,name+" road car identity");
+                Expect(m.Gears==8&&!m.dualClutch&&m.transmission=="8AT"&&!m.Competition&&m.hasPassenger,name+" RZ gearbox and cabin");
+                Expect(m.Turbo&&first.TurboFitted&&second.TurboFitted&&special.TurboFitted,name+" B58 induction");
+                Expect(first.finalDrive!=second.finalDrive&&second.wing==2&&second.brakes==3,name+" circuit package");
+                Expect(special.Layers>=5&&special.arches>0&&special.rims!=0,name+" dealer edition");
+            }
             if(name=="SLS"||name=="AMGGT16"){
                 bool sls=name=="SLS";
                 Expect(m.make=="MERCEDES-AMG"&&m.Gears==7&&m.dualClutch&&!m.Competition,name+" road coupe");

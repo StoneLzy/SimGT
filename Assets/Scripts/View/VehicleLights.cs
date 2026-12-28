@@ -19,13 +19,46 @@ namespace SimGT
             1795,1952,2056,2120,1766,2005,1947,1711,1901,1914,1971,1900,1456,
             1812,1995,1619,1846,2069,1776,1955,1856,1798,1678,1842,1882,1776,
             1858,1997,1936,2165,1989,2069,1986,2362,1864,1770,1871,1662,1952,
-            2043,1879,1876,1955,1868,2031,2082,1976,1934,2040,1957,2020,1783,1922,1939,1879
+            2043,1879,1876,1955,1868,2031,2082,1976,1934,2040,1957,2020,1783,1922,1939,1879,1821
         };
         internal static Vector3 Projector(int id){
             int j=id-MotorPool.First;
             var centre=j<0?low[id]:new Vector3(MotorPool.BeamX[j],MotorPool.BeamY[j],MotorPool.BeamZ[j]);
             if(id<exitZ.Length)centre.z=exitZ[id]*.001f;
             return centre;
+        }
+        // Extent of the lit window, in metres relative to the road beam.
+        // XY are half sizes. A negative X identifies a rectangular lens.
+        // ZW shift the centroid for lamps with several illuminated bowls.
+        // Keep unpowered main beams and indicators outside this envelope.
+        internal static Vector4 LitWindow(int id){
+            int j=id-MotorPool.First;
+            if(j<0)return id switch{
+                0=>new(-.094f,.051f,0,0),1=>new(-.112f,.069f,0,0),
+                2=>new(-.093f,.049f,0,0),3=>new(.081f,.058f,0,0),
+                4=>new(.097f,.097f,0,0),_=>new(.073f,.055f,0,0)
+            };
+            float w=MotorPool.BeamW[j],h=MotorPool.BeamH[j];
+            // Match the banks in Projector.cginc. Values below correspond
+            // to emitting elements, not to the bounding box of the fairing.
+            return id switch{
+                17=>new(-.113f,.152f,.041f,.004f),
+                18=>new(.101f,.096f,0,0),
+                22=>new(.080f,.074f,0,0),
+                31=>new(.081f,.077f,0,0),
+                33=>new(-.112f,.151f,-.013f,-.002f),
+                34=>new(-.139f,.050f,-.011f,.006f),
+                42=>new(-.065f,.044f,.031f,.010f),
+                43=>new(-.110f,.066f,.001f,.001f),
+                44=>new(-.122f,.033f,0,0),
+                45=>new(-.140f,.037f,-.101f,-.011f),
+                47=>new(-.091f,.042f,0,0),
+                48=>new(-.106f,.043f,.061f,.016f),
+                49=>new(-.053f,.033f,.026f,.008f),
+                52=>new(-.106f,.024f,-.073f,-.011f),
+                55=>new(-.0483f,.0305f,-.0009f,.0013f),
+                _=>new(MotorPool.Raise[j]>0&&id!=7||id==14||id==20?-w:w,h,0,0)
+            };
         }
         static readonly Vector3[] stop={
             new(.524f,.724f,-2.035f),new(.653f,.874f,-1.812f),
@@ -42,6 +75,8 @@ namespace SimGT
         // the moulded glass. The paired road pattern uses the centre plane.
         readonly Vector4[] ports=new Vector4[10];
         static readonly int portID=Shader.PropertyToID("_BeamPort");
+        readonly Vector4[] windows=new Vector4[8];
+        static readonly int windowID=Shader.PropertyToID("_BeamWindow");
         readonly Vector4[] shutters=new Vector4[16];
         static readonly int maskID=Shader.PropertyToID("_BeamObstacles");
         static readonly int headID=Shader.PropertyToID("_RoadLights");
@@ -187,6 +222,7 @@ namespace SimGT
             float aperture=j<0?id==0?.38f:.315f:
                 Mathf.Clamp((MotorPool.BeamW[j]+MotorPool.BeamH[j])*2.55f,.228f,.491f);
             ports[count]=new Vector4(aperture,pitch,0,0);
+            windows[count]=LitWindow(id);
             ports[8+(count>>2)][count&3]=id switch {32=>-.004f,39=>-.00176f,50=>.00712f,_=>0};
             var radiance=tr.TransformPoint(0,head.y,head.z);
             var backing=tr.TransformPoint(0,brake.y,brake.z);
@@ -238,6 +274,7 @@ namespace SimGT
             }
             Shader.SetGlobalVectorArray(maskID,shutters);
             Shader.SetGlobalVectorArray(portID,ports);
+            Shader.SetGlobalVectorArray(windowID,windows);
         }
         internal float ProjectorReach{get;private set;}
         static readonly int projectorId=Shader.PropertyToID("_ProjectorReach");

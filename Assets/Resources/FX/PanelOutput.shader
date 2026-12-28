@@ -7,7 +7,7 @@ Shader "SimGT/PanelOutput"
         #include "UnityCG.cginc"
         sampler2D _MainTex;
         float _Paper, _SceneGain;
-        float4 _Calibration, _Viewport;
+        float4 _Calibration, _Viewport, _SdrRange;
 
         float4 EncodeNits(float3 nits){
             float3 c=mul(float3x3(.6274039,.3292830,.0433131,.0690973,.9195404,.0113623,
@@ -18,6 +18,13 @@ Shader "SimGT/PanelOutput"
         }
         float4 Present(v2f_img i):SV_Target{
             return EncodeNits(tex2D(_MainTex,i.uv).rgb*_Paper);
+        }
+        // Bounded display-light adjustment. Use the largest primary to
+        // preserve RGB ratios, exact black and separation at the shoulder.
+        float4 PresentSDR(v2f_img i):SV_Target{
+            float3 c=saturate(tex2D(_MainTex,i.uv).rgb);
+            float peak=max(c.r,max(c.g,c.b));
+            return float4(c*(_SdrRange.x/(1.+_SdrRange.y*peak)),1.);
         }
         // Express the exposed track in units of one HUD white before
         // IMGUI alpha blending. Never saturate an extended linear primary.
@@ -74,6 +81,13 @@ Shader "SimGT/PanelOutput"
         #pragma target 3.5
         #pragma vertex vert_img
         #pragma fragment Calibrate
+        ENDCG
+        }
+        Pass {
+        CGPROGRAM
+        #pragma target 3.5
+        #pragma vertex vert_img
+        #pragma fragment PresentSDR
         ENDCG
         }
     }

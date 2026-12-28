@@ -56,6 +56,10 @@ namespace SimGT
     {
         // Zero means factory palette. 1 + sRGB24 also represents pure black.
         public int enamel,pearl,alloy,caliper,bonnet,canopy,flake,clear;
+        // Saved independently of spoke design and colour. 0 preserves the
+        // original material recipe on pre-existing cars and style sheets.
+        public int rimFinish;
+        public const int RimFinishCount=5;
         public const int MaxMarks=48;
         public Mark[] marks=Array.Empty<Mark>();
         public int Layers=>marks?.Length??0;
@@ -69,6 +73,7 @@ namespace SimGT
         }
         public void NormaliseDesign(){
             for(int i=0;i<6;i++)Ink(i,Ink(i));
+            if((uint)rimFinish>=RimFinishCount)rimFinish=0;
             flake=Limit(flake,0,101);clear=Limit(clear,-35,35);
             if(marks==null)marks=Array.Empty<Mark>();
             if(marks.Length>MaxMarks)Array.Resize(ref marks,MaxMarks);
@@ -79,10 +84,10 @@ namespace SimGT
             for(int i=0;i<Layers;i++)if(!marks[i].Equals(b.marks[i]))return false;
             return true;
         }
-        public bool SameDesign(Setup b)=>enamel==b.enamel&&pearl==b.pearl&&alloy==b.alloy&&
+        public bool SameDesign(Setup b)=>enamel==b.enamel&&pearl==b.pearl&&alloy==b.alloy&&rimFinish==b.rimFinish&&
             caliper==b.caliper&&bonnet==b.bonnet&&canopy==b.canopy&&flake==b.flake&&clear==b.clear&&SameMarks(b);
         public void ApplyDesign(Setup src){
-            paint=src.paint;accent=src.accent;rimPaint=src.rimPaint;stripes=src.stripes;
+            paint=src.paint;accent=src.accent;rimPaint=src.rimPaint;rimFinish=src.rimFinish;stripes=src.stripes;
             finish=src.finish;number=src.number;flake=src.flake;clear=src.clear;
             for(int i=0;i<6;i++)Ink(i,src.Ink(i));
             marks=src.Layers>0?(Mark[])src.marks.Clone():Array.Empty<Mark>();

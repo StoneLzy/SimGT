@@ -56,12 +56,12 @@ namespace SimGT
                     all.Add(new Championship(title,name,pp,ids.ToArray(),tracks,laps,weather,hours){invitation=true});
             }
             Invite(ToyotaClub,"丰田车友杯","TOYOTA CLUB",475,
-                new[]{"Trueno","Corolla","MR2","Yaris","Supra","Altezza","GRYaris"},
+                new[]{"Trueno","Corolla","MR2","Yaris","Supra","Altezza","GRYaris","GRSupra"},
                 new[]{0,4,10,3},new[]{3,2,2,2},
                 new[]{Sky.Day,Sky.Cloudy,Sky.Day,Sky.Showers},
                 new[]{DayPart.Morning,DayPart.Noon,DayPart.Night,DayPart.Dusk});
             Invite(RoadGT,"公路 GT 邀请赛","ROAD GT",625,
-                new[]{"Carrera","R35","Ferrari","R8","AMGGT","LC500","GT3RS","M3Comp","SLS","AMGGT16"},
+                new[]{"Carrera","R35","Ferrari","R8","AMGGT","LC500","GT3RS","M3Comp","SLS","AMGGT16","GRSupra"},
                 new[]{11,7,1,9},new[]{2,3,3,2},
                 new[]{Sky.Day,Sky.Clearing,Sky.Day,Sky.Day},
                 new[]{DayPart.Morning,DayPart.Noon,DayPart.Dusk,DayPart.Night});

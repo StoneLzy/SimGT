@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "v2.0.0"
+RELEASE = "v2.1.0"
 GROUPS = {
     "Environment": ("CarMaps", "Insignia", "Radiance", "Style", "Surface", "Travel"),
     "Models": ("Models",),

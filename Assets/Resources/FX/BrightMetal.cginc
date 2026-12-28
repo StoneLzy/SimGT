@@ -87,6 +87,36 @@ Bright resolveBright(float k,float3 p,float3 vertex,float3 tex,float3 tint,
             a.base=painted*_Alloy.rgb*.683;
             a.f=lerp(a.f,.048,painted);
             a.rough=lerp(a.rough,.218+recess*.052,painted);
+            // Finish applies to the rim only. Occlusion, the centre badge and
+            // the independent materials of the disc, barrel hardware and tyre
+            // survive a change of either wheel colour or manufacturing finish.
+            float finish=_CoatTuning.w;
+            if(finish>.5){
+                float3 pigment=saturate(_Alloy.rgb);
+                float3 metalColour=min(.894,aluminium*(.041+pigment*1.18));
+                float surf=saturate(recess)*.056+(1.-face)*.042;
+                if(finish<1.5){
+                    a.base=.075*pigment;
+                    a.f=metalColour*.83;
+                    a.rough=.236+surf+.017*grain-.021*cut;
+                    a.brush=.78*cut;
+                }else if(finish<2.5){
+                    a.base=.41*pigment;
+                    a.f=.036+.285*metalColour;
+                    a.rough=.386+surf+.009*grain;
+                    a.brush=.21*cut;
+                }else if(finish<3.5){
+                    a.base=.72*pigment;
+                    a.f=.032;
+                    a.rough=.649+surf;
+                    a.brush=0.;
+                }else{
+                    a.base=0.;
+                    a.f=metalColour;
+                    a.rough=.127+surf+.009*grain-.017*cut;
+                    a.brush=.29*cut;
+                }
+            }
             // The G80's enamel centre is part of the supplied OEM rim,
             // separate from the alloy powder coat and its brushed lip.
             if(_Model==52.&&_BrightPart.w<.5&&radius<.033){

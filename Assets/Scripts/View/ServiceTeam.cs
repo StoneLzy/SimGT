@@ -39,6 +39,7 @@ namespace SimGT
             readonly int index;
             readonly float side,axle,track,radius,tyreWidth;
             readonly RoadCar view;
+            readonly TyrePrinting fresh;
             bool removed;
             public Corner(ServiceTeam station,Transform root,RoadCar car,int i){
                 view=car;index=i;
@@ -67,7 +68,10 @@ namespace SimGT
                     if(!part.gameObject.activeSelf||part.name.EndsWith("Rotor",StringComparison.Ordinal))continue;
                     var mesh=part.GetComponent<MeshFilter>();
                     if(!mesh)continue;
-                    var tr=VFX.Draw(spare,part.name,mesh.sharedMesh,part.GetComponent<MeshRenderer>().sharedMaterial,Layer).transform;
+                    var original=part.GetComponent<MeshRenderer>();
+                    var tr=VFX.Draw(spare,part.name,mesh.sharedMesh,original.sharedMaterial,Layer).transform;
+                    var mounted=car.TyreAt(i);
+                    if(mounted!=null&&original==mounted.renderer)fresh=new TyrePrinting(tr.GetComponent<MeshRenderer>(),mounted);
                     tr.localScale=part.localScale;
                     tr.SetLocalPositionAndRotation(part.localPosition,part.localRotation);
                 }
@@ -85,6 +89,7 @@ namespace SimGT
             public void Clear(){
                 var wheel=view.rollers[index];
                 if(wheel)wheel.localPosition=Vector3.zero;
+                view.TyreAt(index)?.Set(view.pose.fittedTyre>0?view.pose.fittedTyre-1:view.setup.tyre);
                 if(removed){stub.gameObject.SetActive(false);removed=false;}
             }
             static void Bone(Transform limb,Vector3 start,Vector3 end){
@@ -124,6 +129,10 @@ namespace SimGT
                 float inTurn=1-Ease(t,2.51f,3.402f);
                 float exchange=outTurn*inTurn;
                 bool fitted=t>=2.534f;
+                int oldSet=pose.fittedTyre>0?pose.fittedTyre-1:view.setup.tyre;
+                int newSet=pose.freshTyre>0?pose.freshTyre-1:oldSet;
+                view.TyreAt(index)?.Set(fitted?newSet:oldSet);
+                fresh?.Set(fitted?oldSet:newSet);
                 float rolled=fitted?inTurn:outTurn;
                 float direction=axle*side*(fitted?-1:1);
                 float slide=direction*.816f*rolled;

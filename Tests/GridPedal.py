@@ -61,9 +61,14 @@ def main():
         assert max(abs(r["command"]-r["expected"]) for r in run)<.003
         for r in run[:196]:
             assert r["speed"]==r["shaftTorque"]==0 and r["rivalThrottle"]>.77
-            assert abs(r["micThrottle"]-r["command"])<.0001
+            expected=r["command"]
+            if take=="Keys" and expected>0:
+                start=118 if r["frame"]>=118 else 24
+                expected=min(1.,(r["frame"]-start+1)/60/.32)
+            assert abs(r["request"]-expected)<.0001
+            assert abs(r["micThrottle"]-expected)<.0001
             if take!="Wire" and r["frame"]>=12:
-                assert abs(r["arc"]-r["command"])<.003
+                assert abs(r["arc"]-expected)<.003
                 assert abs(r["needle"]-r["rpm"]/8000)<.01
         first=run[196]
         assert first["ticks"]>0 and abs(first["request"]-first["command"])<.003

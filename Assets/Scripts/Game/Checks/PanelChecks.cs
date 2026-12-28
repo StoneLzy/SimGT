@@ -14,6 +14,75 @@ namespace SimGT
                 Box(416+i*136,522,136,100,A(c,.5f));
             }
         }
+        IEnumerator SdrLevelChecks(){
+            if(!Pilot.Trial)yield break;
+            FramePacer.Set(-1);
+            bool hdr=HDROutputSettings.main.active;
+            int priorExposure=pilot.exposure,white=pilot.hdrPaper,meter=pilot.hdrMeter;
+            var legacy=JsonUtility.FromJson<Pilot>("{\"version\":10,\"exposure\":93,\"displayRange\":1}");
+            legacy.Validate();
+            Verify(legacy.sdrBrightness==100&&legacy.exposure==93&&legacy.displayRange==1,"neutral SDR on pre-slider v10");
+            legacy.sdrBrightness=999;legacy.Validate();
+            Verify(legacy.sdrBrightness==Pilot.MaxSdr,"display adjustment range checked");
+            IEnumerator Compare(string key){
+                foreach(int n in new[]{100,60,140,100}){
+                    bool reset=n==100&&pilot.sdrBrightness==140;
+                    pilot.sdrBrightness=n;
+                    yield return Expose(key+(reset?"-Reset":"-"+n),5);
+                    var active=PanelOutput.latest;
+                    bool expected=hdr||n!=100;
+                    Verify(expected?active&&active.scene&&active.pqScene==hdr:!active&&!panelCamera.scene,
+                        $"correct target {key} {n} hdr {hdr}");
+                }
+            }
+            OpenTitle();
+            // Compare after the slow title dolly settles, not during its drift.
+            double titleDeadline=Time.realtimeSinceStartupAsDouble+15;
+            while(openingTime<4.60f&&Time.realtimeSinceStartupAsDouble<titleDeadline)yield return null;
+            Verify(openingTime>=4.60f&&opening&&openingHadFrame&&!openingStopped,"SDR check uses held realtime opening");
+            yield return Compare("Title");
+            LeaveTitle();
+            for(int j=0;j<120&&opening;j++)yield return null;
+            yield return WaitFrames(40);
+            yield return Compare("Harbour");
+            OpenSettings();optionTab=1;
+            yield return WaitFrames(42);
+            yield return Compare("Settings");
+            if(!hdr){
+                var pad=TrialDevice<UnityEngine.InputSystem.Gamepad>("XboxGamepadMacOSNative");
+                if(pad==null){Verify(false,"SDR test controller");yield break;}
+                controls.trialPad=pad;
+                IEnumerator Tap(int x,int y,ushort action){
+                    selected=old.FindIndex(item=>item.rect.Contains(new Vector2(x,y)));
+                    if(selected<0){Verify(false,$"missing brightness control {x} {y}");yield break;}
+                    keyboard=true;
+                    UnityEngine.InputSystem.InputSystem.QueueStateEvent(pad,new PadWire{buttons=action});
+                    yield return null;
+                    UnityEngine.InputSystem.InputSystem.QueueStateEvent(pad,new PadWire{buttons=0});
+                    yield return WaitFrames(3);
+                }
+                try{
+                    yield return Tap(455,605,2048);
+                    var copy=JsonUtility.FromJson<Pilot>(JsonUtility.ToJson(pilot));copy.Validate();
+                    Verify(pilot.sdrBrightness==102&&copy.sdrBrightness==102,"Xbox adjusts and profile remembers SDR level");
+                    yield return Tap(1670,765,16);
+                    Verify(pilot.sdrBrightness==100,"Xbox reset restores neutral output");
+                }finally{controls.trialPad=null;UnityEngine.InputSystem.InputSystem.RemoveDevice(pad);}
+            }
+            swatches=true;yield return Compare("Patches");swatches=false;
+            Back();Change(Page.Garage,pilot.car+1);yield return WaitFrames(30);
+            yield return Compare("Garage");
+            Back();
+            pilot.plan=new WeekendPlan{course=3,mode=Discipline.Sprint,sky=Sky.Day,grid=5,period=DayPart.Noon};
+            inspectionDt=.35f;StartWeekend(true);yield return WaitPage(Page.Run,1800);
+            if(page!=Page.Run)yield break;
+            for(int i=0;i<300&&!started;i++)yield return null;
+            inspectionDt=.0001f;
+            yield return WaitFrames(28);
+            yield return Compare("HUD");
+            Verify(pilot.exposure==priorExposure&&pilot.hdrPaper==white&&pilot.hdrMeter==meter,
+                "SDR adjustment independent of race exposure and HDR");
+        }
         IEnumerator LightCalibrationChecks(){
             if(!Pilot.Trial)yield break;
             var display=HDROutputSettings.main;
@@ -119,7 +188,11 @@ namespace SimGT
         IEnumerator PanelChecks(){
             FramePacer.Set(-1);inspectionDt=1f/30;
             var display=HDROutputSettings.main;
-            Debug.Log($"PANEL CHECK {display.active} {display.graphicsFormat} {display.displayColorGamut} {display.paperWhiteNits}");
+            Debug.Log(display.available
+                ?$"PANEL CHECK {display.active} {display.graphicsFormat} {display.displayColorGamut} {display.paperWhiteNits}"
+                :"PANEL CHECK False SDR");
+            if(pilot.displayRange==Pilot.StandardRange)
+                Verify(!display.active&&rig.film.displayRange==Pilot.StandardRange,"SDR at first menu");
             if(display.active)Verify(PanelOutput.UsesPQ&&PanelOutput.latest&&panelTransfer,"HDR10 interface transfer");
             ChangeCar(0);
             yield return Expose("Home",42);
