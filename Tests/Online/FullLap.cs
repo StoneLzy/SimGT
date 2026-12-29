@@ -90,7 +90,7 @@ static partial class Loopback
             }
             Require(ranks==(2<<host.Total)-2,"duplicate positions");
             Require(host.LargestPacket<=LanRoom.MaxPacket,"over budget datagram");
-            for(int i=1;i<4;i++)Require(rooms[i].prediction.Corrections>200,"no prediction");
+            for(int i=1;i<4;i++)Require(rooms[i].prediction.Confirmations>200,"no prediction");
             for(int i=0;i<4;i++){
                 Require(views[i].Classified&&views[i].Finishers==host.Total,"missing final classification "+i);
                 for(int j=0;j<host.Total;j++){

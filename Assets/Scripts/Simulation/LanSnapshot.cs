@@ -16,7 +16,7 @@ namespace SimGT
         readonly int[] laps=new int[Capacity];
         readonly float[] dynamics=new float[Vehicle.ResumeSize];
         int groups;
-        internal int serial,ack;
+        internal int serial,ack,pending,contact;
         internal void Clear(){serial=groups=0;arrived=time=countdown=0;}
         internal void Restore(Vehicle v)=>v.ResumeDrive(dynamics);
         readonly float[,] frames=new float[Capacity,Values];
@@ -30,12 +30,16 @@ namespace SimGT
         internal int gone;
         static short Pack(float value,float factor)=>(short)Math.Round(Clamp(value*factor,-32767,32767));
         static byte PackUnit(float value)=>(byte)Math.Round(Sat(value)*255);
-        internal static void Write(BinaryWriter w,Session session,float lead,int gone,int owner,int ack,int first){
-            w.Write((byte)first);w.Write(ack);
+        internal static void Write(BinaryWriter w,Session session,float lead,int gone,int owner,int ack,int first,
+            Vehicle confirmed=null,int pending=0){
+            // A day fits in 25 tick bits. The high seven record how far
+            // the confirmed owner state trails the rest of the field.
+            w.Write((byte)first);w.Write((uint)ack|((uint)pending<<25));
+            w.Write(unchecked((byte)session.field[owner].car.contactSerial));
             w.Write(lead);w.Write(session.time);w.Write((byte)gone);
             for(int i=first;i<Math.Min(first+Segment,session.field.Length);i++){
                 var e=session.field[i];
-                var v=e.car;
+                var v=i==owner&&confirmed!=null?confirmed:e.car;
                 int flags=(e.rank-1)|((e.completed&15)<<3)|(v.gear<<7)|(e.started?1<<11:0)|(e.done?1<<12:0)|
                     (e.lowBeam?1<<13:0)|(v.absActive?1<<14:0)|(v.tcActive?1<<15:0)|(v.espActive?1<<16:0)|
                     (e.lastSector<<17)|(e.splitValid?1<<19:0)|((int)e.invalid<<20)|((int)v.tyre<<23);
@@ -70,14 +74,16 @@ namespace SimGT
             }
         }
         internal bool Read(BinaryReader r,int n,int owner,int number,double now){
-            int first=r.ReadByte(),received=r.ReadInt32();
+            int first=r.ReadByte();
+            uint stamp=r.ReadUInt32();
+            int received=(int)(stamp&0x1ffffff),behind=(int)(stamp>>25),eventID=r.ReadByte();
             float lead=r.ReadSingle(),clock=r.ReadSingle();int retired=r.ReadByte();
-            if(first%Segment!=0||first>=n||received<0||received>240*86400||
+            if(first%Segment!=0||first>=n||behind>LanInputs.Window||received>240*86400||
                !(lead>=0&&lead<=10&&clock>=0&&clock<=86400))return false;
             if(number<serial)return false;
             if(number!=serial){
-                serial=number;groups=0;ack=received;countdown=lead;time=clock;gone=retired;
-            }else if(ack!=received||time!=clock||lead!=countdown||gone!=retired)return false;
+                serial=number;groups=0;ack=received;pending=behind;contact=eventID;countdown=lead;time=clock;gone=retired;
+            }else if(ack!=received||pending!=behind||contact!=eventID||time!=clock||lead!=countdown||gone!=retired)return false;
             int part=1<<(first/Segment);
             if((groups&part)!=0)return false;
             for(int i=first;i<Math.Min(first+Segment,n);i++){
@@ -110,7 +116,7 @@ namespace SimGT
             arrived=now;
             return true;
         }
-        internal void Apply(Session race,LanRoom room,LanSnapshot a,float mix,bool predict=false,bool repeat=false){
+        internal void Apply(Session race,LanRoom room,LanSnapshot a,float mix,bool predict=false,bool repeat=false,Vehicle reference=null){
             float clock=Lerp(a.time,time,mix);
             float dt=Clamp(clock-race.time,0,.15f);
             race.ticks=(int)Math.Round(clock/Step);
@@ -124,6 +130,7 @@ namespace SimGT
                     if(race.paths!=null)e.wipers.Move(dt,e.incomingWater,v.GroundSpeed);
                     continue;
                 }
+                if(own&&reference!=null)v=reference;
                 float f=own||Math.Abs(a.frames[k,0]-frames[k,0])>18?1:mix;
                 float At(int j)=>f>=1?frames[k,j]:Lerp(a.frames[k,j],frames[k,j],f);
                 float Turn(int j)=>f>=1?frames[k,j]:a.frames[k,j]+f*WrapAngle(frames[k,j]-a.frames[k,j]);

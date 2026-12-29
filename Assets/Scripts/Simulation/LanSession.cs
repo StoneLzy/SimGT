@@ -77,7 +77,12 @@ namespace SimGT
                         }
                     }
                     var aids=bot?new Assists{stability=3,tc=3}:room.Aid(k);
-                    var v=new Vehicle(road,t,aids,Weather.Film(sky,0,point.x,point.z)){paths=paths};
+                    // A driver's predicted passes must not dry the track twice
+                    // when the host receives a delayed change of direction.
+                    var v=new Vehicle(road,t,aids,Weather.Film(sky,0,point.x,point.z)){
+                        paths=lan.Host&&!bot&&paths!=null?new WaterPaths(road):paths,
+                        wearRate=constantSupplies?0:1
+                    };
                     string name=bot?LanBotName(k):room.Name(k);
                     field[i]=new Entrant(i,name,v,bot?Ability(room.Difficulty,k):1){drySet=dry,stall=road.Stall(i)};
                 }

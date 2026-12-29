@@ -1,6 +1,6 @@
 # SimGT Online 0.1.0 联机版
 
-如果你在首页同时看到了「赛事中心」和「联机大厅」，请使用[合并测试版说明](Combined.md)。下文适用于单独发布的 Online 0.1.0。
+如果你在首页同时看到了「赛事中心」和「联机大厅」，请使用 [v3.0.1 合并版说明](Combined.md)。下文适用于单独发布的 Online 0.1.0。
 
 每局 2 到 4 名真人，人数包含房主。房主可以另加 0 到 4 名 AI 车手，最多 8 辆车。所有玩家请使用带有「房间码」入口的同一版联机包。
 
@@ -34,7 +34,7 @@
 
 ## 本地构建和复验
 
-先依照[开发指南](Development.md)恢复 v2.1.0 的模型与环境包。使用 Unity 6000.6.0f1 的 SimGT → Build Online → macOS 或 Windows x64，Windows 目标需要 Windows Build Support (Mono)。可通过环境变量 SIMGT_ONLINE_BUILD 指定独立文件路径。构建只给本次玩家端加入 SIMGT_ONLINE，产品标识为 com.meridianworks.simgt.online，存档目录为 Online-1。
+先依照[开发指南](Development.md)恢复当前源码对应的模型与环境包。使用 Unity 6000.6.0f1 的 SimGT → Build Online → macOS 或 Windows x64，Windows 目标需要 Windows Build Support (Mono)。可通过环境变量 SIMGT_ONLINE_BUILD 指定独立文件路径。构建只给本次玩家端加入 SIMGT_ONLINE，产品标识为 com.meridianworks.simgt.online，存档目录为 Online-1。
 
 构建前可通过环境变量 SIMGT_RELAY_PROJECT 指定本次联机包的公开 Unity Cloud Project ID。构建脚本只接受 UUID。未配置时尝试使用已关联的云项目，或在游戏中点击「粘贴项目 ID」完成首次配置。不得填入服务账号密钥。
 

@@ -147,7 +147,7 @@ namespace SimGT
             prediction.Reset();
             for(int i=0;i<Count;i++){
                 var p=seats[i];p.loaded=p.recover=p.shiftPending=false;p.cmd=default;
-                p.consumed=p.steps=p.firstTick=0;p.shiftEdge=p.resetEdge=0;
+                p.inputs.Clear();p.shiftEdge=p.resetEdge=0;p.reset=0;
                 p.seen=now;
             }
             me.cmd=default;me.shiftEdge=me.resetEdge=0;me.recover=false;

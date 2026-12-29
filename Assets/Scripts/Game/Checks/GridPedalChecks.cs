@@ -108,7 +108,7 @@ namespace SimGT
                         if(Mathf.Abs(actual-gas)>.003f)tracking++;
                         if(!started){
                             float target=team?.78f:actual;
-                            if(keys&&gas>0)target=Mathf.Clamp01((j-(j>=118?118:24)+1)/(60f*.32f));
+                            if(keys&&gas>0)target=Mathf.Clamp01((j-(j>=118?118:24)+1)/(60f*KeyboardDrive.GasTravel));
                             if(Mathf.Abs(request-target)>.001f||Mathf.Abs(request-v.throttle)>.001f)tracking++;
                             if(Mathf.Abs(mixer.throttle-v.throttle)>.001f||Mathf.Abs(mixer.rpm-v.rpm)>v.rpm*.05f+.1f)source++;
                             if(race.ticks!=0||v.Speed>.001f||Mathf.Abs(v.shaftTorque)>.001f||other<.77f)stage++;
@@ -144,6 +144,12 @@ namespace SimGT
             if(pad==null){Verify(false,"mixed controls test pad");yield break;}
             var v=Machine;
             int pauseTick=0,meters=0,poses=0,padErrors=0;
+            // The trial reports one frame at 60 Hz. Check against the
+            // specified pedal travel and the quadratic pressure curve.
+            float Pressure(int frames){
+                float u=Mathf.Clamp01(frames/(60f*KeyboardDrive.BrakeTravel));
+                return .4f*u+.6f*u*u;
+            }
             float savedTime=0,frozen=0;
             CarPose saved=default;
             using var log=new StreamWriter(Path.Combine(inspectionOutput,"keyboard.csv"));
@@ -190,13 +196,13 @@ namespace SimGT
                 log.WriteLine(FormattableString.Invariant($"{j},{race.ticks},{cmd.throttle:F6},{cmd.brake:F6},{cmd.steer:F6},{v.requestedThrottle:F6},{v.brake:F6},{v.steer:F6},{v.displayedRack:F6},{bar.y:F6},{bar.x:F6}"));
                 if(j<60&&(Mathf.Abs(bar.y-v.requestedThrottle)>.003f||Mathf.Abs(bar.x-v.brake)>.003f))meters++;
                 if(!WheelMatches(frame[0].pose))poses++;
-                if(j==2)Verify(v.requestedThrottle>.12f&&v.requestedThrottle<.19f&&v.steer<0&&
+                if(j==2)Verify(Mathf.Abs(v.requestedThrottle-3/(60f*KeyboardDrive.GasTravel))<.003f&&v.steer<0&&
                     v.displayedRack>v.steer&&v.displayedRack<0,"keyboard light tap and handwheel follow");
                 if(j==11){savedTime=tape.End;saved=tape.At(savedTime,0).pose;}
                 if(j==17)Verify(v.requestedThrottle>.89f&&v.steer>0,"arrow continuity and countersteer");
-                if(j==21)Verify(v.requestedThrottle==0,"keyboard lift");
-                if(j==22)Verify(Mathf.Abs(v.brake-.04354f)<.003f,"keyboard light braking");
-                if(j==26)Verify(Mathf.Abs(v.brake-.32653f)<.003f,"progressive S to arrow handover");
+                if(j==21)Verify(Mathf.Abs(v.requestedThrottle-(1-4/(60f*KeyboardDrive.GasLift)))<.003f,"keyboard lift");
+                if(j==22)Verify(v.requestedThrottle==0&&Mathf.Abs(v.brake-Pressure(1))<.003f,"keyboard light braking");
+                if(j==26)Verify(Mathf.Abs(v.brake-Pressure(5))<.003f,"progressive S to arrow handover");
                 if(j==27)Verify(v.brake==0&&v.requestedThrottle>0,"release brake on throttle");
                 if(j>=30&&j<34&&(!cmd.analog||Mathf.Abs(v.requestedThrottle-137/255f)>.001f||
                    Mathf.Abs(v.brake-56/255f)>.001f))padErrors++;

@@ -163,7 +163,7 @@ namespace SimGT.Editor
                 if(job.ExitCode!=0)throw new BuildFailedException(exe+" failed for "+app);
             }
             Tool("/usr/bin/plutil","-replace NSAppleEventsUsageDescription -string \"连接 Apple Music 后，SimGT 会显示当前曲目与封面，并按你的操作控制播放、切歌或调整音乐 App 音量。\" \""+plist+"\"");
-            if(online)Tool("/usr/bin/plutil","-replace CFBundleVersion -string "+(combined?"430":"1")+" \""+plist+"\"");
+            if(online)Tool("/usr/bin/plutil","-replace CFBundleVersion -string "+(combined?"442":"1")+" \""+plist+"\"");
             if(online)Tool("/usr/bin/plutil","-replace NSLocalNetworkUsageDescription -string \"与同一网络中的车手创建或加入最多四人的比赛。\" \""+plist+"\"");
             Tool("/usr/bin/codesign","--force --sign - --preserve-metadata=identifier,entitlements,flags \""+app+"\"");
         }

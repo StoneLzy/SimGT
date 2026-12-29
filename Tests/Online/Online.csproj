@@ -13,6 +13,8 @@
     <Compile Include="FullLap.cs"/>
     <Compile Include="Impairment.cs"/>
     <Compile Include="Formation.cs"/>
+    <Compile Include="OwnerDriving.cs"/>
+    <Compile Include="OwnerLap.cs"/>
     <Compile Include="Networks.cs"/>
     <Compile Include="Paddock.cs"/>
   </ItemGroup>

@@ -73,10 +73,10 @@ static partial class Loopback
         host.Open(null,31220,Tracks.Count,3,1,Sky.Day,DayPart.Noon,"Host",Setup.Factory(5),new Assists(),now,route:links[0],noContact:pass);
         guest.Open("127.0.0.1",31220,Tracks.Count,3,1,Sky.Day,DayPart.Noon,"Guest",Setup.Factory(5),new Assists(),now,route:links[1],noContact:!pass);
         Require(host.NoContact==pass&&!guest.NoContact,"only host sets the rule");
-        links[1].mutate=p=>p[3]=5;Pump(30);
-        Require(host.Count==1&&!guest.Connected,"v5 join rejected");
+        links[1].mutate=p=>p[3]=6;Pump(30);
+        Require(host.Count==1&&!guest.Connected,"v6 join rejected");
         links[1].mutate=null;
-        // v6 has a 17-byte header, Roster kind 3, and a room flag byte at 31.
+        // v7 has a 17-byte header, Roster kind 3, and a room flag byte at 31.
         links[0].mutate=p=>{if(p[4]==3)p[31]|=128;};Pump(60);
         Require(host.Count==2&&!guest.Connected,"unknown flags rejected");
         links[0].mutate=null;Pump(45);

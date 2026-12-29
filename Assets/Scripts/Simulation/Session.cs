@@ -727,6 +727,14 @@ namespace SimGT
             if(!Ended||Classified)return;
             for(int i=0;i<steps&&!Classified;i++)Advance(default);
         }
+        internal void DriveVehicle(Vehicle v,Command cmd){
+            if(!constantSupplies){v.Tick(cmd);return;}
+            // Free practice preserves the starting weight/charge, not
+            // cooling, regen torque or tyre heat. This also applies on replay.
+            float fuel=v.fuel;double joules=v.battery.joules;
+            v.Tick(cmd);
+            v.fuel=fuel;v.battery.joules=joules;
+        }
         void Advance(Command input)
         {
             bool formation=Forming;
@@ -787,13 +795,7 @@ namespace SimGT
 #endif
                         commands[i]=ApplyGuidance(Handover(input));
                     }
-                    if(constantSupplies){
-                        // Preserve the exact starting weight/charge and any pit
-                        // service, not motor cooling, regen torque or tyre heat.
-                        float fuel=v.fuel;double joules=v.battery.joules;
-                        v.Tick(commands[i]);
-                        v.fuel=fuel;v.battery.joules=joules;
-                    }else v.Tick(commands[i]);
+                    DriveVehicle(v,commands[i]);
                     if(!e.done&&e.service==Service.Booked&&v.s>0&&v.s>oldS&&
                        Floor((oldS-road.entry)/road.length)<Floor((v.s-road.entry)/road.length)&&
                        (OpenLaps||e.completed+1<laps))BeginPit(e);

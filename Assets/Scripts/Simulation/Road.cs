@@ -8,6 +8,7 @@ namespace SimGT
 {
     public static class SMath
     {
+        public const float MaxFrame = .12f;
         public const float G = 9.80665f, Rad = PI/180, Step = 1f/240f, Rpm = 60/(PI*2);
         public static float Sat(float x) => x<=0 ? 0 : x>=1 ? 1 : x;
         public static float Clamp(float x, float lo, float hi) => x<lo?lo:x>hi?hi:x;

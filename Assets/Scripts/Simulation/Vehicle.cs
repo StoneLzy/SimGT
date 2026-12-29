@@ -31,6 +31,18 @@ namespace SimGT
         // temperature, with partial heat transfer to the rim.
         public float PressureAt(float celsius)=>(pressure+101.325f)*(1+(celsius-25)*.00235f)-101.325f;
         public Tread tread;
+#if SIMGT_ONLINE
+        internal void CopyDrive(Wheel w){
+            y=w.y;vy=w.vy;travel=w.travel;load=w.load;steer=w.steer;omega=w.omega;angle=w.angle;
+            water=w.water;liftFraction=w.liftFraction;slip=w.slip;alpha=w.alpha;fx=w.fx;fy=w.fy;
+            utilisation=w.utilisation;skid=w.skid;temperature=w.temperature;wear=w.wear;brakeHeat=w.brakeHeat;
+            abs=w.abs;drive=w.drive;braking=w.braking;contact=w.contact;grit=w.grit;shear=w.shear;
+            loadRatio=w.loadRatio;livePressure=w.livePressure;core=w.core;footprint=w.footprint;
+            groundVelocity=w.groundVelocity;dampingForce=w.dampingForce;bumpForce=w.bumpForce;
+            contactSpeed=w.contactSpeed;lateralSpeed=w.lateralSpeed;gripFactor=w.gripFactor;
+            verticalShear=w.verticalShear;surfaceExcess=w.surfaceExcess;tread=w.tread;
+        }
+#endif
     }
 
     // Four contact patches, unsprung wheel masses and a three-axis sprung
@@ -151,6 +163,9 @@ namespace SimGT
         // Reset the pose without replenishing fuel or freshening the tyres.
         public void Reset(float station,float offset,float speed=0)
         {
+#if SIMGT_ONLINE
+            contactSerial++;
+#endif
             s=station;d=offset;current=road.At(s);
             position=current.Point(offset);yaw=current.t.Angle;
             velocity=current.t*speed;vf=speed;vr=0;

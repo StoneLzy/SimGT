@@ -2,17 +2,17 @@
 
 ## 恢复运行资源
 
-可直接克隆 v3.0.0 标签，也可从[发布页](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0)下载 `SimGT-v3.0.0-Source.zip`，解压后在工程根目录按下方步骤恢复资源。
+可克隆 v3.0.1 标签，也可解压 [v3.0.1 源码](https://github.com/StoneLzy/SimGT/archive/refs/tags/v3.0.1.zip)。本次补丁复用 v3.0.0 的两个 Unity 资源包，四张新车库图随源码提供。
 
 仓库包含游戏代码、Unity 场景、着色器、音效与资源处理脚本。较大的模型、贴图、字体和赛道环境资源随对应的 GitHub Release 发布。**首次打开 Unity 前先恢复资源**，避免导入不完整的项目。
 
 ```sh
-git clone --branch v3.0.0 https://github.com/StoneLzy/SimGT.git
+git clone --branch v3.0.1 https://github.com/StoneLzy/SimGT.git
 cd SimGT
 python3 Tools/restore.py
 ```
 
-Windows 上可用 `py -3` 替代 `python3`。脚本调用系统的 curl，按 [资源包清单](../Tools/UnityPacks.sha256)下载两个归档，并按[逐文件清单](../Tools/UnityResources.sha256)检查内容。它只补入缺失文件。遇到已改动的文件时会停下并提示路径，可以先将本地改动另存。
+Windows 上可用 `py -3` 替代 `python3`。脚本调用系统的 curl，按 [资源包清单](../Tools/UnityPacks.sha256)下载两个归档，并按[逐文件清单](../Tools/UnityResources.sha256)检查内容。之后按照[补丁清单](../Tools/UnityOverrides.sha256)应用四张车库图。已经恢复过 v3.0.0 资源时，本次更新可离线完成。只替换与旧版散列完全一致的原图，遇到本地改动会停下并提示路径。
 
 离线环境可从 [v3.0.0 附件](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0) 取得 `SimGT-v3.0.0-Unity-Environment.tar.gz` 和 `SimGT-v3.0.0-Unity-Models.tar.gz`，保留原名放到同一目录。
 
@@ -55,4 +55,16 @@ Unity -batchmode -quit -projectPath . -buildTarget StandaloneWindows64 -executeM
 
 构建游戏只需要已经导出的运行资源。Mac 上可使用 `Tools/setup-art.sh` 准备可选的美术工具环境。重新制作某些车辆和音频需要原始 GLB、Blender 文件或录音母带，这些输入单独保存。车辆索引中的 `localOnly` 表示原始输入只从本地读取。发布包包含按各自许可改编的运行资源，详见[署名与许可](../NOTICE.md)。
 
-完成资产导出后，维护者可运行 `python3 Tools/make-packs.py /path/to/output` 重新生成两个 Unity 资源包，并同步更新两份 SHA-256 清单。发布新版本时，恢复脚本的下载地址、资源包文件名和 Git 标签要保持一致。
+下一次完整发布时，维护者可在更新版本号和清单后运行 `python3 Tools/make-packs.py /path/to/output` 重新生成两个 Unity 资源包，并同步更新两份 SHA-256 清单。发布新版本时，恢复脚本的下载地址、资源包文件名和 Git 标签要保持一致。
+
+## 制作和验证增量补丁
+
+使用 macOS 与 Go 1.24 或更新版本。在发布机上准备两端 v3.0.0 的完整原版和 v3.0.1 的构建结果。Windows 各目录含原有说明与署名，去除 Unity 的开发备份目录。Mac 指向签名后的应用包。输出目录必须尚未创建。
+
+```sh
+python3 Tools/Patch/release.py /old/Combined /new/Combined /old/SimGT.app /new/SimGT.app /out/patches
+```
+
+打包器只在发布机上索引大文件。更新程序内嵌差异数据、版本和逐文件 SHA-256。它从原版读取匹配的数据块，在新目录生成文件并核对散列。Mac 还会校验应用签名。发布前从官方原版各安装一次，逐文件比对更新结果和目标构建。
+
+联机回归命令为 `dotnet run --project Tests/Online/Online.csproj -c Release`。三名客机分别模拟约 100、186、306 毫秒往返延迟，叠加抖动、乱序和丢包。整圈对照从相同发车位起步，对比独立单机与客机每一帧的横向和纵向位置、航向、车速、显示位置及反馈采样次数。固定帧率和变帧率各跑三组，后者含一次 115 毫秒卡顿。碰撞、尾流和救援另行测试。

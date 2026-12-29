@@ -25,7 +25,7 @@ namespace SimGT
     internal sealed partial class LanRoom : IDisposable
     {
         internal const int Seats=4, MaxBots=4, MaxPacket=1200;
-        const uint Magic=0x06475453; // v6 carries host-owned contact rules in every roster.
+        const uint Magic=0x07475453; // v7 carries tick-indexed input history and confirmed owner snapshots.
         const byte GarageFlag=1,NoContactFlag=2;
         enum Kind:byte { Hello, Challenge, Join, Roster, Input, Frame, Bye, Full, Pick, Art }
         sealed class Person
@@ -34,7 +34,8 @@ namespace SimGT
             internal ulong ticket,nonce,design;
             internal bool confirmed,loan;
             internal double seen;
-            internal int sequence,firstTick,steps,consumed;
+            internal int sequence;
+            internal readonly LanInputs inputs=new LanInputs();
             internal string name;
             internal Setup tune;
             internal Assists aids;
@@ -339,21 +340,14 @@ namespace SimGT
                 p.tune=p.loan?Setup.Factory(pick.tune.car):pick.tune;
                 p.aids=pick.aids;p.design=pick.design;p.confirmed=true;nextRoster=0;
             }else if(kind==Kind.Input){
-                if(input.Length-input.Position!=12||reader.ReadByte()!=Round)return;
-                float x=Clamp(reader.ReadSByte()/127f,-1,1),gas=reader.ReadByte()/255f,stop=reader.ReadByte()/255f;
-                int flags=reader.ReadUInt16();
-                int first=reader.ReadInt32();
+                if(reader.ReadByte()!=Round)return;
+                int flags=reader.ReadByte();
                 byte shift=reader.ReadByte(),reset=reader.ReadByte();
-                if((flags&~1023)!=0||first<0||first>240*86400)return;
-                // This number is only echoed to the owning driver. It never
-                // advances the host's physics clock or changes a lap time.
-                p.firstTick=first;p.steps=0;
-                p.cmd=new Command{steer=x,throttle=gas,brake=stop,handbrake=(flags&1)!=0?1:0,
-                    up=(flags&2)!=0,down=(flags&4)!=0,keyboard=(flags&8)!=0,analog=(flags&16)!=0,
-                    directThrottle=(flags&32)!=0,directBrake=(flags&64)!=0};
-                p.loaded=Racing&&(flags&128)!=0;p.lights=(flags&256)!=0;
+                if(flags>3||!p.inputs.Receive(reader,out var cmd,out bool shifted))return;
+                p.cmd=cmd;
+                p.loaded=Racing&&(flags&1)!=0;p.lights=(flags&2)!=0;
                 if(shift!=p.shiftEdge){
-                    p.shiftEdge=shift;p.shiftPending=p.loaded;
+                    p.shiftEdge=shift;p.shiftPending=p.loaded&&!shifted;
                 }
                 if(reset!=p.resetEdge){
                     p.resetEdge=reset;
@@ -467,7 +461,7 @@ namespace SimGT
                     if(link!=null&&!Racing&&!link.HasPeer(p.endpoint)){Drop(i);continue;}
                     bool loading=Racing&&!p.loaded;
                     if(now-p.seen>(loading?60:8)||loading&&now-opened>75){Drop(i);continue;}
-                    if(now-p.seen>.35)p.cmd=new Command{brake=.57f,directBrake=true};
+                    if(now-p.seen>.35){p.inputs.Clear();p.cmd=new Command{brake=.57f,directBrake=true};}
                     if(now>=nextRoster&&!Running)Roster(i);
                 }
                 if(now>=nextRoster)nextRoster=now+.32;
@@ -503,25 +497,22 @@ namespace SimGT
             if(now<nextSend&&!recover&&!shift&&lights==me.lights)return;
             me.lights=lights;
             Begin(Kind.Input,me.ticket);writer.Write((byte)Round);
-            writer.Write((sbyte)Math.Round(Clamp(c.steer,-1,1)*127));writer.Write((byte)Math.Round(Sat(c.throttle)*255));
-            writer.Write((byte)Math.Round(Sat(c.brake)*255));
-            writer.Write((ushort)((c.handbrake>0?1:0)|(c.up?2:0)|(c.down?4:0)|(c.keyboard?8:0)|(c.analog?16:0)|
-                (c.directThrottle?32:0)|(c.directBrake?64:0)|(loaded?128:0)|(lights?256:0)|(recover?512:0)));
-            writer.Write(prediction.Ticks);
+            writer.Write((byte)((loaded?1:0)|(lights?2:0)));
             writer.Write(me.shiftEdge);writer.Write(me.resetEdge);
+            LanInputs.Send(writer,c,prediction);
             Send(server);nextSend=now+(loaded?.012:.27);
         }
         internal Command Remote(int i,Session race){
             var p=seats[i];var e=race.field[i];
             e.lowBeam=p.lights;
-            if(race.ticks>0)p.consumed=p.firstTick+(++p.steps);
-            if(p.recover){p.recover=false;if(!e.Guided&&race.ticks>0)race.Reposition(e);}
-            if(p.shiftPending&&race.ticks>0){
+            if(race.ticks==0){p.inputs.Stage(e.car);return p.cmd;}
+            if(p.recover){p.recover=false;if(!e.Guided)race.Reposition(e);}
+            var c=p.inputs.Next(race,e,p.cmd);
+            if(p.shiftPending){
                 p.shiftPending=false;
-                var c=p.cmd;c.up=(p.shiftEdge&1)==0;c.down=!c.up;
-                return c;
+                c.up=(p.shiftEdge&1)==0;c.down=!c.up;
             }
-            return p.cmd;
+            return c;
         }
         internal void Publish(Session race,float seconds,double now){
             if(!Host||!Running||now<nextSend)return;
@@ -529,9 +520,10 @@ namespace SimGT
             int serial=++sequence;
             for(int i=1;i<Count;i++){
                 if(seats[i].gone)continue;
+                int ack=seats[i].inputs.Acknowledged(race.field[i],out var owner,out int pending);
                 for(int first=0;first<Total;first+=LanSnapshot.Segment){
                     Begin(Kind.Frame,seats[i].ticket,serial);
-                    LanSnapshot.Write(writer,race,seconds,mask,i,seats[i].consumed,first);
+                    LanSnapshot.Write(writer,race,seconds,mask,i,ack,first,owner,pending);
                     Send(seats[i].endpoint);
                 }
             }

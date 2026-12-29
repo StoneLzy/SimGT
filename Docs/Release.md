@@ -1,8 +1,19 @@
-# SimGT v3.0.0 · 纽博格林与指挥生涯
+# SimGT v3.0.1 · 联机驾驶与轮拱修正
+
+[Windows x64 增量补丁](https://github.com/StoneLzy/SimGT/releases/download/v3.0.1/SimGT-v3.0.1-Windows-x64-Patch.zip)　·　[Apple Silicon Mac 增量补丁](https://github.com/StoneLzy/SimGT/releases/download/v3.0.1/SimGT-v3.0.1-macOS-arm64-Patch.zip)　·　[更新步骤](Combined.md)
+
+有 v3.0.0 正式版即可直接更新，车库和存档继续使用。**联机前请所有人升级**，新版房间使用第 7 版协议。
+
+- 客机自己的车用与单机相同的 240 Hz 物理计算、画面插值和手柄反馈。修正延迟、丢包和短时卡顿造成的直行横移。短促的转向、换挡和踏板操作会随之后的输入重复发送。
+- 房主按各车实际驾驶时刻确认输入，继续负责碰撞、出界救援、处罚和计时。尾流、接触或长时间断流仍可能改变车辆轨迹。
+- 保时捷 963 和法拉利 499P 的前后轮拱移除多余黑色内衬。更新两车的原厂与改装缩略图。919 Hybrid 保持原样。
+- 沿用 v3.0.0 预告的剪辑和原声，重拍两车出镜的 16 个镜头。下方预览与原片链接均已更新。
+
+## v3.0.0 · 纽博格林与指挥生涯
 
 ![纽博格林北环，车群并排入弯](Media/Light/Nordschleife-v3.0.0.jpg)
 
-[观看实机预告 · 480p](https://github.com/StoneLzy/SimGT/releases/download/v3.0.0/SimGT-v3.0.0-Preview-480p.mp4)　·　[下载 1080p60 原片](https://github.com/StoneLzy/SimGT/releases/download/v3.0.0/SimGT-v3.0.0-Trailer-1080p60.mp4)　·　[下载游戏](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0)
+[观看实机预告 · 480p](https://github.com/StoneLzy/SimGT/releases/download/v3.0.0/SimGT-v3.0.0-Preview-480p.mp4)　·　[下载 1080p60 原片](https://github.com/StoneLzy/SimGT/releases/download/v3.0.0/SimGT-v3.0.0-Trailer-1080p60.mp4)　·　[下载 v3.0.0 原版](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0)
 
 ## 三条路线，三种跑法
 

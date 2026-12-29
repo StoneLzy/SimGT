@@ -127,6 +127,7 @@ namespace SimGT
             if(suite=="taildetail")yield return LensFleetChecks(true,4);
             if(suite=="rainlight"||suite=="rainstreet"||suite=="rainmove")yield return RainLightChecks();
             if(suite=="wheels"||suite=="wheelpair")yield return WheelChecks();
+            if(suite=="prototypearches")yield return PrototypeArches();
             if(suite=="matched"||suite=="track60"||suite=="matchfast")yield return MatchedDrive();
             if(suite=="ringbench")yield return RingBenchChecks();
             if(suite=="passbudget")yield return PassBudgetChecks();

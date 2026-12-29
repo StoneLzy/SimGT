@@ -54,10 +54,11 @@ namespace SimGT
                         tape.samples[k]=new Motion(p,key.station,key.pit,key.serviceLane);
                     }
                     bool valid=shell.wheelhouse;
+                    bool fitted=shell.wheelhouse.enabled;
                     Vector3 fixedEye=default;
                     foreach(string layer in new[]{"Full","LinerOff","Bare","AirOff","Repeat"}){
                         bool noAir=layer=="Bare"||layer=="AirOff";
-                        shell.wheelhouse.enabled=layer!="LinerOff"&&layer!="Bare";
+                        shell.wheelhouse.enabled=fitted&&layer!="LinerOff"&&layer!="Bare";
                         if(wet)effects.spray.enabled=!noAir;
                         else smoke.forceRenderingOff=noAir;
                         director.Cut();

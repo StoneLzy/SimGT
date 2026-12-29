@@ -68,7 +68,7 @@ namespace SimGT
                     film.contact=pass=="NoAO"?0:gain;
                     rig.passTest=pass.StartsWith("NoGrip")?"NoGrip":null;
                     Shader.SetGlobalFloat("_TrialRawContact",pass.StartsWith("Before")?1:0);
-                    body.enabled=pass!="LinerOff"&&pass!="Bare";
+                    body.enabled=enabled&&pass!="LinerOff"&&pass!="Bare";
                     if(!wet)smoke.forceRenderingOff=hide;
                     else effects.spray.enabled=!hide;
                     director.Cut();yield return Expose(shot+"-"+pass,9);

@@ -236,7 +236,11 @@ namespace SimGT
             }
             while(OnlineRace&&!race.Classified&&Time.realtimeSinceStartupAsDouble<limit)yield return null;
             if(OnlineRace&&host)Verify(lan.LargestPacket<=LanRoom.MaxPacket,"largest datagram "+lan.LargestPacket);
-            if(OnlineRace&&!host)Verify(lan.prediction.Ticks>300&&lan.prediction.Corrections>5,"local prediction "+lan.prediction.Ticks);
+            if(OnlineRace&&!host){
+                var prediction=lan.prediction;
+                Verify(prediction.Ticks>300&&prediction.Confirmations>5,"local prediction "+prediction.Ticks);
+                Debug.Log($"LAN OWNER {lan.Slot} ticks {prediction.Ticks} confirmations {prediction.Confirmations} matched {prediction.MatchedTicks} replayed {prediction.Replayed} rebases {prediction.Rebases}");
+            }
             Verify(OnlineRace&&race.Classified&&Player.done&&(fullLap||Player.rank==lan.Slot+1)&&pilot.credits==credits,
                 "classified slot "+lan.Slot+" no offline reward");
             if(!OnlineRace)yield break;

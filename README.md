@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0"><strong>下载 v3.0.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v3.0.0/SimGT-v3.0.0-Preview-480p.mp4">实机预告</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>&ensp;·&ensp;<a href="Docs/Combined.md">联机指南</a>&ensp;·&ensp;<a href="Docs/Development.md">开发指南</a>
+  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v3.0.1"><strong>下载 v3.0.1 补丁</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v3.0.0/SimGT-v3.0.0-Preview-480p.mp4">实机预告</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>&ensp;·&ensp;<a href="Docs/Combined.md">联机指南</a>&ensp;·&ensp;<a href="Docs/Development.md">开发指南</a>
 </p>
 
 SimGT 是一款用 Unity 制作的场地赛车游戏。在纽博格林北环追赶自己的最佳圈，在东京的雨夜判断换胎时机，或是坐上指挥席，带车手从第一场比赛走到耐力赛的终点。
@@ -17,6 +17,12 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。在纽博格林北环追�
   <a href="Docs/Media/Light/Nordschleife-v3.0.0.jpg"><img src="Docs/Media/Light/Nordschleife-v3.0.0.jpg" width="49%" alt="纽博格林北环，车群并排入弯"></a>
   <a href="Docs/Media/Light/FujiDuo-2.1-F0343.png"><img src="Docs/Media/Light/FujiDuo-2.1-F0343.png" width="49%" alt="富士高速赛道，白色 AE86 与黄色 RX-7 在黄昏双车漂移"></a>
 </p>
+
+## v3.0.1 · 联机驾驶与轮拱修正
+
+非房主自己的车按单机节奏计算输入、轮胎和车身运动，修正了网络抖动时直行横移的问题。保时捷 963 与法拉利 499P 的前后轮拱不再出现多余的黑色内衬。车库缩略图和上方预告里的相关镜头也已更新。
+
+**已装 v3.0.0** 的玩家只需下载一个 [Windows x64 补丁](https://github.com/StoneLzy/SimGT/releases/download/v3.0.1/SimGT-v3.0.1-Windows-x64-Patch.zip)或 [Mac Apple Silicon 补丁](https://github.com/StoneLzy/SimGT/releases/download/v3.0.1/SimGT-v3.0.1-macOS-arm64-Patch.zip)。全房请统一使用 v3.0.1。
 
 ## v3.0.0 · 纽博格林与指挥生涯
 
@@ -27,22 +33,23 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。在纽博格林北环追�
 
 ## 下载安装
 
-从[发布页](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0)选择你所用平台的两个分卷，确保版本一致。运行游戏无需安装 Unity 或 Blender。想核对下载是否完整，可使用该版本附件中的 `SHA256SUMS.txt`。以下是 v3.0.0（内部版本 4.4.1）的安装方法。
+**首次安装**请先从 [v3.0.0 发布页](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0) 取得所用平台的两个原版分卷，再应用 [v3.0.1 补丁](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.1)。更新前请退出游戏。两版发布页都提供 `SHA256SUMS.txt` 校验下载文件。运行游戏无需安装 Unity 或 Blender。
 
 ### Windows x64
 
 1. 下载 `SimGT-v3.0.0-Windows-x64-Player.zip` 和 `SimGT-v3.0.0-Windows-x64-Data.zip`。
 2. 把两个 ZIP 解压到同一个空目录，合并同名的 `Combined` 文件夹。确认 `SimGT-Combined.exe` 和 `SimGT-Combined_Data` 并排放置。
-3. 运行 `Combined/SimGT-Combined.exe`。
+3. 预留约 8 GB，解压补丁。打开 `SimGT-Update-3.0.1.exe`，选择原版的 `Combined/SimGT-Combined.exe`。更新完成后运行 `Combined-3.0.1/SimGT-Combined.exe`。Windows 补丁未经数字签名。
 
 ### macOS · Apple Silicon
 
 1. 下载 `SimGT-v3.0.0-macOS-arm64.dmg` 和 `SimGT-v3.0.0-macOS-arm64.002.dmgpart`，保留原名放进同一个文件夹。
 2. 双击 `.dmg`，第二卷会自动读取。将 SimGT 拖入「应用程序」。
+3. 预留约 5 GB，解压补丁。打开 `SimGT Update.app`，选择原版应用。完成后打开原应用旁的 `SimGT 3.0.1.app`。原位置只读时，请到个人目录下的「应用程序」查找。
 
 建议使用 macOS 13 或更高版本。应用采用本地签名，未经 Apple 公证。Mac 版还可以控制本机「音乐」App 播放 Apple Music。
 
-首次建立本版存档时，优先导入 v2.2.0 Beta 进度，其次查找 v2.1.0 单机进度。原存档保留，新进度单独保存。联机请与朋友使用相同的游戏版本。
+v3.0.1（内部版本 4.4.2）沿用 v3.0.0 的存档。确认新版正常后可删除旧版游戏。首次建立存档时，优先导入 v2.2.0 Beta 进度，其次查找 v2.1.0 单机进度。原存档保留，新进度单独保存。联机请与朋友使用相同的游戏版本。
 
 ## 从第一圈开始
 
@@ -92,13 +99,13 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。在纽博格林北环追�
 
 ## 从源码构建
 
-需要 Unity **6000.6.0f1**。解压 `SimGT-v3.0.0-Source.zip`，把同一版的 `Unity-Models.tar.gz` 与 `Unity-Environment.tar.gz` 两个资源包保留完整文件名，放进同一个目录。首次打开 Unity 前，在工程根目录执行以下命令。
+需要 Unity **6000.6.0f1**。解压 [v3.0.1 源码](https://github.com/StoneLzy/SimGT/archive/refs/tags/v3.0.1.zip)，把 [v3.0.0 发布页](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0)的 `Unity-Models.tar.gz` 与 `Unity-Environment.tar.gz` 两个资源包保留完整文件名，放进同一个目录。首次打开 Unity 前，在工程根目录执行以下命令。
 
 ```sh
 python3 Tools/restore.py --from-dir /path/to/packs
 python3 Tools/restore.py --check
 ```
 
-将 `/path/to/packs` 换成两个资源包所在目录。Windows 可使用 `py -3`。资源恢复后打开 `Assets/Scenes/Club.unity`，从 **SimGT → Build Combined** 选择平台。标签公开后也可用 `python3 Tools/restore.py` 自动下载。更多构建选项见[开发指南](Docs/Development.md)。
+将 `/path/to/packs` 换成两个资源包所在目录。Windows 可使用 `py -3`。资源恢复后打开 `Assets/Scenes/Club.unity`，从 **SimGT → Build Combined** 选择平台。也可用 `python3 Tools/restore.py` 自动下载。更多构建选项见[开发指南](Docs/Development.md)。
 
 SimGT 是独立制作的非商业项目。车型、商标和第三方素材的权利与许可见[署名与许可](NOTICE.md)和[素材来源](Docs/Sources.md)。

@@ -83,6 +83,12 @@ namespace SimGT
             }
             return false;
         }
+        Motion previousDrive;
+        bool senseDriver;
+        void CaptureDrive()=>previousDrive=new Motion(Player);
+        void SenseDrive(){
+            if(senseDriver)controls.Sense(Machine,pilot.pad);
+        }
         void LanDrive(float dt){
             double clock=Time.realtimeSinceStartupAsDouble;
             var cmd=inspecting?testDrive:controls.drive;
@@ -116,24 +122,37 @@ namespace SimGT
                 }
                 lan.Publish(race,countdown,clock);
             }else{
-                int beforePrediction=lan.prediction.Ticks;
+                var prediction=lan.prediction;
+                prediction.CapturePrevious??=CaptureDrive;
+                prediction.SampleControls??=SenseDrive;
+                senseDriver=tactile;
                 countdown=lan.Receive(race,clock,cmd,dt);
                 Snapshot(now);
                 for(int i=0;i<now.Length;i++){
                     var sample=now[i];var pose=sample.pose;
-                    var ride=lan.prediction.Surface(i);
+                    var ride=prediction.Surface(i);
                     if(!ride.ready)continue;
-                    if(i==0){
-                        pose.center+=lan.prediction.Offset.XYZ(0);
-                        pose.yaw+=lan.prediction.Heading;
+                    if(i==0&&!Player.done&&prediction.Ticks>0){
+                        // Identical wheel motion, yaw and chassis interpolation
+                        // to a local race. Only an actual correction can add
+                        // a displacement, never the latency of a snapshot.
+                        sample=Motion.Interpolate(previousDrive,sample,prediction.Blend);
+                        pose=sample.pose;
+                        if(prediction.Correction.Sq>1e-8f){
+                            float rise=prediction.CorrectionRise(Player.car);
+                            pose.center+=prediction.Correction.XYZ(rise);
+                            pose.heights+=Vector4.one*rise;
+                        }
+                        pose.yaw+=prediction.HeadingCorrection;
+                    }else{
+                        pose.pitch=ride.pitch;pose.roll=ride.roll;
+                        pose.center.y=ride.height+pose.pitch*race.field[i].car.bodyCenter;
+                        pose.heights+=Vector4.one*ride.rise;
                     }
-                    pose.pitch=ride.pitch;pose.roll=ride.roll;
-                    pose.center.y=ride.height+pose.pitch*race.field[i].car.bodyCenter;
-                    pose.heights+=Vector4.one*ride.rise;
-                    now[i]=new Motion(pose,ride.station,sample.pit,sample.serviceLane,sample.feeding,sample.serviceClock,sample.stall,sample.rank);
+                    float station=i==0&&!Player.done?sample.station:ride.station;
+                    now[i]=new Motion(pose,station,sample.pit,sample.serviceLane,sample.feeding,sample.serviceClock,sample.stall,sample.rank);
                 }
                 Array.Copy(now,last,now.Length);
-                if(tactile)controls.Sense(Machine,pilot.pad,lan.prediction.Ticks-beforePrediction);
             }
             if(!started&&before!=StartCount)sound.Cue(MotorDSP.Digit(StartCount));
             started=countdown<=0;

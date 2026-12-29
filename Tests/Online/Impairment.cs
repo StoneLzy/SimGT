@@ -171,9 +171,9 @@ static partial class Loopback
             Require(host.Active&&guest.Running&&float.IsFinite(predicted.Kmh)&&view.field.Length==6,"connection");
             if(i%60==0)foreach(var e in view.field)Require(e.rank>=1&&e.rank<=6,"partial frame");
         }
-        Console.WriteLine($"LAN 100ms RTT: local gas {applied-40}, brake {brake-600} frames, host {ack-40}/{hostBrake-600}; dropped {dropped}/{packets}, replayed {guest.prediction.Replayed} physics ticks, peak {peak} B, largest move {largest:F3} m, aligned max {alignedError:F3} m, aligned final {delta:F3} m");
+        Console.WriteLine($"LAN 100ms RTT: local gas {applied-40}, brake {brake-600} frames, host {ack-40}/{hostBrake-600}; dropped {dropped}/{packets}, matched {guest.prediction.MatchedTicks} predicted ticks, replayed {guest.prediction.Replayed}, peak {peak} B, largest move {largest:F3} m, aligned max {alignedError:F3} m, aligned final {delta:F3} m");
         Require(applied==40&&brake==600&&ack>=46&&hostBrake>=606,"input latency");
-        Require(peak<=1200&&dropped>20&&deliveries>200&&guest.prediction.Replayed>500,"network coverage");
+        Require(peak<=1200&&dropped>20&&deliveries>200&&guest.prediction.MatchedTicks>500&&guest.prediction.Replayed>0,"network coverage");
         Require(largest<.65f&&alignedError<.4f&&delta<.75f,"unbounded reconciliation");
         // Drop the only packet sent with a shift and recovery held. Later
         // releases should deliver both events once, even with reordered UDP.

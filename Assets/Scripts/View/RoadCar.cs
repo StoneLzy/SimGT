@@ -734,6 +734,9 @@ namespace SimGT
                 foreach(var part in VFX.Package("Wheelhouses").parts){
                     if(part.name!=model.file)continue;
                     wheelhouse=VFX.Draw(hull,"Wheel wells and floor",part.mesh,materials.Get("Bottom"),layer,false);
+                    // The 499P and 963 have open aero channels at both axles.
+                    // The generic liner would protrude through their original shells.
+                    wheelhouse.enabled=model.file is not ("Ferrari499P" or "Porsche963");
                     break;
                 }
                 ambient=VFX.Paint("Veil",2);ambient.SetFloat("_Strength",.921f);ambient.renderQueue=2470;

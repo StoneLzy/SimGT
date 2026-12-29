@@ -56,6 +56,10 @@ namespace SimGT
         {
             float depth=Intersection(a,b,out var centerA,out _,out var ab,out var af,out var bf,out var n);
             if(depth<=0)return 0;
+#if SIMGT_ONLINE
+            // A server rollback may never remove a committed interaction.
+            a.contactSerial++;b.contactSerial++;
+#endif
             V2 tangent=n.Right;
             float aw=Span(a,tangent,af),bw=Span(b,tangent,bf),mid=ab.Dot(tangent);
             float along=.5f*(Max(-aw,mid-bw)+Min(aw,mid+bw));

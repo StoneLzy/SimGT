@@ -66,6 +66,8 @@ static partial class Loopback
         var road=new Road(Data(""),"FJ",Data("Drain"),Data("Space"));
         ContactRules(road);
         Formation(road);
+        foreach(int hz in new[]{60,120,144})LocalDrive(road,hz);
+        OwnerLaps();
         var r=new LanRoom[5];
         for(int i=0;i<5;i++)r[i]=new LanRoom();
         int port=0;

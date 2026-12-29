@@ -49,15 +49,16 @@ namespace SimGT
             }
             revision++;
         }
-        public void Update(Session session){
-            if((session.ticks&7)!=0)return;
-            if((session.ticks&63)==0){
-                float rain=Weather.Rate(session.sky,session.time);
+        public void Update(Session session)=>Update(session,session.ticks);
+        internal void Update(Session session,int tick){
+            if((tick&7)!=0)return;
+            if((tick&63)==0){
+                float rain=Weather.Rate(session.sky,tick*Step);
                 float decay=Exp(-64*Step*(.011f+.206f*rain));
                 for(int i=0;i<film.Length;i++){
                     if((i&511)==0&&(session.sky==Sky.Dynamic||session.sky==Sky.Storm)){
                         var point=session.road.At((i/Width+4)/scale).p;
-                        float local=Weather.Rate(session.sky,session.time,point.x,point.z);
+                        float local=Weather.Rate(session.sky,tick*Step,point.x,point.z);
                         decay=Exp(-64*Step*(.011f+.206f*local+.197f*Max(0,local-1)));
                     }
                     float v=film[i]*decay;

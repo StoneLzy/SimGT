@@ -47,10 +47,10 @@ namespace SimGT
         bool inspecting;
         int inputEntry=-1;
         int award;
-        public const string OnlineVersion="0.1.0",CombinedVersion="4.4.1";
+        public const string OnlineVersion="0.1.0",CombinedVersion="4.4.2";
 #if SIMGT_COMBINED
         public const string Version=CombinedVersion;
-        public const string ReleaseVersion="3.0.0";
+        public const string ReleaseVersion="3.0.1";
 #elif SIMGT_ONLINE
         public const string Version=OnlineVersion;
         public const string ReleaseVersion=OnlineVersion;
@@ -367,7 +367,7 @@ namespace SimGT
 #endif
             uiMeter?.Begin();
             if(FramePacer.measuring)frameTrace.Begin();
-            float dt=Mathf.Min(.12f,Time.unscaledDeltaTime);
+            float dt=Mathf.Min(SMath.MaxFrame,Time.unscaledDeltaTime);
             if(inspecting&&(recordingReel||suite=="licencefilm"||suite=="studyperf"||suite=="ringbench"))dt=1f/60;
             if(uiMeter!=null)dt=1f/60;
             if(inspecting&&suite=="uihud")dt=hudTextHold?0:1f/30;

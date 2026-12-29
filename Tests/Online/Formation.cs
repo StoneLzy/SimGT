@@ -21,7 +21,7 @@ static partial class Loopback
         readonly List<(double due,IPEndPoint from,byte[] bytes)> queue=new List<(double,IPEndPoint,byte[])>();
         internal FormationLink[] lines;
         internal double now;
-        internal bool driving;
+        internal bool driving,allSeats;
         internal Action<byte[]> mutate;
         int serial;
         internal FormationLink(int slot)=>address=new IPEndPoint(IPAddress.Loopback,Port+slot);
@@ -36,12 +36,14 @@ static partial class Loopback
         }
         public void Send(IPEndPoint peer,byte[] src,int size){
             double delay=driving?.05:0;
-            if(driving&&(peer.Port==Port+1||address.Port==Port+1)){
+            if(driving&&(allSeats||peer.Port==Port+1||address.Port==Port+1)){
+                int seat=Math.Max(peer.Port,address.Port)-Port;
+                if(allSeats)delay=seat==1?.05:seat==2?.093:.153;
                 int k=++serial;
                 if(k%29==5)return;
                 if(k%17==3)delay+=.05;
                 if(k%7==2)delay+=.0167;
-                delay+=.014*Math.Sin(1.758*k);
+                delay+=(allSeats&&seat>1?.039:.014)*Math.Sin(1.758*k);
             }
             var bytes=new byte[size];Array.Copy(src,bytes,size);
             mutate?.Invoke(bytes);
