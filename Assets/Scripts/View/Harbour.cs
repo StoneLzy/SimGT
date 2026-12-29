@@ -49,7 +49,7 @@ namespace SimGT
         readonly Camera aerial;
         public readonly LensGlass Glass;
         readonly PanelOutput panel;
-        public void Range(bool pq,float paper=100){panel.enabled=pq;panel.paper=paper;}
+        public void Range(bool composite,float paper=100){panel.enabled=composite;panel.paper=paper;}
         readonly Material ocean;
         readonly Material[] paints;
         readonly Texture2D depth;
@@ -65,7 +65,7 @@ namespace SimGT
             aerial=obj.AddComponent<Camera>();
             Glass=obj.AddComponent<LensGlass>();
             panel=obj.AddComponent<PanelOutput>();
-            Range(PanelOutput.UsesPQ);
+            Range(PanelOutput.UsesHDR||PanelOutput.NeedsSDR(100));
             aerial.nearClipPlane=1;aerial.farClipPlane=33500;
             aerial.clearFlags=CameraClearFlags.SolidColor;
             aerial.backgroundColor=Color.black;
@@ -94,6 +94,7 @@ namespace SimGT
             markers["Online"]=markers["School"];
             markers["School"]=Vector3.Lerp(markers["Race"],markers["Archive"],.47f);
 #endif
+            markers["Team"]=Vector3.Lerp(markers["Cups"],markers["Archive"],.53f);
             var source=VFX.Package("Aerial");
             int id=0;
             foreach(var road in streets.roads){

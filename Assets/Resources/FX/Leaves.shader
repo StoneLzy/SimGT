@@ -36,17 +36,38 @@ Shader "SimGT/Cutouts"
             float size=-v.normal.y;
             // The main camera's ortho flag can survive into directional
             // shadow passes. The active clip matrix is unambiguous.
-            float2 toward=abs(UNITY_MATRIX_P[3][3])>.5?UNITY_MATRIX_V[2].xz:
-                            (_WorldSpaceCameraPos-mul(unity_ObjectToWorld,pivot).xyz).xz;
+            float3 ray=abs(UNITY_MATRIX_P[3][3])>.5?UNITY_MATRIX_V[2].xyz:
+                         _WorldSpaceCameraPos-mul(unity_ObjectToWorld,pivot).xyz;
             // No angular bins or thresholds. A replay, the planar pass
             // and a sun caster use the same stem with their own projection.
-            toward=normalize(toward+axis*.000001);
+            float2 toward=normalize(ray.xz+axis*.000001);
             float2 side=float2(-toward.y,toward.x);
             float lean=dot(axis,side);
             float x=step(.5,frac(4.*v.uv.x))-.5,h=step(.751,v.uv.y);
-            v.vertex.xz+=size*(side*(x*(.91+.101*lean*lean))+axis*(.028*h));
-            v.vertex.y+=size*(h-.5);
-            v.normal=float3(toward.x,0,toward.y);
+            float relief=0.,tilt=0.,stem=0.,up=1.;
+            if(v.color.a<.9){
+                // At road level the base stays planted. Lift the crown
+                // normal as the observer rises, keeping its roof visible
+                // even when the line of sight crosses the tree from above.
+                float elevation=saturate(ray.y*rsqrt(max(.00001,dot(ray,ray))));
+                tilt=.702*smoothstep(.06,.987,elevation);
+                up=sqrt(1.-tilt*tilt);
+                stem=.40*smoothstep(.34,.94,elevation);
+                if(v.color.a<.2){
+                    // The two interior vertices are ahead of the rim.
+                    // Project the original axis into the eye to retain
+                    // asymmetry and parallax when orbiting the trunk.
+                    x=(frac(4.*v.uv.x)-.5)/.9968;
+                    h=(v.uv.y-.502)/.497;
+                    float sigma=dot(axis,toward);
+                    relief=.162+.067*sigma*sigma+.25*lean*x;
+                    x+=relief*.213*lean*sigma;
+                }
+            }
+            float depth=relief*up-tilt*(h-stem);
+            v.vertex.xz+=size*(side*(x*(.91+.101*lean*lean))+axis*(.028*h)+toward*depth);
+            v.vertex.y+=size*(h*up+relief*tilt-.5);
+            v.normal=float3(toward.x*up,tilt,toward.y*up);
         }
         ENDCG
         Pass

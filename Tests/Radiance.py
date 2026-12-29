@@ -11,11 +11,11 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0,str(Path("SourceArt/Blender").resolve()))
-from circuitlight import sites, dst
+from circuitlight import sites, dst, physical_course, light_sites, eifel_codes
 from broadcast import folder
 
 def field(code):
-    f=dst/(code+'Bounce.bytes')
+    f=dst/(physical_course(code)+'Bounce.bytes')
     raw=f.read_bytes()
     tag,size,count=struct.unpack_from('<4sii',raw)
     assert tag==b'SGI1' and 32<=size<=1024 and 1<count<180000
@@ -46,6 +46,19 @@ def field(code):
     x,y=np.floor(idx).astype(int).T
     assert (x>=0).all() and (x<size).all() and (y>=0).all() and (y<size).all()
     cover=atlas[y,x]
+    if code in eifel_codes:
+        # A common atlas can cover the GP grid but miss the other pit road,
+        # the endurance link or the outside racing line on a hillside.
+        from scipy.ndimage import map_coordinates
+        entry,exit=np.fromfile(course,'<i4',offset=12,count=2)
+        lane=road[np.arange(entry,exit+1)%n]
+        assert len(lane)>0
+        for path,d in ((road,-3.75),(road,3.75),(lane,lane[:,11:12])):
+            xy=path[:,:2]+d*path[:,[4,3]]*[1,-1]
+            uv=(xy-corner)/span
+            assert np.minimum(uv,1-uv).min()*span>100
+            weights=map_coordinates(atlas,uv[:,::-1].T*size-.5,order=1)
+            assert np.mean(weights>.99)>.991,(code,weights.min())
     if code=='TK':
         sky=np.zeros_like(atlas)
         sky[j,i]=volume[:,2,0,3]/255.
@@ -73,7 +86,9 @@ def frames(group):
     assert found==5
 
 if __name__=='__main__':
-    totals=np.array([field(c) for c in sites])
+    # Verify every route against its bytes, while counting physical atlases once.
+    coverage={c:field(c) for c in sites}
+    totals=np.array([coverage[c] for c in light_sites(sites)])
     n,b=totals.sum(axis=0)
     print(len(totals),'venues',n,'probes',round(b/2**20,3),'MiB')
     if len(sys.argv)>1:frames(Path(sys.argv[1]))

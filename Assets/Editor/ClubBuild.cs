@@ -20,7 +20,10 @@ namespace SimGT.Editor
             if(!File.Exists(ScenePath)){
                 var active=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
                 var root=new GameObject("SimGT | Driving Club");
-                root.AddComponent<ClubGame>();
+                var sceneGame=new SerializedObject(root.AddComponent<ClubGame>());
+                sceneGame.FindProperty("soundtrackCover").objectReferenceValue=
+                    AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/SimGT.png");
+                sceneGame.ApplyModifiedPropertiesWithoutUndo();
                 if(!EditorSceneManager.SaveScene(active,ScenePath))throw new InvalidOperationException("Scene could not be saved");
             }
             EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(ScenePath,true)};
@@ -122,7 +125,9 @@ namespace SimGT.Editor
             };
             BuildReport result;
             if(combined||online){
-                options.extraScriptingDefines=combined?new[]{"SIMGT_ONLINE","SIMGT_COMBINED"}:new[]{"SIMGT_ONLINE"};
+                bool localPreview=combined&&Environment.GetEnvironmentVariable("SIMGT_EVOLUTION_PREVIEW")=="1";
+                options.extraScriptingDefines=localPreview?new[]{"SIMGT_ONLINE","SIMGT_COMBINED","SIMGT_PREVIEW"}:
+                    combined?new[]{"SIMGT_ONLINE","SIMGT_COMBINED"}:new[]{"SIMGT_ONLINE"};
                 try{
                     // Keep the combined player's data root for importing the solo
                     // profile, but give it its own identity alongside both releases.

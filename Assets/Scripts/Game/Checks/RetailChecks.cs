@@ -88,7 +88,7 @@ namespace SimGT
             yield return DialogClick(961,780);yield return Expose("Sports",21);
             Verify(showroomShelf.byClass&&showroomShelf.title=="跑车","sports category");
             yield return DialogClick(132,136);
-            Verify(stock.Count==Model.All.Length,"clear filter");
+            Verify(stock.Count==ShowroomCatalogue.all.cars.Length,"clear filter");
             foreach(var region in ShowroomCatalogue.brands){
                 foreach(var shelf in region)foreach(int car in shelf.cars){
                     Verify(region[0].Includes(car)&&(shelf==region[0]||Model.All[car].make==shelf.title),"manufacturer "+car);
@@ -98,7 +98,7 @@ namespace SimGT
             for(int i=0;i<Model.All.Length;i++){
                 int n=0;
                 for(int j=1;j<ShowroomCatalogue.classes.Length;j++)if(ShowroomCatalogue.classes[j].Includes(i))n++;
-                Verify(n>=1,"classified "+Model.All[i].file);
+                Verify(Model.All[i].TunerOnly?n==0:n>=1,"classified "+Model.All[i].file);
             }
             DirectoryPage(1,0);yield return DialogClick(1367,737);
             ApplyShelf(Array.Find(ShowroomCatalogue.brands[0],s=>s.title=="TOYOTA"));PreviewStock(6);

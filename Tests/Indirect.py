@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 import numpy as np
-from Radiance import dst, sites
+from Radiance import dst, sites, light_sites, physical_course
 
 # Independent decoder using the scale factors of RadianceField.compute.
 scale=np.float32([.72,.92,.92,.92,.92,.38,.38])
@@ -30,7 +30,7 @@ def decode(path):
     return res,index,weights,sky,basis,len(data)
 
 def inspect(code,previous):
-    path=dst/(code+'Bounce.bytes')
+    path=dst/(physical_course(code)+'Bounce.bytes')
     res,ids,weight,sky,basis,size=decode(path)
     total=len(ids)
     lower=((ids&65535)<160)&((ids>>16)<160)&(code=='YM')
@@ -99,7 +99,7 @@ def main():
     parser.add_argument('--out',type=Path)
     parser.add_argument('--captures',type=Path)
     args=parser.parse_args()
-    rows=[inspect(code,args.previous) for code in sorted(sites)]
+    rows=[inspect(code,args.previous) for code in sorted(light_sites(sites))]
     write(rows,args.out)
     print(len(rows),'tracks',sum(x['probes'] for x in rows),'probes',
           round(sum(x['bytes'] for x in rows)/2**20,3),'MiB')

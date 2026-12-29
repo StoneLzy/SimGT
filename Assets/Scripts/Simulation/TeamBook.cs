@@ -17,13 +17,14 @@ namespace SimGT
         }
     }
     [Serializable]
-    public sealed class TeamBook
+    public sealed partial class TeamBook
     {
         public DriverHistory[] drivers=new DriverHistory[Session.RosterSize];
         public void Validate(){
             if(drivers==null)drivers=new DriverHistory[Session.RosterSize];
             if(drivers.Length!=Session.RosterSize)Array.Resize(ref drivers,Session.RosterSize);
             for(int i=0;i<drivers.Length;i++)drivers[i].ClampFields();
+            ValidateTraining();
         }
 
         static int Cost(int start,int gain){
@@ -106,6 +107,7 @@ namespace SimGT
         internal readonly TeamBook book;
         public readonly DriverGain[] results;
         public bool settled{get;internal set;}
+        internal bool careerLogged;
         public RaceLessons(TeamBook records,int size){
             book=records;
             pairs=new Pair[size*size];results=new DriverGain[size];

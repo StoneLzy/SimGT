@@ -124,6 +124,28 @@ namespace SimGT
                 }
                 Verify(smallest>660&&maxStep<.085f*smallest&&mirror<.04f*smallest&&probe<.04f*smallest,
                     $"tree orbit min {smallest} step {maxStep} mirror {mirror} probe {probe}");
+
+                // Project a curved near tree from road level up to a
+                // nearly vertical sightline. A flat upright billboard
+                // collapses into a line and disappears in this sweep.
+                var crown=Canopy.Orient(row,true);
+                try{
+                    Verify(crown&&crown.vertexCount==6&&crown.GetIndexCount(0)==18,"six-face crown");
+                    filter.sharedMesh=crown;target.localBounds=crown.bounds;
+                    using var elevations=new StreamWriter(Path.Combine(inspectionOutput,"treeroof.csv"));
+                    elevations.WriteLine("elevation,coverage");
+                    int horizontal=0,minimum=n*n;
+                    for(int a=0;a<=89;a++){
+                        var rot=Quaternion.Euler(a,0,0);
+                        eye.transform.SetPositionAndRotation(rot*Vector3.back*24,rot);
+                        pixels=0;Capture(0);
+                        if(a==0)horizontal=pixels;
+                        minimum=Math.Min(minimum,pixels);
+                        elevations.WriteLine($"{a},{pixels}");
+                    }
+                    Verify(horizontal>660&&minimum>horizontal*.40f,
+                        $"crown overhead min {minimum} at horizontal coverage {horizontal}");
+                }finally{filter.sharedMesh=null;VFX.Drop(crown);}
             }finally{
                 Shader.SetGlobalFloat("_ReflectPass",0);Shader.SetGlobalFloat("_EnvPass",0);
                 Shader.SetGlobalFloat("_LensGrade",grade);GL.invertCulling=inv;

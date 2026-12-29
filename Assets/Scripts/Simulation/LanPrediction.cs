@@ -55,8 +55,10 @@ namespace SimGT
         internal int Ticks{get;private set;}
         internal int Replayed{get;private set;}
         internal int Corrections{get;private set;}
-        V2 residual,correctionVelocity,fractionalTravel;
-        internal V2 Offset=>residual+fractionalTravel;
+        V2 residual,correctionVelocity,fractionalTravel,clockTravel;
+        int replayStart;
+        float phase,observed;
+        internal V2 Offset=>residual+fractionalTravel+clockTravel;
         internal float Heading{get;private set;}
         // Road-relative presentation keeps the actual spring and damper
         // simulation intact. Correcting XZ alone leaves the chase camera at
@@ -103,7 +105,23 @@ namespace SimGT
         int applied,wetTick;
         internal void Reset(){
             Array.Clear(rides,0,rides.Length);
-            Ticks=Replayed=applied=Corrections=wetTick=0;fraction=Heading=0;traffic.Reset();residual=correctionVelocity=fractionalTravel=default;
+            Ticks=Replayed=applied=Corrections=wetTick=replayStart=0;
+            fraction=Heading=phase=observed=0;traffic.Reset();
+            residual=correctionVelocity=fractionalTravel=clockTravel=default;
+        }
+        // The echo ties a host physics tick to a local input tick. Their
+        // difference varies with packet delivery. Track one smooth difference
+        // for the camera car AND traffic, without delaying any wheel inputs.
+        float AlignClock(float speed,float dt){
+            float drift=observed-phase;
+            bool starting=Ticks<MaxReplay;
+            // Acquire the clock on the grid. At speed, ignore short spikes
+            // and approach sustained latency changes at most 2 m/s faster.
+            float seek=starting?1:Smooth((MathF.Abs(drift)-.024f)/.04f);
+            float rate=starting?.45f:MathF.Min(.45f,2/MathF.Max(1,speed));
+            float budget=dt*Lerp(.006f,rate,seek);
+            phase+=Clamp(drift*(1-MathF.Exp(-dt*Lerp(.63f,14,seek))),-budget,budget);
+            return phase-observed;
         }
         void WetLine(Session race){
             if(race.paths==null||race.Classified||race.player.done)return;
@@ -120,21 +138,20 @@ namespace SimGT
         internal void Drive(Session race,LanRoom room,LanSnapshot a,LanSnapshot b,float blend,Command cmd,float dt){
             var car=race.player.car;
             bool repeat=applied==b.serial;
-            V2 before=car.Mid+residual;
+            V2 before=car.Mid+residual+clockTravel;
             float oldYaw=car.yaw+Heading;
             bool rolling=applied!=0&&Ticks>0;
             b.Apply(race,room,a,blend,true,repeat);
             if(b.countdown<=0)WetLine(race);
             applied=b.serial;
             if(race.player.done){
-                residual=correctionVelocity=fractionalTravel=default;Heading=0;traffic.Draw(race,room,b,dt,0,default,0);RoadPose(race,dt);return;
+                residual=correctionVelocity=fractionalTravel=clockTravel=default;Heading=0;
+                traffic.Draw(race,room,b,dt,0,default,0);RoadPose(race,dt);return;
             }
             if(b.countdown>0){
                 // Do not wait for the pedal round trip on the grid.
                 if(!repeat)b.Restore(car);
-                float gas=cmd.keyboard&&!cmd.directThrottle&&cmd.throttle>0?
-                    KeyboardDrive.Gas(car.requestedThrottle,cmd.throttle,dt):cmd.throttle;
-                car.Stage(gas,dt);return;
+                KeyboardDrive.Stage(car,cmd,dt);return;
             }
 
             // The acknowledgment names the first local tick that is still
@@ -142,21 +159,24 @@ namespace SimGT
             // never causes a replay of inputs against an unrelated baseline.
             if(!repeat){
                 b.Restore(car);
-                int start=Limit(b.ack,Math.Max(0,Ticks-MaxReplay),Ticks);
-                for(int j=start;j<Ticks;j++){
-                    car.Wetness(race.sky,b.time+(j-start+1)*Step);
+                replayStart=Limit(b.ack,Math.Max(0,Ticks-MaxReplay),Ticks);
+                observed=((int)Math.Round(b.time/Step)-replayStart)*Step;
+                if(!rolling||MathF.Abs(observed-phase)>.15f)phase=observed;
+                for(int j=replayStart;j<Ticks;j++){
+                    car.Wetness(race.sky,b.time+(j-replayStart+1)*Step);
                     car.Tick(history[j%Capacity]);
                 }
-                Replayed+=Ticks-start;
+                Replayed+=Ticks-replayStart;
                 Corrections++;
-                // Smooth only the rendered pose. Future physics always starts
-                // at the corrected position. Cut immediately on a recovery.
-                V2 error=before-car.Mid;
+                // Compare at the previous display time. Smoothing a clock
+                // change again as a spatial error makes parallel cars surge.
+                V2 error=before-car.Mid-car.velocity*(phase-observed);
                 float turn=WrapAngle(oldYaw-car.yaw);
                 if(rolling&&error.Sq<9&&Math.Abs(turn)<.4f){
                     residual=error;Heading=turn;
                 }else{residual=correctionVelocity=default;Heading=0;}
             }
+            float shift=AlignClock(car.Speed,dt);
             float decay=MathF.Exp(-dt*(car.impact>.6f?34f:14f));
             // A rear impact can change a car's velocity on the host several
             // frames before the guest knows. Apply that velocity now, but
@@ -185,7 +205,8 @@ namespace SimGT
                 Ticks++;fraction-=Step;
             }
             fractionalTravel=car.velocity*fraction;
-            float lead=Clamp(Ticks-b.ack,0,MaxReplay)*Step+fraction;
+            clockTravel=car.velocity*shift;
+            float lead=(Ticks-replayStart)*Step+fraction+shift;
             traffic.Draw(race,room,b,dt,lead,Offset,Heading);
             RoadPose(race,dt);
         }

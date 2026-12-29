@@ -10,7 +10,7 @@ namespace SimGT
         IEnumerator LobbyChecks(){
             if(!Pilot.Trial)yield break;
             yield return Expose("CombinedHome",25);
-            Verify(Stations.Length==11&&Places[0]=="赛事中心"&&Places[10]=="联机大厅","distinct race and multiplayer stations");
+            Verify(Stations.Length==12&&Places[0]=="赛事中心"&&Places[10]=="联机大厅","distinct race and multiplayer stations");
             bool space=true;
             for(int i=0;i<11;i++)
                 for(int j=0;j<i;j++)space&=!old[i].rect.Overlaps(old[j].rect);
@@ -22,6 +22,8 @@ namespace SimGT
             int original=pilot.plan.course;
             OpenLobby();
             yield return Expose("CombinedSprint",15);
+            Verify(!lobbyNoContact,"contact enabled by default");
+            lobbyNoContact=true;
             lobbyMode=RoomEvent.Championship;lobbyCup=1;
             yield return Expose("CombinedCup",9);
             lobbyMode=RoomEvent.Free;roomPlan.course=1;
@@ -29,6 +31,7 @@ namespace SimGT
             lobbyMode=RoomEvent.Sprint;PickRoomCar();
             yield return Expose("CombinedFactory",9);
             Verify(lobbyCars.Count==hostRules.Loans(0)&&lobbyRow==pilot.car,"loan pool respects performance window");
+            lobbyNoContact=false;
             hostRules=new RoomRules(RoomClass.Hypercar,650,750);lobbyGarage=true;
             PickRoomCar();
             Verify(lobbyLoan&&!BorrowGarage&&lobbyCars.Count>0&&hostRules.LoanAllowed(LobbyModel,0),"no owned match falls back to free loan");
@@ -74,7 +77,7 @@ namespace SimGT
             bool host=suite=="lanhost";
             bool fullLap=Option("-simLanLap",0)==1;
             int bots=Mathf.Clamp(Option("-simLanBots",0),0,LanRoom.MaxBots);
-            if(host)lobbyBots=bots;
+            if(host){lobbyBots=bots;lobbyNoContact=Option("-simLanGhost",0)==1;}
             int count=Mathf.Clamp(Option("-simLanSeats",4),2,4),port=Option("-simLanPort",29643);
             int id=Mathf.Clamp(Option("-simLanCar",host?5:2),0,Model.All.Length-1);
             ChangeCar(id);
@@ -152,6 +155,7 @@ namespace SimGT
             while(lan.Active&&(!OnlineRace||!lan.Running||race.time<2.2f)&&Time.realtimeSinceStartupAsDouble<limit)yield return null;
             Verify(OnlineRace&&lan.Running&&started&&race.ticks>400,"room green "+lan.Slot);
             if(!OnlineRace||!started)yield break;
+            Verify(race.noContact==lan.NoContact&&(!host||lan.NoContact==lobbyNoContact),"host contact rule");
             bool ok=Player.car.spec.setup.car==entered&&Player==race.field[0];
             var lineup=Session.LanLineup(lan);
             foreach(var e in race.field){
@@ -201,7 +205,7 @@ namespace SimGT
                 bool captured=false;
                 while(OnlineRace&&!race.Classified&&Time.realtimeSinceStartupAsDouble<limit){
                     if(!Player.done&&race.time>prior){
-                        testDrive=Player.ai.Race(Mathf.Min(.08f,race.time-prior),Player,race.field);
+                        testDrive=Player.ai.Race(Mathf.Min(.08f,race.time-prior),Player,race.field,race.noContact);
                         prior=race.time;
                     }
                     if(!captured&&race.time>23){

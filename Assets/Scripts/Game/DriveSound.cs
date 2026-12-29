@@ -48,8 +48,14 @@ namespace SimGT
         TrafficVoice[] channels;
         void Awake(){
             source=GetComponent<AudioSource>();
-            motor.Orders=orders=new EngineOrders(Resources.Load<TextAsset>("Audio/Orders").bytes,
-                Resources.Load<TextAsset>("Audio/Trackside").bytes);
+            var pressure=Resources.Load<TextAsset>("Audio/Orders");
+            var recordings=Resources.Load<TextAsset>("Audio/Trackside");
+            try{motor.Orders=orders=new EngineOrders(pressure.bytes,recordings.bytes);}
+            finally{
+                // EngineOrders owns its decoded arrays for both output devices.
+                if(pressure)Resources.UnloadAsset(pressure);
+                if(recordings)Resources.UnloadAsset(recordings);
+            }
             motor.DropSamples=droplets=Resources.Load<TextAsset>("Audio/Impacts")?.bytes;
             var asset=Resources.Load<TextAsset>("Audio/ClubCues");
             if(asset){
@@ -179,8 +185,12 @@ namespace SimGT
                 voice.rear=Mathf.Max(0,-Vector3.Dot(axis,front));
                 voice.distance=distance;
                 var setup=s.field[id].car.spec.setup;
+                voice.electrical=pose.electrical;voice.rotorSpeed=pose.rotorSpeed;
                 voice.exhaust=setup.exhaust;voice.intake=setup.intake;voice.boost=pose.boost;
-                voice.rpm=pose.rpm*doppler;
+                voice.rpm=pose.rpm;voice.doppler=doppler;voice.redline=s.field[id].car.spec.limit;
+                voice.micAxis=-Vector3.Dot(pose.Forward,axis);
+                voice.turbo=setup.TurboFitted;voice.turboStage=setup.turbo;
+                voice.antiLag=pose.gear>0?setup.antiLag:0;voice.built3S=setup.Built3S;
                 voice.load=pose.throttle;voice.speed=pose.speed;voice.skid=pose.skid;voice.wet=wet;
                 // Port direction follows the car, ear shadow follows the camera.
                 float directivity=.96f+.105f*Vector3.Dot(pose.Forward,axis);
@@ -243,8 +253,12 @@ namespace SimGT
             if(!same)motor.room.cut++;
             mic=listener;lastSource=pose.center;positioned=true;lastView=lens;
             motor.cueLevel=volume;motor.car=setup.car;
-            motor.rpm=pose.rpm*ratio;motor.throttle=pose.throttle;motor.speed=speed;motor.boost=pose.boost;
+            motor.electrical=pose.electrical;motor.rotorSpeed=pose.rotorSpeed;
+            motor.rpm=pose.rpm;motor.throttle=pose.throttle;motor.speed=speed;motor.boost=pose.boost;
             motor.exhaust=setup.exhaust;motor.intake=setup.intake;motor.turbo=setup.TurboFitted;
+            motor.doppler=ratio;motor.redline=v.spec.limit;
+            motor.micAxis=lens.InCar()?0:Vector3.Dot(observer.normalized,pose.Forward);
+            motor.turboStage=setup.turbo;motor.antiLag=pose.gear>0?setup.antiLag:0;motor.built3S=setup.Built3S;
             motor.Tyres(pose.contactSound);
             motor.pickup=.25f*(pose.water.x+pose.water.y+pose.water.z+pose.water.w);
             motor.wet=water;motor.rain=rain*.568f;

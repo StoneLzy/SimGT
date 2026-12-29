@@ -333,7 +333,7 @@ def c190(s):
 
 def main():
     reset()
-    models=('FD','Trueno','Roadster','NSX','MR2','Savanna','Corolla','Golf','AMGGT','AMGGT3')
+    models=('FD','Trueno','Roadster','NSX','MR2','Savanna','Corolla','Golf','AMGGT','AMGGT3','Evo9')
     sources=json.loads((ROOT/'SourceArt/Vehicles/Credits.json').read_text())
     if '--public' in sys.argv:
         models=tuple(k for k in models if k in sources and not sources[k].get('localOnly'))
@@ -343,7 +343,13 @@ def main():
         if key=='NSX':nsx(s)
         if key=='MR2':mr2(s)
         if key=='Savanna':savanna(s)
-        if key in ('AMGGT','AMGGT3'):c190(s)
+        if key=='Evo9':
+            # Fold over the two original die-cut CT9A emblems. Their
+            # identical atlas is registered to differently raked surfaces.
+            stamp=s.skin('Shell Badges@Evo9_17')
+            die(s.body,stamp,-.051,.051,2.093,2.124,.522,.605,bevel=.00055)
+            die(s.body,stamp,-.051,.051,-2.135,-2.103,.884,.966,bevel=.00055)
+        elif key in ('AMGGT','AMGGT3'):c190(s)
         else:bucket(s)
         s.body.bake()
     credits=bpy.data.texts.new('CREDITS')

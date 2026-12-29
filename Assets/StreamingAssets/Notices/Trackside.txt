@@ -1,68 +1,293 @@
 SimGT  /  Engine recordings · 赛道录音
 
-The following sound effects were excerpted, filtered, order-tracked,
-phase aligned and mixed with a live engine model. The authors are not
-affiliated with SimGT. These sources represent sound families, not the
-exact car in each slot. All adaptations are by SimGT.
-以下实录经节选、滤波、转速跟踪和相位校正后与实时发动机模型混合。
-录音作者与游戏无隶属或代言关系。各音色用于相近的发动机类型。
+SimGT excerpted, filtered, order-tracked and phase-aligned these
+recordings and mixed them with a real-time powertrain model.
+The cars may use related engines, other trims or recordings of
+modified exhausts. The creators do not endorse SimGT.
+以下录音经 SimGT 节选、滤波、转速跟踪和相位校正后与实时动力模型混合。
+部分车辆采用同系列、其他型号或改装排气的录音。录音作者未为游戏代言。
 
-Acceleration Sweep - 4062.wav — Chippy569
+[TwinCam] Acceleration Sweep - 4062.wav — Chippy569
 https://freesound.org/people/Chippy569/sounds/162499/
 CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
 
-17_MedSweep_Distant.wav — Chippy569
+[Lift] 17_MedSweep_Distant.wav — Chippy569
 https://freesound.org/people/Chippy569/sounds/162503/
 CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
 
-Sports Car Accelerating/Speeding Up Fast - Exhaust — EvanBoyerman
+[Tail, Back] Sports Car Accelerating/Speeding Up Fast - Exhaust — EvanBoyerman
 https://freesound.org/people/EvanBoyerman/sounds/754775/
 CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
 
-Acceleration sounds of Ford V8 5 Liter engine — noiseloop
+[Ford] Acceleration sounds of Ford V8 5 Liter engine — noiseloop
 https://freesound.org/people/noiseloop/sounds/455926/
 CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
 
-Audi_R8_01.wav — ikbenraar
+[Circuit] Audi_R8_01.wav — ikbenraar
 https://freesound.org/people/ikbenraar/sounds/429099/
 CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
 
-2002-Honda-F20C.ogg — Tyler Riddle
+[Vtec] 2002-Honda-F20C.ogg — Tyler Riddle
 https://commons.wikimedia.org/wiki/File:2002-Honda-F20C.ogg
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1098913351
 CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
 
-Car Engine Contact Recording-Mini Cooper S 2019_Gunning_it.wav — TheLittleCrow
+[Casing, Mount] Car Engine Contact Recording-Mini Cooper S 2019_Gunning_it.wav — TheLittleCrow
 https://freesound.org/people/TheLittleCrow/sounds/669622/
 CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
 
-Ignition Starting and Engine Rev on a Vintage Race Car — timothyd4y
+[Classic] Ignition Starting and Engine Rev on a Vintage Race Car — timothyd4y
 https://freesound.org/people/timothyd4y/sounds/472610/
 CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
 
-RFX_Aceleration Inside the Car.wav — willybilly1984
+[Cabin] RFX_Aceleration Inside the Car.wav — willybilly1984
 https://freesound.org/people/willybilly1984/sounds/345329/
 CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
 
-Sports Car Idling - Exhaust — EvanBoyerman
+[Idle] Sports Car Idling - Exhaust — EvanBoyerman
 https://freesound.org/people/EvanBoyerman/sounds/754777/
 CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
 
-Import car revs on Chassis Dyno with Turbo.wav — editboy23
+[Six] Import car revs on Chassis Dyno with Turbo.wav — editboy23
 https://freesound.org/people/editboy23/sounds/496171/
 CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
 
-M3 accelerate — ccdff2
+[Bavaria] M3 accelerate — ccdff2
 https://freesound.org/people/ccdff2/sounds/343369/
 CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
 
-WRX - Exhaust sounds — ulose2piranha
+[Opposed, BoxIdle] WRX - Exhaust sounds — ulose2piranha
 https://freesound.org/people/ulose2piranha/sounds/273334/
 CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
 
-Car Engine Contact Recording-Mini Cooper S 2019_Gear Shift.wav — TheLittleCrow
+[Induction, Compression] Car Engine Contact Recording-Mini Cooper S 2019_Gear Shift.wav — TheLittleCrow
 https://freesound.org/people/TheLittleCrow/sounds/669623/
 CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
 
-Turbo Spooling and Blow Off.WAV — EwanPenman11
+[Valve] Turbo Spooling and Blow Off.WAV — EwanPenman11
 https://freesound.org/people/EwanPenman11/sounds/659544/
 CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+[CivicOff] Old 2001 Honda Civic Engine — Joaofmms
+https://freesound.org/people/Joaofmms/sounds/424738/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+[Golf] VW Golf GTI Pull Away (Zoom H2n M&S).wav — EverydaySounds
+https://freesound.org/people/EverydaySounds/sounds/268623/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+[Tdi, TdiOff, TdiIdle] audi a4 b8 20tdi update engine set1 idle acceleration early gear shifting mono.wav — Soundholder
+https://freesound.org/people/Soundholder/sounds/425397/
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Panda] Old Fiat Panda Starting Up - Rev - Turning - Leaving on Gravel — fabio.marchionni
+https://freesound.org/people/fabio.marchionni/sounds/610976/
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+[CorollaIdle] Start Engine.wav — henrique85n
+https://freesound.org/people/henrique85n/sounds/160442/
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+[Diamond, DiamondBack, DiamondIdle] 1995 Mitsubishi Eclipse GSX Stock Acceleration DSM 4G63T — Max Cadenasso
+https://www.youtube.com/watch?v=fBWWURz6LdM
+https://www.youtube.com/channel/UCXWzjmVMnqWN9akcXz1UZUQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1290395519
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Rally] Mitsubishi Lancer Evo IX Jyväskylän Talviralli 2023 Kuohu.opus — Antti Leppänen
+https://commons.wikimedia.org/wiki/File:Mitsubishi_Lancer_Evo_IX_Jyv%C3%A4skyl%C3%A4n_Talviralli_2023_Kuohu.opus
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1174247651
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+[Hachi] Zero car Toyota Corolla 1600 GT 2 Door AE86 Jyväskylän Talviralli 2023 Kuohu.opus — Antti Leppänen
+https://commons.wikimedia.org/wiki/File:Zero_car_Toyota_Corolla_1600_GT_2_Door_AE86_Jyv%C3%A4skyl%C3%A4n_Talviralli_2023_Kuohu.opus
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1095495740
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+[Jazz] Honda jazz 1.3 Acceleration 0_100 — Vasilis Ag
+https://www.youtube.com/watch?v=1sORWeClP4o
+https://www.youtube.com/channel/UCKRr7PJJOCbhiDFJCZQ0uJA
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1301888668
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Cento, CentoOff, CentoIdle] Fiat 500 ABARTH Acceleration ! — Calvin MotorSport
+https://www.youtube.com/watch?v=pU-hrpp625w
+https://www.youtube.com/channel/UCsqYxYlIw0_Uo31XvYKbZyA
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1310672645
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Cooper, CooperOff, CooperIdle] 1969 Morris Mini Cooper 1000 Exhaust Sound — LUNI Classic Cars (credited on Wikimedia Commons as Luciano's Classics)
+https://www.youtube.com/watch?v=K-j53v8lwzM
+https://www.youtube.com/channel/UC4agcF76xm_KX80hqkCpb9g
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1290708428
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[SwiftIdle, SwiftRev] Suzuki Swift 1.3 Sports Stock Exhaust Sound Check HIGH REVS — Highr Revs
+https://www.youtube.com/watch?v=kAWnNJYrR6k
+https://www.youtube.com/channel/UCPRHgWZzBKtOJOChiFaAObQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1290708334
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Elise, EliseOff] Car Engine Sounds - Lotus Elise — A Common Thread
+https://www.youtube.com/watch?v=uHTdmWRS1nM
+https://www.youtube.com/channel/UC67awsXoKgHGw4DlS9ofbXQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1300822361
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[BoxFour, BoxFourIdle] WWS VolkswagenBeetle8211engine.ogg — Work With Sounds / Technical Museum of Slovenia / recording by Dušan Oblak
+https://commons.wikimedia.org/wiki/File:WWS_VolkswagenBeetle8211engine.ogg
+https://commons.wikimedia.org/wiki/Special:PermanentLink/565013332
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+[Bimmer] BMW E30 318IS Acceleration Sound — Pieter Van Nevel
+https://www.youtube.com/watch?v=KIcw74dVbcY
+https://www.youtube.com/channel/UCakIzbds5UOqeYKcsZOUr_g
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1290711349
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Detroit] 1965 Ford GT40 - Action, Fly-bys, Downshifts + AWESOME On-Board Sound - Modena 100 Ore Classic 2018 — Italiansupercarvideo
+https://www.youtube.com/watch?v=CMkcU4WozHM
+https://www.youtube.com/channel/UCNSyMNqPbGAYmQ_PDyknFTg
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1290269215
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Skyline, SkylineIdle] E-BNR32 NISSAN SKYLINE GT-R V・SPEC HKS Super Drager MUFFLER Exhaust sound — GALAXY GOLD FILMS
+https://www.youtube.com/watch?v=3mz7fase9pk
+https://www.youtube.com/channel/UCCA1MyeNP73Nvm8SGKa9yUA
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1301586519
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[LexusOff] IS300 Exhaust Sound — Mathieu Bernier
+https://www.youtube.com/watch?v=686ZpNvX1sY
+https://www.youtube.com/channel/UCqY2zlMT4jcYrDNNHkfXiOg
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1299986359
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[LexusV8, LexusIdle, LexusLow] 2016 Lexus GS F V8 5.0L 467 HP engine — Javier Mota
+https://www.youtube.com/watch?v=AP2aZpKx2Fw
+https://www.youtube.com/channel/UCj2ZmTR5LgHjRuR8H-WffAw
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1290710473
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[RingTen] AUDI R8(42) Coupè / Roadster 5.2FSI V10 with Ragazzon Exhaust — Ragazzon Official
+https://www.youtube.com/watch?v=W8Ii1a8dSNw
+https://www.youtube.com/channel/UCSMUUxWk0Z87aiisqkwzOBw
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1300812110
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Rotor, RotorOff] MAZDA RX8 FULL GAS - PURE SOUND ON CARGUYS OFFICIAL BRNO MEETING HD — cz125cz125
+https://www.youtube.com/watch?v=u-Lc2Nt3OR8
+https://www.youtube.com/channel/UCMqVTI-Fntq9VTJhStpKn0w
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1292421467
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Roadster, RoadsterOff, RoadsterIdle] MAZDA MX5 Miata 1.6L exhaust sound sample — Nerd’s EYE in Jpn (credited on Wikimedia Commons as Ride in Japan)
+https://www.youtube.com/watch?v=wKeTXxwpkS0
+https://www.youtube.com/channel/UCjCT60XnvqzimsOEmGmvrMA
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1295357490
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+[M3, M3Top, M3Off] BMW M3 G80 Competition with M Power Sound w/ Fi EXHAUST Catback X Howl Motors — FiExhaust
+https://www.youtube.com/watch?v=qv_a5bJeFPg
+https://www.youtube.com/channel/UCNrEL__ruf5lhj77Kcsw_FQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1300686099
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Five] Audi RS3: Pure 5-Cylinder Sound  No Talking — Jay Chesterman
+https://www.youtube.com/watch?v=uuEytKIzqeY
+https://www.youtube.com/channel/UCBlrCZJIRUgS7xFNNKs_bnQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1292440936
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[AmgIdle] Mercedes-Benz AMG GT x Fi Exhaust - l Sound Check l  Please Don't stop revving ! — FiExhaust
+https://www.youtube.com/watch?v=7gjJqa_xtV0
+https://www.youtube.com/channel/UCNrEL__ruf5lhj77Kcsw_FQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1300746094
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[FlatSix, FlatSixOff] Jotech Porsche 911 Turbo (991) - Boost Logic Titanium Exhaust on Dyno...Pops and Flames!!! — The Carbon Syndicate
+https://www.youtube.com/watch?v=SPPxeP6-nkY
+https://www.youtube.com/channel/UC8Z3F4E1u1VTVN1GvXfiZ9Q
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1301586140
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[V12Idle] Lamborghini Aventador SV Exhaust Sound & Acceleration — Erwin Lindsen
+https://www.youtube.com/watch?v=qll6WBfaXvM
+https://www.youtube.com/channel/UCB3jixw8X4QhXET5s4gKFeg
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1292439355
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Carrera, FlatIdle] Porsche 911 992 Carrera GTS w/ Valvetronic Fi EXHAUST Muffler X PEGASUS AUTOWORKS — FiExhaust
+https://www.youtube.com/watch?v=RUVZVTWJZQE
+https://www.youtube.com/channel/UCNrEL__ruf5lhj77Kcsw_FQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1301585861
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[SmallBlock, SmallOff, SmallIdle] 2011 Corvette Z06, Thermal, Exhaust Note (Factory), O'Donnell Chevrolet, San Gabriel, CA 91776 — Odonnell Chevy Buick
+https://www.youtube.com/watch?v=8kg9FOz-zR8
+https://www.youtube.com/channel/UCZZp1AePPs_7cfzbZeJcAKQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1290337862
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[CoyoteIdle] Mustang Mach 1 Stock Cold Start — LSX632 Performance
+https://www.youtube.com/watch?v=HydyGJGAOrw
+https://www.youtube.com/channel/UCSh37h9YXcIZGitwtwFeCAQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1290263734
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[V12, V12Off] Lamborghini Aventador SVJ w/ Valvetronic Fi EXHAUST Valvetronic CatBack X Nostrum Motorsports — FiExhaust
+https://www.youtube.com/watch?v=NCbywZoYDKE
+https://www.youtube.com/channel/UCNrEL__ruf5lhj77Kcsw_FQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1300820741
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[VR, VROff, VRIdle] Nissan GT-R R35 (2016) w/ Fi EXHAUST Race Version Catback X A90Shop X KickTheTires — FiExhaust
+https://www.youtube.com/watch?v=FC-YlgfD7sc
+https://www.youtube.com/channel/UCNrEL__ruf5lhj77Kcsw_FQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1301586675
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[ItaliaIdle] Ferrari 458 Italia Valvetronic (valve) Exhaust System / Idle / Acceleration Sound db — FiExhaust
+https://www.youtube.com/watch?v=Wp-jyaRhL4E
+https://www.youtube.com/channel/UCNrEL__ruf5lhj77Kcsw_FQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1300816174
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Crx] Honda CRX Acceleration 0 to 130 Km/h — Calvin MotorSport
+https://www.youtube.com/watch?v=tgSYyBjm5Dc
+https://www.youtube.com/channel/UCsqYxYlIw0_Uo31XvYKbZyA
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1301867753
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[ZedIdle] 2007 BMW Z4 M Coupe cold start — Team HQ Autosport Racing
+https://www.youtube.com/watch?v=XwL8KdiaN1I
+https://www.youtube.com/channel/UC3qCy_62F1bLzr-DDdpUm3g
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1292392246
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[BmwIdle] bmw 335i N55 exhaust — 때먕TV
+https://www.youtube.com/watch?v=dsUE2KJEpqQ
+https://www.youtube.com/channel/UCIqz4Jofqu7Qo8kRLmxWg7g
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1290939582
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Coil] Acceleration of an electric car — justVova
+https://freesound.org/people/justVova/sounds/761685/
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+[Triple, TripleOff] BMW i8 Exhaust Sound  X Fi EXHAUST X EPD Motorsports — FiExhaust
+https://www.youtube.com/watch?v=EDCl-C29ojQ
+https://www.youtube.com/channel/UCNrEL__ruf5lhj77Kcsw_FQ
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1300813590
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/
+
+[Fiesta] Ford Fiesta Rally3 Jyväskylän Talviralli 2023 Kuohu.opus — Antti Leppänen
+https://commons.wikimedia.org/wiki/File:Ford_Fiesta_Rally3_Jyv%C3%A4skyl%C3%A4n_Talviralli_2023_Kuohu.opus
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1084887728
+CC BY 4.0    https://creativecommons.org/licenses/by/4.0/
+
+[S2000] HONDA S2000 VTEC フル加速サウンド — Y Racing[ゆた] (credited on Wikimedia Commons as Y Racing)
+https://www.youtube.com/watch?v=aTd8viYxxnU
+https://www.youtube.com/channel/UCiMj9l8ZyoB46kjJ7mxFl2g
+https://commons.wikimedia.org/wiki/Special:PermanentLink/1301900763
+CC BY 3.0    https://creativecommons.org/licenses/by/3.0/

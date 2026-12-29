@@ -14,7 +14,7 @@ import zlib
 import meshoptimizer as mo
 import numpy as np
 
-from circuitlight import chunks, sites, dst
+from circuitlight import chunks, sites, dst, site_meshes, light_sites, physical_course, eifel_codes
 
 IGNORE={"Light","Crowd","LampGlass","Uniform","Mesh","Mark","CanopyAO","Flag","Ranges",
         "Strait","Water","Lattice","MetroPanel","Safety","Kerb","Wood"}
@@ -80,6 +80,7 @@ def fit_hillside(vertices,indices,original,faces):
 
 def reduce_mesh(p,f,group):
     cell,limit,min_faces,error={
+        'eifel_hills':(.086,.158,40000,.82),
         'trees':(.193,.924,30000,.136),'grove':(.12,1.,0,.0),'fringe':(.12,1.,0,.0),'land':(.084,.13,15000,.28),
         'hill':(.075,.129,11000,.226),'wards':(.117,.56,7800,.14),
         'deck':(.027,.296,13000,.014),'city':(.249,.55,21000,.196),'built':(.178,.315,43500,.188),'edge':(.083,.385,23000,.081)
@@ -92,8 +93,8 @@ def reduce_mesh(p,f,group):
         size=mo.simplify(tmp,f,p,target_index_count=target,target_error=error,
                          options=mo.SIMPLIFY_ERROR_ABSOLUTE|mo.SIMPLIFY_PRUNE)
         f=tmp[:size]
-    budget={'deck':34000,'built':139000,'land':32500,'hill':120000,'wards':24100,'trees':218000,'grove':165000,'fringe':54000,'city':27800,'edge':61000}[group]*3
-    if len(f)>budget and group not in ('land','hill','deck','edge'):
+    budget={'eifel_hills':128000,'deck':34000,'built':139000,'land':32500,'hill':120000,'wards':24100,'trees':218000,'grove':165000,'fringe':54000,'city':27800,'edge':61000}[group]*3
+    if len(f)>budget and group not in ('land','hill','eifel_hills','deck','edge'):
         # The sparse canopy cards and repeated armco structures are
         # disconnected. Collapse their projected footprints as clusters.
         tmp=np.empty_like(f)
@@ -151,16 +152,83 @@ def local_crowns(code,label,p):
 
 
 def sunlight_sources(code):
-    yield from chunks(sites[code][0])
+    primary,secondary=site_meshes(code)
+    yield from chunks(primary)
     # Keep the dark aggregate and the lighting test in sync with the
     # separate Blender layer loaded beside the base venue.
-    if code=='TK':yield from chunks(code+'Surrounds')
+    if code in eifel_codes:
+        for label,kind,p,f in chunks(secondary):
+            if kind=='Grove':
+                # The far firs and beeches are not rectangular blockers.
+                # Retain the full crossed layout out to the last paired
+                # billboard, then the single card drawn by the vegetation.
+                cards=p.reshape(-1,4,3)
+                mid=cards.mean(axis=1,keepdims=True)
+                h=cards[:,1:2]-cards[:,0:1]
+                v=cards[:,3:4]-cards[:,0:1]
+                outline=([(0,-.415),(.225,-.174),(0,.456),(-.218,-.132)]
+                         if label.startswith('Mountain forest') else
+                         [(0,-.318),(.347,-.066),(.011,.371),(-.351,.04)])
+                uv=np.float32(outline)
+                p=(mid+h*uv[:,:1]+v*uv[:,1:]).reshape(-1,3)
+                kind='EifelGrove'
+            elif kind not in LAND and kind not in ('Branch','Wood'):
+                label='Local • '+label
+            yield label,kind,p,f
+    elif code=='TK':yield from chunks(secondary)
     else:
-        for label,kind,p,f in chunks(code+'Surrounds'):
+        for label,kind,p,f in chunks(secondary):
             if kind=='Grove':
                 p,f=local_crowns(code,label,p)
                 kind='Fringe'
             yield 'Local • '+label,kind,p,f
+
+
+def eifel_layers(p,f,group):
+    # Scene-wide clustering on a 7 km site can erase the verge and
+    # merge separate houses. Quantise locally inside 300 m cells; keep
+    # the crossed tree cards nearest both sides of all three routes.
+    from scipy.spatial import cKDTree
+    from circuitlight import eifel_paths
+    def compact(points,faces,budget):
+        if len(faces)<=budget:return points,faces.ravel()
+        ratio=budget/len(faces)
+        centres=points[faces].mean(axis=1)
+        key=np.floor(centres[:,0]/300.)+128*np.floor(centres[:,2]/300.)
+        order=np.argsort(key,kind="stable")
+        cuts=np.flatnonzero(np.diff(key[order]))+1
+        # Only distant forest forms one continuous canopy. Keeping the
+        # spatial sort also keeps triangles local inside the GPU index list.
+        if group=='eifel_grove':cuts=[]
+        verts=[];indices=[];base=0
+        for ids in np.split(order,cuts):
+            used,local=np.unique(faces[ids],return_inverse=True)
+            q=points[used]
+            tris=local.reshape(-1).astype('<u4')
+            if len(tris)>24:
+                out=np.empty_like(tris)
+                n=mo.simplify_sloppy(out,tris,q,target_index_count=max(24,3*int(len(ids)*ratio)),target_error=.04)
+                if n>0:
+                    used,remap=np.unique(out[:n],return_inverse=True)
+                    q,tris=q[used],remap.astype('<u4')
+            verts.append(q);indices.append(tris+base);base+=len(q)
+        return np.concatenate(verts),np.concatenate(indices)
+    if group=='trees':return compact(p,f,86000)
+    if group=='wards':
+        p,f=weld(p,f,.154)
+        return compact(p,f.reshape(-1,3),49500)
+    cards=p.reshape(-1,4,3)
+    mid=cards.mean(axis=1)
+    tree=cKDTree(eifel_paths()[::4])
+    near=tree.query(mid[:,[0,2]],distance_upper_bound=62)[0]<62
+    assert len(p)==2*len(f) and np.array_equal(f[:2],f[-2:]-(len(p)-4))
+    quad=np.arange(len(cards),dtype='<u4')[:,None,None]*4+f[:2]
+    front=cards[near].reshape(-1,3)
+    back=cards[~near].reshape(-1,3)
+    faces=quad[:len(back)//4].reshape(-1,3)
+    rear,idx=compact(back,faces,max(20000,238000-len(front)//2))
+    count=len(front)//4
+    return np.concatenate((front,rear)),np.concatenate((quad[:count].ravel(),idx+len(front))).astype('<u4')
 
 
 def geometry(code):
@@ -172,8 +240,10 @@ def geometry(code):
         if kind in IGNORE or not len(f):continue
         if code=='TK' and label.startswith(('Azabu','Akabanebashi','Furukawa')) and kind!='Grove':group='wards'
         elif kind=='Fringe':group='fringe'
+        elif kind=='EifelGrove':group='eifel_grove'
         elif label.startswith('Local • '):group='wards'
-        elif kind=='Field' and label.endswith('Surrounding landscape'):group='hill'
+        elif kind=='Field' and label.endswith('Surrounding landscape'):
+            group='eifel_hills' if code in eifel_codes else 'hill'
         elif kind in LAND:group='deck' if code=='DY' and kind in ('Paddock','Asphalt') else 'land'
         elif kind in ARCH:group='city'
         elif kind in ('Grove','Branch','Sugi','Spray'):
@@ -197,6 +267,7 @@ def geometry(code):
         else:
             group='built'
             close=code=='DY' and any(x in label for x in ('brackets','barrier','Rail and cables'))
+            close|=code in eifel_codes and any(x in label for x in ('Zeitnahme','Haupttribuene','Boxengasse','Eifel crossing'))
             close|=code=='TK' and any(x in label for x in ('ramps','Upper level','gantries','podium'))
             close|=any(x in label for x in ('Pedestrian bridge','Lighting poles','Start bridge',
                                            'Trackside panels','Sabal palms','grid shell','Date palms'))
@@ -212,8 +283,10 @@ def geometry(code):
     out=[];faces=[];first=0
     for kind,parts in groups.items():
         vs,fs=map(np.concatenate,zip(*parts))
-        v,f=reduce_mesh(vs,fs,kind)
-        if kind=='hill':fit_hillside(v,f,vs,fs)
+        if code in eifel_codes and kind in ('eifel_grove','trees','wards'):
+            v,f=eifel_layers(vs,fs,kind)
+        else:v,f=reduce_mesh(vs,fs,kind)
+        if kind in ('hill','eifel_hills'):fit_hillside(v,f,vs,fs)
         print(code,kind,len(fs),len(f)//3,flush=True)
         out.append(v);faces.append(f+first);first+=len(v)
     vertices=np.concatenate(out)
@@ -224,6 +297,7 @@ def geometry(code):
 
 
 def bake(code):
+    code=physical_course(code)
     p,idx=geometry(code)
     lower=p.min(axis=0)
     scale=np.maximum(1.e-7,np.ptp(p,axis=0)/65534.)
@@ -241,5 +315,5 @@ def bake(code):
 
 
 if __name__=='__main__':
-    for name in sys.argv[1:] or sites:bake(name)
+    for name in light_sites(sys.argv[1:] or sites):bake(name)
 

@@ -90,7 +90,7 @@ namespace SimGT
             mesh.SetIndexBufferParams(triangles.Length,IndexFormat.UInt16);
             mesh.SetIndexBufferData(triangles,0,0,triangles.Length,flags);
             mesh.subMeshCount=1;
-            mesh.bounds=new Bounds(Vector3.zero,Vector3.one*5200);
+            mesh.bounds=TrackEffects.DynamicBounds;
             material=VFX.Paint("Spray");material.renderQueue=3077;
             merge=VFX.Paint("SprayMix");
             resolve=new CommandBuffer{name="Wheel spray integration"};

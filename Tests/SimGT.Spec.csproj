@@ -9,6 +9,8 @@
   <ItemGroup>
     <Compile Include="../Assets/Scripts/Simulation/**/*.cs" />
     <Compile Include="../Assets/Scripts/Game/Checks/SlideTestDriver.cs" />
+    <Compile Include="../Assets/Scripts/View/ChaseResponse.cs" />
+    <Compile Include="../Assets/Scripts/View/RideResponse.cs" />
     <Compile Include="*.cs" />
   </ItemGroup>
 </Project>

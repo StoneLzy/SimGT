@@ -3,6 +3,7 @@
 float4 _GripTiles[86];
 float4 _GripShapes[64];
 float4 _BellyPlane[8];
+float4 _GripFade[2];
 float _GripEnabled;
 // QA only. The production value is always zero.
 float _NominalContact;
@@ -39,6 +40,7 @@ float4 vehicleOcclusion(float3 p,uint id,float wet,float film){
         // An upper deck must never stencil the lower one. Allow the lip of
         // a kerb and displacement relative to the best-fit suspension plane.
         float ground=1.-smoothstep(.197,.566,altitude);
+        ground*=1.-_GripFade[id>>2u][id&3u];
         float lift=dimensions.w;
         // Resolve XZ onto the orthogonal frame of the contact plane.
         // The off-diagonal term matters when crossing a bank obliquely.

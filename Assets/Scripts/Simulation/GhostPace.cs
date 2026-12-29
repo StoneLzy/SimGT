@@ -49,7 +49,7 @@ namespace SimGT
                     var p=new GhostPoint(r.ReadUInt16()/128f,r.ReadInt16()/1024f,
                         r.ReadByte()/255f,r.ReadByte()/255f,r.ReadByte(),r.ReadSingle());
                     if(p.gear<1||p.gear>8||p.speed>160||p.speed<=0||Math.Abs(p.line)>20||
-                       !(p.elapsed>=0&&p.elapsed<600)||(i==0?p.elapsed!=0:p.elapsed<=rows[i-1].elapsed))return false;
+                       !(p.elapsed>=0&&p.elapsed<Math.Max(600,Tracks.LapWindow(length)))||(i==0?p.elapsed!=0:p.elapsed<=rows[i-1].elapsed))return false;
                     rows[i]=p;
                 }
                 if(k>0&&rows[count-1].elapsed>=levels[k-1][count-1].elapsed)return false;

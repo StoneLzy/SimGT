@@ -10,18 +10,30 @@ namespace SimGT
         public readonly CarPose pose;
         public readonly float station, pit;
         public readonly bool serviceLane,feeding;
+        // Fits beside the two flags. Rewinding must not show the final order.
+        // Zero marks a retired, recovering or already classified car.
+        internal readonly byte rank;
+        // The jack and wheel crew only use 'pit'. The camera also needs
+        // the full stop clock during inspection, fuel-only stops and release.
+        internal readonly float serviceClock,stall;
         public Motion(Entrant e)
         {
             pose=CarPose.Get(e);station=e.car.s;pit=e.TyreWork?e.boxTime:-1;serviceLane=e.Guided;
+            rank=e.done||e.rescueWait>0?(byte)0:(byte)e.rank;
             feeding=e.Fuelling&&e.boxTime>=e.WheelService+.37f&&e.delivered<e.requested;
+            serviceClock=e.Guided?e.boxTime:0;stall=e.stall;
         }
-        public Motion(CarPose p,float s,float pit=-1,bool serviceLane=false,bool feeding=false){
+        public Motion(CarPose p,float s,float pit=-1,bool serviceLane=false,bool feeding=false,
+            float serviceClock=0,float stall=float.NaN,byte rank=0){
             pose=p;station=s;this.pit=pit;this.serviceLane=serviceLane;this.feeding=feeding;
+            this.serviceClock=Mathf.Max(pit,serviceClock);this.stall=stall;this.rank=rank;
         }
         public static Motion Interpolate(Motion a,Motion b,float f,float period=SMath.Step)=>new Motion(
             CarPose.Interpolate(a.pose,b.pose,f,period),Mathf.Lerp(a.station,b.station,f),
             a.pit>=0&&b.pit>=0?Mathf.Lerp(a.pit,b.pit,f):f>.5f?b.pit:a.pit,
-            f>.5f?b.serviceLane:a.serviceLane,f>.5f?b.feeding:a.feeding);
+            f>.5f?b.serviceLane:a.serviceLane,f>.5f?b.feeding:a.feeding,
+            a.serviceLane&&b.serviceLane?Mathf.Lerp(a.serviceClock,b.serviceClock,f):f>.5f?b.serviceClock:a.serviceClock,
+            f>.5f?b.stall:a.stall,f>.5f?b.rank:a.rank);
     }
 
     // A fixed-length ring of all entrants. Playback can move backwards, pause
@@ -107,12 +119,24 @@ namespace SimGT
         Motion lastSample;
         float lastSampleAt;
         public void Add(Entrant e){
-            if(sample.Count>=fps*540||!e.started)return;
+            if(sample.Count>=fps*Tracks.LapWindow(at.Length-1)||!e.started)return;
             // The start line is usually between ticks. Rounding elapsed
             // ticks could skip frame zero and shift an entire ghost by 33ms.
             float now=e.lapTime,target=sample.Count/(float)fps;
-            if(now<target)return;
+            bool origin=sample.Count==1&&sample[0].pose.lapClock>0&&lastSampleAt<=SMath.Step+.0001f;
+            if(!origin&&now<target)return;
             var raw=new Motion(CarPose.Get(e),e.car.s-e.completed*e.car.road.length);
+            if(origin&&now>lastSampleAt){
+                // A new lap recorder starts on the far side of the line.
+                // Recover its actual zero pose from the first two ticks.
+                float span=now-lastSampleAt;
+                var zero=CarPose.Interpolate(lastSample.pose,raw.pose,-lastSampleAt/span,span);
+                zero.lapClock=0;
+                sample[0]=new Motion(zero,0);
+            }
+            // A zero-pose correction must not move the regular 30 Hz keys
+            // or the station interpolation used by the timing table.
+            if(now<target)return;
             if(sample.Count==0)sample.Add(new Motion(raw.pose,0));
             else sample.Add(Motion.Interpolate(lastSample,raw,Mathf.InverseLerp(lastSampleAt,now,target),now-lastSampleAt));
             lastSample=raw;lastSampleAt=now;
@@ -136,14 +160,23 @@ namespace SimGT
         }
         public bool Read(float t,out Motion p){
             p=default;
-            if(t<0||t>=time||sample.Count<2)return false;
+            if(!(t>=0&&t<time)||sample.Count<2)return false;
             float frame=t*fps;
             int j=Mathf.Min((int)frame,sample.Count-2);
             p=Motion.Interpolate(sample[j],sample[j+1],frame-j,1f/fps);
+            if(j>0&&j+2<sample.Count){
+                var prev=sample[j-1].pose.center;var a=sample[j].pose.center;
+                var b=sample[j+1].pose.center;var next=sample[j+2].pose.center;
+                var pose=p.pose;
+                pose.center+=new Vector3(GuideTrace.Arc(prev.x,a.x,b.x,next.x,frame-j),
+                    GuideTrace.Arc(prev.y,a.y,b.y,next.y,frame-j),
+                    GuideTrace.Arc(prev.z,a.z,b.z,next.z,frame-j));
+                p=new Motion(pose,p.station);
+            }
             return true;
         }
         public void Store(){
-            if(Pilot.Trial||time>538||sample.Count<fps*20)return;
+            if(Pilot.Trial||time>Tracks.LapWindow(at.Length-1)-2||sample.Count<fps*20)return;
             try{
                 string file=Pilot.GhostName(car,course,sky,period),tmp=file+".pending";
                 using(var w=new BinaryWriter(File.Create(tmp))){
@@ -168,7 +201,7 @@ namespace SimGT
                 var lap=new BestLap(car,course,sky,length,period);
                 float total=r.ReadSingle();
                 int count=r.ReadInt32();
-                if(count<600||count>fps*540||Math.Abs(total*fps-count)>4)return null;
+                if(count<600||!float.IsFinite(total)||count>fps*Tracks.LapWindow(length)||Math.Abs(total*fps-count)>4)return null;
                 for(int j=0;j<count;j++){
                     float s=r.ReadSingle();
                     var p=new CarPose{center=new Vector3(r.ReadSingle(),r.ReadSingle(),r.ReadSingle()),

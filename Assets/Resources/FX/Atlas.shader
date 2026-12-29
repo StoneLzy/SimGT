@@ -1,5 +1,5 @@
 Shader "SimGT/Atlas" {
-    Properties { _MainTex ("Relief",2D)="white"{} _Detail ("Regional studies",2D)="black"{} }
+    Properties { _MainTex ("Relief",2D)="white"{} _Detail ("Regional studies",2D)="black"{} _Eifel ("Eifel course contours",2D)="black"{} }
     SubShader {
         Cull Off ZWrite Off ZTest Always
         Pass {
@@ -8,7 +8,8 @@ Shader "SimGT/Atlas" {
             #pragma fragment charts
             #pragma target 3.5
             #include "UnityCG.cginc"
-            sampler2D _MainTex,_Detail;
+            sampler2D _MainTex,_Detail,_Eifel;
+            float _Layout;
             float4 _Chart;      // longitude, latitude, scale in reference px per degree
             float4 _Print;      // width, height, detail fade and animation clock
             float4 _Sheet;      // detail centre, size and tile index
@@ -31,7 +32,7 @@ Shader "SimGT/Atlas" {
                 float2 tile=(p-_Sheet.xy)/_Sheet.z;
                 float sharp=(1-smoothstep(.395,.49,max(abs(tile.x),abs(tile.y))))*_Print.z;
                 float2 region=clamp(tile+.5,.003,.997)*float2(.5,1)+float2(_Sheet.w*.5,0);
-                geo=lerp(geo,tex2D(_Detail,region),sharp);
+                geo=lerp(geo,tex2D(_Detail,region),sharp*step(_Sheet.w,1.5));
                 float edge=min(180-abs(p.x),88-abs(p.y));
                 float land=smoothstep(.15,.88,geo.r);
                 float relief=(geo.g-.494)*lerp(1.40,1.03,_Print.z);
@@ -56,6 +57,24 @@ Shader "SimGT/Atlas" {
                 float major=lerp(grid(p,_Chart.zw,20,.91),grid(p,_Chart.zw,2,.89),_Print.z);
                 float minor=lerp(grid(p,_Chart.zw,5,.65),grid(p,_Chart.zw,.5,.64),_Print.z);
                 colour+=float3(.65,.86,1)*(.038*major+.013*minor)*(1-land*.5);
+                if(_Sheet.w>1.5){
+                    // Printed light on the local DGM hillshade, over a
+                    // quiet 1-km grid. Highlight just the timed layout.
+                    float2 e=tile*float2(.6363636,1);
+                    float4 map=tex2D(_Eifel,saturate(e+.5));
+                    float k=smoothstep(340,4420,_Chart.z);
+                    float frame=1-smoothstep(.406,.5,max(abs(e.x),abs(e.y)));
+                    float3 reliefColour=float3(.125,.213,.285)+sky*.029+.051*beam;
+                    reliefColour+=float3(.118,.205,.216)*(map.a-.49)*frame;
+                    reliefColour+=.041*grid(e,float2(772,772),.1,.9);
+                    float all=max(max(map.r,map.g),map.b);
+                    float active=_Layout<.5?map.r:_Layout<1.5?map.g:map.b;
+                    float road=smoothstep(.53,.79,active);
+                    reliefColour=lerp(reliefColour,float3(.49,.61,.69),.7*smoothstep(.56,.85,all));
+                    reliefColour=lerp(reliefColour,float3(.063,.1,.153),.66*smoothstep(.29,.58,active));
+                    reliefColour=lerp(reliefColour,float3(.99,.945,.801),road);
+                    colour=lerp(colour,reliefColour,k);
+                }
                 // Soft vignette and fine dither keep dark screens smooth.
                 float fade=smoothstep(0,12,edge);
                 float2 q=screen/float2(1260,827);

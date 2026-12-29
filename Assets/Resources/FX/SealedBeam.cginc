@@ -45,8 +45,12 @@ float3 sealedBeam(float3 localPoint,float3 world,float3 V,float3 L,float3 sky,fl
         if(id==26.){second=float2(.39,.616);ribCount=10.;facet=.57;}
         if(id==27.){second=float2(.636,.637);dims=float2(.036,.038);ribCount=10.;facet=1.;}
         if(id==37.){ribCount=16.;facet=.84;}
+        if(id==60.){second=float2(.831,.354);dims=float2(.078,.078);ribCount=10.;facet=.71;}
+        if(id==63.){ribCount=12.;facet=.34;}
+        if(id==64.){ribCount=16.;facet=.74;}
+        if(id==65.){ribCount=9.;facet=.86;}
         float r1=length((xy-centre)/size),r2=length((xy-second)/dims);
-        if(r2<r1){centre=second;size=dims;lampPower=0.;ribCount*=.828;}
+        if(r2<r1){centre=second;size=dims;lampPower=id==60.?.77:0.;ribCount*=.828;}
         if(id==9.&&xy.x>.65||id==10.&&xy.y<.53||id==16.&&xy.y<.377||
            id==26.&&xy.y<.399||id==27.&&xy.y<.49)lampPower=0.;
     }
@@ -97,6 +101,9 @@ float3 sealedBeam(float3 localPoint,float3 world,float3 V,float3 L,float3 sky,fl
     float sun=pow(saturate(dot(returnRay,L)),246.);
     float windowEdge=lensBand(p.y-.29-.23*p.x-.42*eye.y,.012,spread*.46);
     float3 glint=outer*(fres+.14*bead+windowEdge*.219)+key*sun*(.87+2.6*fres);
+    // These glass shells are now separate reflective surfaces. Keep just
+    // the secondary, refracted return on the inner pressed optical face.
+    if(id==64.||id==65.)glint*=.29;
     float2 phi=eye.xy/max(.65,eye.z);
     float2 v=p-phi*float2(.245,.284);
     v.x+=slope*.026*cover;

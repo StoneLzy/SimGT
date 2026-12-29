@@ -45,7 +45,7 @@ namespace SimGT
         readonly Texture2D[] modelPhotos=new Texture2D[Model.All.Length];
         Texture2D Profile(int id)=>modelPhotos[id]??=Motif("Car"+Model.All[id].file);
         void ModelPhoto(int id,float x,float y,float width,Color color){
-            Texture2D tex=InSalon&&(page==Page.Dealer||drivePlan!=null||factoryRun)?Motif(Edition.For(id,DriftShelf)?.portrait??"Car"+Model.All[id].file):Profile(id);
+            Texture2D tex=InSalon&&(page==Page.Dealer||drivePlan!=null||factoryRun)?Motif(Edition.InGroup(id,tunerGroup)?.portrait??"Car"+Model.All[id].file):Profile(id);
             if(tex){
                 Image(pool,x,y+width*.231f,width,width*.18f,Shade(.76f*color.a));
                 Photo(tex,x,y,width,width*.39583333f,color);
@@ -57,7 +57,7 @@ namespace SimGT
         Spec[] rowBuilds=Array.Empty<Spec>();
         string[] rowRatings=Array.Empty<string>();
         string CardRating(bool dealer,int row){
-            if(dealer&&InSalon)return Edition.For(row,DriftShelf).rating;
+            if(dealer&&InSalon)return Edition.InGroup(row,tunerGroup).rating;
             if(dealer)return stockRatings[row]??=new Spec(Setup.Factory(row)).PP.ToString("F2");
             if(row>=rowBuilds.Length){
                 Array.Resize(ref rowBuilds,pilot.slots.Length);
@@ -134,10 +134,14 @@ namespace SimGT
             collectionMode=0;Change(Page.Garage,1);
             sound.Cue(ClubCue.Purchase);
         }
+        static string DriveNote(Model m)=>m.eCVT?"前驱混动 · e-CVT 无级变速":
+            m.frontERS?"时速超过 190 km/h 可启用前轴电驱":
+            m.rearERS?"后驱混动 · 后轴制动回收":"";
+        static string DriveCaption(Model m)=>m.frontERS?"MR + e-AWD":m.drive.ToString();
         void BuyCurrent(){
             string price=ShowroomStock.Price(catalogueCar.car).ToString("N0");
             RequestConfirmation("确认购车","支付 "+price+" Cr. 购买 "+Current.make+"  "+Current.name+
-                (pilot.Copies(catalogueCar.car)>0?"，另存为独立车辆。":"。"),"确认交付",CollectVehicle);
+                (pilot.Copies(catalogueCar.car)>0?"，另存为独立车辆。":"。")+DriveNote(Current),"确认交付",CollectVehicle);
         }
         void TestModel(){
             drivePlan=(lastDrive??pilot.plan).Copy();
@@ -223,7 +227,7 @@ namespace SimGT
                     Rim(u+5,778,step-10,187,13,Snow(.59f*over),1.6f);
                 }
 
-                bool registered=dealer?InSalon?pilot.Licensed(Edition.For(id,DriftShelf)):pilot.Copies(id)>0:pilot.Owned(row);
+                bool registered=dealer?InSalon?pilot.Licensed(Edition.InGroup(id,tunerGroup)):pilot.Copies(id)>0:pilot.Owned(row);
                 float makeX=registered?36:20;
                 if(registered)LocationGlyph(44,u+23,y+10,19,cardInk);
                 float leftWidth=step-makeX-126;
@@ -300,7 +304,7 @@ namespace SimGT
                 if(Tab(215,110,158,56,"全部车型",collectionMode==1)){collectionMode=1;railStart=-1;}
                 Letter(pilot.CollectionCount+" CARS",393,116,105,46,16,cloud,Align.R);
                 if(ChoosingEntry)Letter(ChoosingCup?pilot.tour.Group.title+"    /    仅显示可参赛车辆":"预览车辆，确认后选用",545,114,744,50,20,pearl);
-                if(Button(1536,109,322,62,"车辆总览",false,true,23)){OpenGarageIndex();return;}
+                if(Button(1536,109,322,62,"车辆总览",false,true,23,controls.withPad?"X":"R")){OpenGarageIndex();return;}
             }
             float age=Mathf.Min(pageAge,interfaceClock-modelTime);
             float k=EaseOut(age/.31f);
@@ -310,12 +314,12 @@ namespace SimGT
             if(!dealer&&pilot.Serial(GarageRow)>0)maker+="    /    #"+pilot.Serial(GarageRow);
             Letter(maker,u+2,200,448,39,FitLabel(maker,20,446,Face.Medium),mistGrey);
             CourseName(Current.name,u-1,228,499,87,73,frost);
-            Letter(Current.code+"     ·     "+Current.drive+"     ·     "+Current.transmission,u+3,316,450,33,19,pearl);
+            Letter(Current.code+"     ·     "+DriveCaption(Current)+"     ·     "+Current.transmission,u+3,316,450,33,19,pearl);
             Box(78,375,422*EaseOut(age/.39f),1,Snow(.222f));
-            GalleryDatum(77,402,"最大功率",spec.hp.ToString("F0"),"PS",EaseOut((age-.023f)/.342f));
+            GalleryDatum(77,402,Current.eCVT||Current.PrototypeERS?"系统功率":"最大功率",spec.hp.ToString("F0"),"PS",EaseOut((age-.023f)/.342f));
             GalleryDatum(231,402,"车重",spec.mass.ToString("F0"),"kg",EaseOut((age-.056f)/.342f));
             GalleryDatum(388,402,"性能点数",spec.PP.ToString("F2"),"PP",EaseOut((age-.081f)/.342f));
-            Letter(Current.engine,78,489,456,33,18,mistGrey);
+            Letter(spec.setup.Built3S?"3S-GE   2.0 L   I4   TURBO":Current.engine,78,489,456,33,18,mistGrey);
             opacity=oldAlpha;
             Box(78,544,422,1,Snow(.172f));
             if(dealer){
@@ -342,8 +346,8 @@ namespace SimGT
                 LightType(pilot.driven[GarageRow].ToString("N1")+" km",75,682,415,61,34,porcelain);
                 if(Button(816,682,199,60,"全景赏车")){ViewCar();return;}
                 if(ChoosingEntry){
-                    if(Button(1031,682,206,60,"取消换车")){CloseEntryGarage(false);return;}
-                    if(Button(1253,682,292,60,"确认选用",true)){CloseEntryGarage(true);return;}
+                    if(Button(1031,682,206,60,"取消换车",shortcut:BackKey)){CloseEntryGarage(false);return;}
+                    if(Button(1253,682,292,60,"确认选用",true,shortcut:controls.withPad?"MENU":"SPACE")){CloseEntryGarage(true);return;}
                 }else{
                     if(Button(1031,682,206,60,"前往展厅")){OpenDealer();return;}
                     if(Button(1253,682,292,60,"进入改装工坊",true)){ChangePart(0);Change(Page.Parts,1);return;}
@@ -358,7 +362,7 @@ namespace SimGT
             KeyHint(287,1013,controls.withPad?"LB RB":"Q  E",RailFocus||ChoosingEntry?"切换车型":dealer?"切换筛选":"切换收藏范围",76);
             KeyHint(505,1013,controls.withPad?"X":"R",dealer?"筛选车型":"车辆总览",52);
             if(ChoosingEntry){
-                string key=controls.withPad?RailFocus?"A":"START":RailFocus?"ENTER / SPACE":"SPACE";
+                string key=controls.withPad?RailFocus?"A":"MENU":RailFocus?"ENTER / SPACE":"SPACE";
                 KeyHint(762,1013,key,"确认选用",153);
             }
             Foot(true);

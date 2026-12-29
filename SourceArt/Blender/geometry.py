@@ -248,6 +248,10 @@ def export(dest):
             v['p']=p[:,[0,2,1]];v['n']=normal[:,[0,2,1]];v['color']=np.clip(np.rint(color*255),0,255).astype('u1')
             v['uv']=uv
             f.write(v.tobytes());f.write(idx[:,[0,2,1]].tobytes())
+    from mirror_panes import MODELS as mirror_models
+    if dest in mirror_models:
+        from mirror_panes import migrate
+        migrate(dest,DEST,DEST)
     if dest in ('Civic','Fit','E36','Kenmeri'):
         sys.path.insert(0,str(ROOT/'SourceArt'))
         from plate_faces import export as export_tags

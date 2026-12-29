@@ -33,11 +33,17 @@ namespace SimGT
             Shader.SetGlobalTexture("_GGXLookup",fg);
         }
         int site=-4;
+        // All three Eifel routes use the same local survey frame and share
+        // one physical set of transfer, solar, radiosity and fixture data.
+        internal static string SiteCode(int course)=>Tracks.Code[course] switch {
+            "NG" or "NN" or "NE"=>"NG",var code=>code
+        };
         void Terrain(int course){
             if(site==course)return;
             site=course;
             if(course<0){Shader.SetGlobalVector("_VaultUV",Vector4.zero);return;}
-            string prefix="Radiance/"+Tracks.Code[course];
+            string key=SiteCode(course);
+            string prefix="Radiance/"+key;
             var sky=Resources.Load<Texture2D>(prefix+"Vault");
             var moment=Resources.Load<Texture2D>(prefix+"Horizon");
             if(!sky||!moment){Shader.SetGlobalVector("_VaultUV",Vector4.zero);return;}
@@ -51,7 +57,8 @@ namespace SimGT
                 9=>new Vector4(-858,-1150,1/2192f,1),
                 10=>new Vector4(-1360,-1296,1/2560f,1),
                 11=>new Vector4(-930,-1296,1/2112f,1),
-                12=>new Vector4(-970,-1070,1/2048f,1),_=>Vector4.zero});
+                12=>new Vector4(-970,-1070,1/2048f,1),
+                _ when key=="NG"=>new Vector4(-2208,-1664,1/6912f,1),_=>Vector4.zero});
             Shader.SetGlobalVector("_VaultLevels",course switch{
                 0=>new Vector4(-8,58,0,0),1=>new Vector4(-15,127,0,0),
                 2=>new Vector4(-20,110,1,0),3=>new Vector4(-74,244,0,1),
@@ -60,7 +67,8 @@ namespace SimGT
                 9=>new Vector4(-14,102,0,0),
                 10=>new Vector4(-12,92,0,0),
                 11=>new Vector4(-8,92,0,0),
-                12=>new Vector4(-5,84,0,0),_=>Vector4.zero});
+                12=>new Vector4(-5,84,0,0),
+                _ when key=="NG"=>new Vector4(-144,416,0,0),_=>Vector4.zero});
         }
         int clearIndex;
         public Vector4 Light(int course,Sky sky,DayPart part=DayPart.Noon){

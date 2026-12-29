@@ -5,7 +5,8 @@ using static SimGT.SMath;
 namespace SimGT
 {
     public enum Service { None, Booked, Entry, Stop, Exit }
-    public enum Invalid { None, Limits, Barrier, Reset, Service, Contact }
+    public enum PitReason { Manual, Mandatory, Energy, Tyres, Surface, Impact }
+    public enum Invalid { None, Limits, Barrier, Reset, Service, Contact, ShortStart }
     public sealed class Entrant
     {
 #if SIMGT_ONLINE
@@ -20,17 +21,23 @@ namespace SimGT
         public int level=>ai.level;
         public int drySet;
         public readonly int id;
-        public float clock,lapStart,best,last,lastSplit,lastSplitAt,finish,penalty;
+        public float clock,lapStart,best,last,lastSplit,lastSplitAt,finish;
+        public TimePenalties penalties;
+        public float penalty{get=>penalties.Seconds;set=>penalties=new TimePenalties{other=value};}
         public float flagTime,flagSpeed;
         public int flagPlace;
         internal float energyAtStart,energyPerMetre,energyAtReading,rangeAtReading,rescueWait;
         public float Range=>energyPerMetre>1e-7f?car.Stored/energyPerMetre:float.PositiveInfinity;
         public float split1,split2,best1,best2,best3,gate;
         public int completed,rank,sector,stops,lastSector;
+        // A grid box belongs to a driver, not to the live standings.
+        public int startPosition {get;internal set;}
         public float priorSplit,record1,record2,record3;
         public bool splitValid,shortFirst;
         public bool started,done,wrongWay,wide,manualTyres;
         internal bool crossingPit,manualDriver,followGrid;
+        internal int excursionTicks;
+        public int ReturnSeconds{get;internal set;}
         internal bool Human=>manualDriver&&!done&&!Guided;
         // A retracting lamp is part of the race pose. Keep it in the
         // simulation timeline rather than letting replays inherit the last
@@ -45,6 +52,9 @@ namespace SimGT
             else if(lampTravel!=target)lampTravel=Approach(lampTravel,target,dt*HeadlampLinkage.Speed(car.spec.setup.car));
         }
         public Service service;
+        public PitReason booking{get;internal set;}
+        public float InspectionSeconds{get;internal set;}
+        public bool Inspecting=>InBox&&boxTime>=FittingTime&&boxTime<WheelService;
         public Tyre order;
         public bool keepSet,skipSupply,supplyStopped;
         internal bool fitted;
@@ -57,7 +67,8 @@ namespace SimGT
         public int energyOrder;
         public float serviceTime,energyBefore,requested,delivered;
         public float Flow=>car.spec.model.Electric?16f:3.4f;
-        public float WheelService=>keepSet?.86f:Session.ServiceSeconds;
+        public float FittingTime=>keepSet?.86f:Session.ServiceSeconds;
+        public float WheelService=>FittingTime+InspectionSeconds;
         public float EstimateService(){
             float amount=Min(PlannedEnergy,Max(0,car.Capacity-car.Stored));
             return WheelService+(amount>.001f?.74f+amount/Flow:0);
@@ -65,16 +76,19 @@ namespace SimGT
         public bool Fuelling=>InBox&&!supplyStopped&&requested>0&&boxTime>=WheelService;
         public bool TyreWork=>InBox&&!keepSet&&boxTime<=Session.ServiceSeconds;
         public float boxTime,station,stall,pitV,initial,heading,stuck,cooldown;
-        internal float pitRemainder;
+        internal float pitRemainder,approachSpeed;
         internal bool released;
         public int pitLap,contacts,resets;
         public float serviceQueue;
         public Invalid invalid,previous;
-        // Keep the first reason for the race steward, separately from whether
-        // a whole, unassisted lap can be entered in a personal record book.
+        // Keep the first reason, even when a later service or reset also
+        // marks the lap. Both record columns use the same crossing clock.
         public float incidentAt=-100,markedBest;
         public bool lastEligible{get;internal set;}
-        internal bool assistedLap;
+        // Safety objectives are distinct from lap records: a clean in/out
+        // lap is still safe, a wall hit after pit service is not.
+        internal bool lapIncident;
+        public int safeLaps{get;internal set;}
         public static bool Incident(Invalid kind)=>kind==Invalid.Contact||kind==Invalid.Limits||kind==Invalid.Barrier;
         public float lapTime=>done?last:started?Max(0,clock-lapStart):0;
         public bool Guided=>service>=Service.Entry;
@@ -92,12 +106,12 @@ namespace SimGT
             ai=new Driver(car,skill,id,learned);order=car.tyre;energyOrder=car.Capacity;
         }
         public void Mark(Invalid reason){
-            if(reason==Invalid.Reset||reason==Invalid.Service)assistedLap=true;
+            if(reason==Invalid.Reset||Incident(reason))lapIncident=true;
             if(invalid!=Invalid.None||reason==Invalid.None)return;
             invalid=reason;incidentAt=clock;
         }
         internal void BeginLap(){
-            invalid=Invalid.None;assistedLap=false;incidentAt=-100;
+            invalid=Invalid.None;lapIncident=false;incidentAt=-100;
         }
     }
     public sealed partial class Session
@@ -108,6 +122,7 @@ namespace SimGT
         public readonly DayPart period;
         public readonly WaterPaths paths;
         public readonly int laps;
+        public bool noContact{get;private set;}
         public readonly Entrant[] field;
         public readonly Entrant player;
         public readonly bool demo,directing;
@@ -127,6 +142,8 @@ namespace SimGT
             TyreOptions=Array.FindAll(Compound.Order,t=>(mask&(1<<t))!=0);
             if(Array.IndexOf(TyreOptions,(int)player.order)<0)player.order=player.car.tyre;
         }
+        public readonly float PitSpeed;
+        public readonly string PitLabel;
         public bool NeedsPit=>mode==Discipline.Endurance;
         public bool TimeTrial=>mode==Discipline.TimeTrial;
         public bool FreeRun=>mode==Discipline.Free;
@@ -158,16 +175,23 @@ namespace SimGT
             return .436f+.516f*challenge+(rating-.52f)*span;
         }
         readonly Command[] commands;
-        public Session(Road road,Setup setup,Assists aids,Discipline mode,Sky sky,int laps,int difficulty,bool demo=false,int entries=8,DayPart period=DayPart.Noon,int championship=0,int preferredDry=-1,int initialEnergy=-1,string driverName=null,bool directing=false,bool rolling=false,int interval=0,TeamBook academy=null,bool freeFly=false,bool freeConsumption=false,bool multiplayer=false)
+        // One-based. A missing choice in old saves keeps the historic P5
+        // (last for a smaller field). Temporary smaller grids clip locally.
+        public static int GridPosition(int requested,int entries)
+            =>Limit(requested>0?requested:5,1,Math.Max(1,entries));
+        public Session(Road road,Setup setup,Assists aids,Discipline mode,Sky sky,int laps,int difficulty,bool demo=false,int entries=8,DayPart period=DayPart.Noon,int championship=0,int preferredDry=-1,int initialEnergy=-1,string driverName=null,bool directing=false,bool rolling=false,int interval=0,TeamBook academy=null,bool freeFly=false,bool freeConsumption=false,bool multiplayer=false,int startPosition=0,bool noContact=false,bool openGrid=false)
         {
-            this.road=road;this.mode=mode;this.sky=sky;this.demo=demo;this.period=Weather.ClockFor(sky,period);
+            this.road=road;this.mode=mode;this.noContact=noContact;this.sky=sky;this.demo=demo;this.period=Weather.ClockFor(sky,period);
             this.directing=directing&&!demo&&!OpenLaps;
             constantSupplies=FreeRun&&!freeConsumption;
             bool flying=TimeTrial||FreeRun&&freeFly;
             if(Weather.WetWeekend(sky))paths=new WaterPaths(road);
             this.laps=OpenLaps?int.MaxValue:NeedsPit?Math.Max(4,laps):Math.Max(1,laps);
             this.difficulty=Limit(difficulty,0,Levels-1);
+            networkGrid=multiplayer;
             cup=mode==Discipline.Cup?championship:0;
+            PitSpeed=PitRegulations.Speed(road.code,mode,cup);
+            PitLabel=PitRegulations.Label(road.code,mode,cup);
             var roster=EntryList.Roster(setup.car,cup,OpenLaps&&!multiplayer?1:entries);
             int count=roster.Length;
             if(academy!=null&&!OpenLaps&&!demo&&count>1){
@@ -176,14 +200,17 @@ namespace SimGT
             this.rolling=rolling&&!OpenLaps;
             spacing=Interval(interval);
             convoySpeed=this.rolling?road.FormationSpeed(count,spacing,sky):0;
-            float aim=count==1?0:EntryList.Target(setup,cup,preferredDry);
+            Spec reference=null;
+            float aim=count==1?0:EntryList.Target(setup,cup,preferredDry,out reference);
+            bool club=openGrid&&!demo&&!multiplayer&&(mode==Discipline.Sprint||mode==Discipline.Endurance);
             field=new Entrant[count];commands=new Command[count];
-            int grid=Math.Min(count-1,4);
+            int grid=GridPosition(multiplayer||demo||OpenLaps?0:startPosition,count)-1;
             for(int i=0;i<count;i++){
                 int slot=i==0?grid:i<=grid?i-1:i;
                 int learned=learning!=null?academy.Gained(i):0;
                 float skill=Ability(this.difficulty,i,learned);
                 var tune=(i==0?setup:EntryList.Opponent(roster[i],i,aim,Sky.Day,cup)).ForWeather(sky);
+                if(club&&i>0)EntryList.MatchCompact(tune,reference,aim);
                 int dry=i==0&&preferredDry>=0&&preferredDry<Compound.All.Length?preferredDry:tune.tyre;
                 if(i>0)tune.tyre=Weather.GridTyre(sky,dry);
                 // A stationary free run starts just before the timing line on
@@ -196,7 +223,7 @@ namespace SimGT
                 v.wearRate=constantSupplies?0:NeedsPit?road.EnduranceWear:1;
                 v.Reset(start,flying?road.At(start).line*.77f:FreeRun||this.rolling?0:slot%2==0?-2.25f:2.25f,
                     flying?road.TrialSpeed(v,sky):convoySpeed);
-                var who=new Entrant(i,i==0&&!string.IsNullOrWhiteSpace(driverName)?driverName:Names[i],v,skill,learned){rank=slot+1,started=start>=0,drySet=dry,manualDriver=i==0&&!ComputerDriver};
+                var who=new Entrant(i,i==0&&!string.IsNullOrWhiteSpace(driverName)?driverName:Names[i],v,skill,learned){startPosition=multiplayer?0:slot+1,rank=slot+1,started=start>=0,drySet=dry,manualDriver=i==0&&!ComputerDriver};
                 who.energyAtReading=who.energyAtStart=v.Stored;
                 who.followGrid=!OpenLaps&&!this.rolling;
                 if(paths!=null){
@@ -213,12 +240,13 @@ namespace SimGT
                 field[i]=who;
             }
             player=field[0];
+            if(this.directing&&learning!=null)player.ai.PrepareDriver(academy);
             if(this.directing)player.ai.Radio(DriverOrder.Balance);
         }
         public float PitOutTime(Entrant e)
         {
             var v=e.car;
-            float limit=road.PitSpeed;
+            float limit=PitSpeed;
             float laneDist=road.PitArc(road.exit);
             if(e.Guided)
                 return time+(laneDist-road.PitArc(v.s-e.station))/limit+
@@ -262,7 +290,11 @@ namespace SimGT
         {
             if(player.Guided||Ended||!OpenLaps&&player.completed+1>=laps)return;
             player.service=player.service==Service.Booked?Service.None:Service.Booked;
-            if(directing)manualStrategy=player.service==Service.None;
+            player.booking=player.InspectionSeconds>0?PitReason.Impact:PitReason.Manual;
+            if(directing){
+                manualStrategy=player.service==Service.None;
+                cancelledStop=manualStrategy?player.completed:-1;
+            }
             if(suggest&&player.service==Service.Booked&&!player.keepSet&&!player.manualTyres&&Weather.WetWeekend(sky))
                 player.order=Suggested(player);
         }
@@ -274,13 +306,31 @@ namespace SimGT
         public void Reposition(Entrant e)
         {
             if(e.Guided||e.done)return;
+            e.excursionTicks=e.ReturnSeconds=0;
             float s=e.car.s;
             if(!e.started)s=Min(-.5f,s);
             float d=road.At(s).line*.5f;
-            foreach(var q in field)if(q!=e&&!q.Guided&&Abs(road.Signed(q.car.s-s))<7)d=q.car.d>0?-2.5f:2.5f;
+            if(!noContact)
+                foreach(var q in field)if(q!=e&&!q.Guided&&Abs(road.Signed(q.car.s-s))<7)d=q.car.d>0?-2.5f:2.5f;
             e.car.Reset(s,d,0);
             e.Mark(Invalid.Reset);e.resets++;e.stuck=0;e.ai.Clear();e.cooldown=2.6f;
-            if(!OpenLaps)e.penalty+=3;
+            if(!OpenLaps)e.penalties.recoveries++;
+        }
+        // Count consecutive off-track simulation ticks. Total offTime is
+        // cumulative telemetry and would incorrectly add unrelated excursions.
+        // Pausing, watching replays and dropped render frames do not run a clock.
+        internal void TrackReturn(Entrant e){
+            const int grace=(int)(3f/Step+.5f),second=(int)(1f/Step+.5f);
+            var v=e.car;
+            if(!e.Human||guidanceLocked||e.crossingPit||e.cooldown>0||v.outside!=4||
+                road.InPitMouth(v.s,v.d,v.current)){
+                e.excursionTicks=e.ReturnSeconds=0;return;
+            }
+            if(v.airborne>0)return;
+            int elapsed=++e.excursionTicks-grace;
+            if(elapsed<0)return;
+            if(elapsed>=5*second)Reposition(e);
+            else e.ReturnSeconds=5-elapsed/second;
         }
         // Freeze the sector and its pre-crossing reference. The rolling lap
         // clock, a reset and the subsequent record commit cannot alter this card.
@@ -315,7 +365,15 @@ namespace SimGT
                         v.d*road.side>v.current.width+.1f&&v.GroundSpeed>0;
                     if(!e.crossingPit){e.wide=true;e.Mark(Invalid.Limits);}
                 }
-                if(v.impact>2.3f)e.Mark(Invalid.Barrier);
+                if(v.impact>2.3f){
+                    e.Mark(Invalid.Barrier);
+                    // Peak normal closing speed, never the vehicle's road
+                    // speed. A glancing rub does not require a pit stop.
+                    if(directing&&v.impact>9){
+                        e.InspectionSeconds=Max(e.InspectionSeconds,Clamp(2.4f+.32f*(v.impact-9),2.4f,7));
+                        e.booking=PitReason.Impact;
+                    }
+                }
             }else{e.crossingPit=false;e.Mark(Invalid.Service);}
             float origin=e.completed*road.length,stride=v.s-origin;
             if(e.sector==0&&stride>=road.sector1){
@@ -329,28 +387,32 @@ namespace SimGT
             if(e.sector!=2||stride<road.length)return;
             float finishAt=Crossing(origin+road.length);
             e.last=finishAt-e.lapStart;e.previous=e.invalid;
+            if(!e.lapIncident)e.safeLaps++;
             if(learning!=null&&e.invalid==Invalid.None)learning.results[e.id].clean++;
             Split(e,3,e.last-e.split1-e.split2,finishAt);
-            // A standing start past the control line covers a shorter first
-            // lap. Count it for the race, never for qualifying or lap records.
-            e.lastEligible=(!ShortGrid||e.completed>0)&&!e.assistedLap&&
-                (e.invalid==Invalid.None||Entrant.Incident(e.invalid));
-            if(e.lastEligible&&Entrant.Incident(e.invalid)&&(e.markedBest==0||e.last<e.markedBest))
+            // This point requires all three gates. An untimed run-up never
+            // arrives here. A standing start beyond the line is timed, but
+            // its shorter distance cannot set a clean record or ghost.
+            if(e.shortFirst&&e.previous==Invalid.None)e.previous=Invalid.ShortStart;
+            e.lastEligible=e.last>0&&float.IsFinite(e.last);
+            if(e.lastEligible&&e.previous!=Invalid.None&&(e.markedBest==0||e.last<e.markedBest))
                 e.markedBest=e.last;
-            if(e.lastEligible&&e.invalid==Invalid.None){
+            if(e.lastEligible&&e.previous==Invalid.None){
                 if(e.best==0||e.last<e.best)e.best=e.last;
                 if(e.best1==0||e.split1<e.best1)e.best1=e.split1;
                 if(e.best2==0||e.split2<e.best2)e.best2=e.split2;
                 if(e.best3==0||e.lastSplit<e.best3)e.best3=e.lastSplit;
             }
-            if(!OpenLaps&&e.wide)e.penalty+=2;
+            if(!OpenLaps&&e.wide)e.penalties.excursions++;
             e.wide=false;
             e.completed++;e.sector=0;e.lapStart=finishAt;e.BeginLap();
+            // The finish line also splits an in-lap from an out-lap.
+            if(e.Guided)e.Mark(Invalid.Service);
             if(v.spec.model.lapHybrid)v.kers.CrossLine();
             if(e==player)lapSerial++;
             e.ai.pace.Build(v,e.ai.skill);
             if(!OpenLaps&&e.completed>=laps){
-                if(NeedsPit&&e.stops==0)e.penalty+=60;
+                if(NeedsPit&&e.stops==0)e.penalties.missedStops++;
                 e.flagTime=finishAt;e.flagPlace=++Finishers;e.flagSpeed=v.Speed;
                 // A second car can cross in this same 1/240 s step
                 // but a fraction of a millisecond earlier.
@@ -391,7 +453,9 @@ namespace SimGT
             e.initial=v.d-v.current.lane;
             float entrySlope=(road.At(e.acquiredAt+1).lane-road.At(e.acquiredAt-1).lane)*.5f;
             e.heading=Clamp(Tan(WrapAngle(v.yaw-v.current.t.Angle))-entrySlope,-.31f,.31f);
-            e.pitV=Max(3,v.Speed);e.Mark(Invalid.Service);
+            e.pitV=Max(3,v.Speed);
+            e.approachSpeed=Max(PitSpeed,e.pitV);
+            e.Mark(Invalid.Service);
         }
         static bool UsesFastLane(Entrant e,Entrant parked)
         {
@@ -420,11 +484,13 @@ namespace SimGT
         {
             e.ai.PitConstraint();
             var v=e.car;
-            float rel=(v.s-e.station)+e.pitRemainder,goal=road.LaneLimit(rel);
+            float rel=(v.s-e.station)+e.pitRemainder;
+            float goal=road.PitTarget(rel,PitSpeed);
+            if(e.service==Service.Entry)goal=Min(goal,e.approachSpeed);
             float remain=e.stall-rel,arc=road.PitArc(rel),room=float.PositiveInfinity;
             float dist=road.PitArc(road.exit)-arc;
             bool waiting=e.service==Service.Exit&&!e.released;
-            if(waiting&&(e.released=CanRelease(e)))waiting=false;
+            if(waiting&&(e.released=noContact||CanRelease(e)))waiting=false;
             if(waiting)goal=0;
             // A car rejoining in a bend can brake while the next car is
             // still on the limiter. Open the gap progressively and keep
@@ -436,7 +502,7 @@ namespace SimGT
                 room=Min(room,Max(0,gap-5.55f));
                 goal=Min(goal,Max(0,target));
             }
-            foreach(var q in field){
+            if(!noContact)foreach(var q in field){
                 if(q==e||q.done)continue;
                 if(q.Guided){
                     float ahead=q.car.s-q.station;
@@ -457,16 +523,16 @@ namespace SimGT
                     float closing=q.car.GroundSpeed;
                     if(closing<8||raceDist<0)continue;
                     float arrival=raceDist/closing;
-                    float merge=(dist+16)/Max(waitAt>50?road.PitSpeed:goal,.1f);
+                    float merge=(dist+16)/Max(waitAt>50?PitSpeed:goal,.1f);
                     // A queue leaving the stop line on a long acceleration
                     // lane spends extra time accelerating to the limiter.
-                    if(waitAt>50)merge+=Sq(Max(0,road.PitSpeed-e.pitV))/(2*3.65f*road.PitSpeed);
+                    if(waitAt>50)merge+=Sq(Max(0,PitSpeed-e.pitV))/(2*3.65f*PitSpeed);
                     bool conflict=arrival<merge+1.32f&&arrival>merge-1.22f;
                     if(waitAt>50){
                         // The first conflict is at the beginning of the taper,
                         // not its end. Account for a passing car braking as it
                         // approaches T1, even if it has not yet lifted.
-                        float early=(dist-43)/road.PitSpeed;
+                        float early=(dist-43)/PitSpeed;
                         float swept=Max(closing*early*.54f,closing*early-5*Sq(early));
                         conflict=arrival<merge+2.15f&&raceDist+1.5f>swept;
                     }
@@ -481,7 +547,9 @@ namespace SimGT
                 // Trail off before the diagonal turn into a bay, then
                 // straighten the steering as the car comes onto its marks.
                 goal=Min(goal,Sqrt(Min(stop,67+8.96f*Max(0,remain-16))));
-                if(remain<.055f){
+                // Do not start wheel work while the car is still rolling.
+                // pitRemainder preserves sub-millimetre motion on late laps.
+                if(remain<=.0005f&&e.pitV<=.04f){
                     e.service=Service.Stop;e.boxTime=0;e.pitV=0;
                     e.energyBefore=v.Stored;e.delivered=0;
                     e.requested=Min(e.PlannedEnergy,Max(0,v.Capacity-e.energyBefore));
@@ -495,7 +563,7 @@ namespace SimGT
                 goal=0;
                 // Wheel service precedes the fuel connection. Only add the
                 // measured quantity, carrying its mass into the next stint.
-                if(!e.fitted&&e.boxTime>=e.WheelService){
+                if(!e.fitted&&e.boxTime>=e.FittingTime){
                     if(!e.keepSet)v.Fit(e.order);
                     e.fitted=true;
                 }
@@ -504,15 +572,31 @@ namespace SimGT
                     v.ServiceEnergy(e.energyBefore+e.delivered);
                 }
                 if(e.boxTime>=e.serviceTime){
-                    if(!e.keepSet||e.delivered>.01f)e.stops++;
+                    if(!e.keepSet||e.delivered>.01f||e.InspectionSeconds>0)e.stops++;
                     e.service=Service.Exit;e.manualTyres=false;e.skipSupply=false;
+                    e.InspectionSeconds=0;e.booking=PitReason.Manual;
+                    if(directing)e.keepSet=false;
                     e.energyAtReading=v.Stored;e.rangeAtReading=v.distance;
                     if(e==player)manualStrategy=false;
                     e.ai.pace.Build(v,e.ai.skill);
                 }
             }
-            e.pitV=Approach(e.pitV,goal,dt*(goal<e.pitV?8.9f:3.65f));
+            // The player may capture the lane extremely late at full
+            // speed. Give the cinematic assist exactly the braking distance
+            // left to the timing beam instead of snapping to the pit limit
+            // at the fork. Normal approaches stay within about one g.
+            float oldSpeed=e.pitV;
+            float brakeRate=Road.PitBraking;
+            if(rel<road.limitIn&&oldSpeed>PitSpeed){
+                float toLine=road.PitArc(road.limitIn)-arc-2.6f;
+                if(toLine>0)brakeRate=Max(brakeRate,(Sq(oldSpeed)-Sq(PitSpeed))/(2*toLine));
+                else goal=Min(goal,PitSpeed);
+            }
+            float accel=Clamp(1.52f+12.4f*v.spec.hp/v.Mass,2.48f,5.25f);
+            e.pitV=Approach(oldSpeed,goal,dt*(goal<oldSpeed?brakeRate:accel));
             e.pitV=Min(e.pitV,room/dt);
+            if(rel<road.limitOut&&road.PitArc(road.limitIn)-arc<=2.45f+e.pitV*dt)
+                e.pitV=Min(e.pitV,PitSpeed);
             float scale=v.current.laneScale;
             if(Abs(remain)<18){
                 float u=Sat((17.4f-Abs(remain))/16.5f);
@@ -552,12 +636,21 @@ namespace SimGT
                 v.pitch=slope.Dot(tangent);crossfall=-slope.Dot(tangent.Right);
             }
             if(e.blendLink)v.height+=e.drop*(1-Smooth((rel-e.acquiredAt)/e.blendLength));
-            v.roll=-crossfall;v.lateralG=0;v.longitudinalG=0;
+            v.roll=-crossfall;v.lateralG=Clamp(v.yawRate*e.pitV/G,-1,1);
+            float change=(e.pitV-oldSpeed)/dt;
+            v.longitudinalG=Clamp(change/G,-1.45f,.68f);
             v.steer=Clamp(Atan2(v.yawRate*v.spec.model.wheelbase,Max(.7f,e.pitV)),-.53f,.53f);
             v.displayedRack=SteeringDisplay.Follow(v.displayedRack,v.steer,v.spec.setup.driftControls,dt);
-            v.gear=e.pitV<12||v.spec.model.Gears==1?1:2;
-            v.rpm=Max(v.spec.model.Electric?0:981,e.pitV/v.spec.model.radius*v.spec.ratios[v.gear]*Rpm);
-            v.brake=e.InBox||e.pitV>goal+.01f?1:0;v.throttle=e.pitV<goal-.01f?.6f:0;
+            // No second-gear over-rev on a fast approach. Match the
+            // road-going drivetrain's gear range at the hand-off.
+            if(v.gear<1)v.gear=1;
+            while(v.gear<v.spec.model.Gears&&e.pitV>v.spec.SpeedInGear(v.gear,v.spec.peak*.95f))v.gear++;
+            while(v.gear>1&&e.pitV<v.spec.SpeedInGear(v.gear-1,v.spec.peak*.8f))v.gear--;
+            float rpm=e.pitV/v.spec.model.radius*v.spec.ratios[v.gear]*Rpm;
+            if(!v.spec.model.eCVT)v.rpm=Clamp(rpm,v.spec.model.Electric?0:981,v.spec.limit);
+            v.brake=e.InBox||e.pitV<.05f?1:Sat(-change/Road.PitBraking);
+            v.throttle=v.brake>.01f?0:Sat(.09f+.64f*change/accel);
+            if(v.spec.model.eCVT)v.HybridSpeed(e.pitV,v.throttle,dt);
             v.UpdateStopLight(dt);
             v.skid=v.rumble=v.roadNoise=v.impact=0;
             v.distance+=e.pitV*dt;v.outside=0;
@@ -595,28 +688,28 @@ namespace SimGT
         {
             var v=e.car;
             if((ticks+e.id*52)%(Weather.Evolving(sky)||NeedsPit?384:960)==1)e.ai.pace.Build(v,e.ai.skill);
-            if(e.done)return e.ai.Race(4*Step,e,field);
+            // Briefed local rivals release the stationary brake independently.
+            if(!rolling&&time<e.ai.Reaction)
+                return new Command{autoDriver=true,brake=.26f,directBrake=true};
+            if(e.done)return e.ai.Race(4*Step,e,field,noContact);
             if(e.started&&!OpenLaps&&(ticks-1)%60==0)PlanStint(e);
             // Fuel-only stops do not renew the tyres. Re-evaluate each
             // set on its own mileage, even after the mandatory stop.
             bool crew=directing&&e==player;
+            if(crew&&manualStrategy&&e.completed>cancelledStop)manualStrategy=false;
             if(NeedsPit&&e.started&&e.service==Service.None&&e.completed+1<laps&&
-               (e.stops==0&&(!crew||e.completed+2>=laps)&&e.completed+1>=e.pitLap||
+               (e.stops==0&&(!crew||!manualStrategy&&e.completed+2>=laps)&&e.completed+1>=e.pitLap||
                 (!crew||!manualStrategy&&!e.keepSet)&&ticks%120==1&&MoveStopForward(e))){
                 e.service=Service.Booked;
+                e.booking=e.InspectionSeconds>0?PitReason.Impact:e.stops==0?PitReason.Mandatory:PitReason.Tyres;
                 if(!e.manualTyres&&Weather.WetWeekend(sky))e.order=Suggested(e);
             }
             if(NeedsPit&&!e.manualTyres&&!e.keepSet&&Weather.Evolving(sky)&&e.service==Service.Booked&&ticks%120==1)
                 e.order=Suggested(e);
-            return e.ai.Race(4*Step,e,field);
+            return e.ai.Race(4*Step,e,field,noContact);
         }
         public void Stage(float throttle,float dt)
-        {
-            if(ticks!=0||rolling)return;
-            foreach(var e in field){
-                if(!OpenLaps)e.car.Stage(e==player&&!ComputerDriver?throttle:.78f+.025f*e.id,dt);
-            }
-        }
+            =>StageControls(new Command{throttle=throttle,directThrottle=true},dt);
         public void GridRain(float dt){
             if(paths==null||ticks!=0)return;
             foreach(var e in field)e.wipers.Move(dt,e.incomingWater,0);
@@ -639,6 +732,7 @@ namespace SimGT
             bool formation=Forming;
             ticks++;time=ticks*Step;
             paths?.Update(this);
+            if(!formation&&(ticks-1)%4==0)UpdateWake();
             if(!player.Human)guide=default;
             for(int i=0;i<field.Length;i++){
                 var e=field[i];var v=e.car;
@@ -685,18 +779,13 @@ namespace SimGT
                     }
                     if(computer&&((ticks-1)%4==0||e.done&&time-e.flagTime<2*Step))commands[i]=Auto(e);
                     if(!computer){
-                        if(guidanceLocked)input.keyboard=false;
+                        // A licence locks out driving aids in ApplyGuidance.
+                        // Device shaping stays identical on both sides of the exam.
 #if SIMGT_ONLINE
                         if(room!=null)commands[i]=i==0?input:room.Remote(i,this);
                         else
 #endif
                         commands[i]=ApplyGuidance(Handover(input));
-                        v.draft=0;
-                        foreach(var q in field){
-                            if(q==e||q.Guided||q.done)continue;
-                            float gap=road.Signed(q.car.s-v.s);
-                            if(gap>3&&gap<48)v.draft=Max(v.draft,(1-gap/48)*Sat(1-Abs(q.car.d-v.d)/2));
-                        }
                     }
                     if(constantSupplies){
                         // Preserve the exact starting weight/charge and any pit
@@ -723,8 +812,9 @@ namespace SimGT
                     }
                 }
                 Timing(e,oldS);
+                if(e.manualDriver)TrackReturn(e);
             }
-            for(int i=0;i<field.Length;i++){
+            if(!noContact)for(int i=0;i<field.Length;i++){
                 var a=field[i];
                 if(a.Guided||a.done||a.cooldown>0)continue;
                 for(int j=0;j<i;j++){

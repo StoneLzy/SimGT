@@ -119,7 +119,7 @@ namespace SimGT
             Expand(ref tyreStock,old,count,extras,1);
             Expand(ref driven,old,count,extras,1);Expand(ref registered,old,count,0,1);
             Expand(ref tunerRights,old,count,0,1);
-            for(int i=0;i<count;i++)tunerRights[i]&=DriftGarage.Includes(i)?3:1;
+            for(int i=0;i<count;i++)tunerRights[i]&=1|(DriftGarage.Includes(i)?2:0)|(Coachbuilder.HasAttack(i)?4:0);
             if(previous){
                 for(int j=0;j<Math.Min(old,count);j++)registered[j]=true;
                 credits=175000+Math.Min(240000,Math.Max(0,wins)*4000L);

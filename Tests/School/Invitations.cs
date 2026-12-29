@@ -35,12 +35,12 @@ static partial class SchoolProbe
             }
         }
         var groups=Championship.All;
-        Must(groups.Length==15+(all.Length>=49?1:0),"activation threshold");
+        Must(groups.Length==15+(all.Length>=49?1:0)+(all.Length>=63?1:0)+(all.Length>=67?1:0),"activation threshold");
         Must(selected<0||selected>=Championship.ToyotaClub&&selected<groups.Length,"invitation ID");
         for(int k=Championship.ToyotaClub;k<groups.Length;k++){
             var g=groups[k];
             Must(g.Invitation&&g.Count>=6&&g.Count<=8&&g.tracks.Distinct().Count()==4,"unique invitation rounds");
-            Must(g.models.All(id=>all[id].Competition==(k==Championship.InternationalGT)),"road/race mix");
+            Must(g.models.All(id=>all[id].Competition==(k==Championship.InternationalGT||k==Championship.Prototypes)),"road/race mix");
             for(int n=6;n<=g.Count;n++)foreach(int player in g.models.Take(n)){
                 var grid=EntryList.Roster(player,k,n);
                 Must(grid.SequenceEqual(new[]{player}.Concat(g.models.Take(n).Where(x=>x!=player))),"saved driver order");
@@ -49,6 +49,7 @@ static partial class SchoolProbe
             foreach(int player in g.models){
                 Setup own=Setup.Factory(player);
                 var roster=EntryList.Roster(player,k,g.Count);
+                Must(roster[0]==player&&roster.Distinct().Count()==g.Count&&roster.All(g.Allows),"eligible field");
                 float target=EntryList.Target(own,k);
                 Must(target==new Spec(own).PP,"entry target");
                 var pp=new float[g.Count];
@@ -95,7 +96,7 @@ static partial class SchoolProbe
                     false,g.Count,g.hours[r],k,dry,directing:true,rolling:formation%2==1,interval:formation%3);
                 s.BriefDrivers(971+k*4+r+trial*43);
                 if(!s.rolling)for(int i=0;i<180;i++)s.Stage(1,1f/60);
-                while(!s.Classified&&s.time<390*s.laps+212){
+                while(!s.Classified&&s.time<Tracks.LapWindow(road.length)*s.laps+212){
                     if(s.Ended)s.Classify(1);else s.StepOnce(default);
                 }
                 var field=s.field;

@@ -53,6 +53,7 @@ partial class Probe
         Check(hand.kers.energy==0&&hand.kers.recovered==0,"rear handbrake cannot charge");
         Check(maximum>.092f&&maximum<.101f,"electric torque limit");
         Console.WriteLine($"R18 deployment {first:F2} km/h, peak {peak/1000:F2} kW, regen {peakRegen/1000:F2} kW, shaft work out {outWork/1000:F1} kJ in {inWork/1000:F1} kJ, charged {charged/1000:F1} kJ, share {maximum:P2}");
+        HybridDriveChecks();
         Complete();
     }
 }

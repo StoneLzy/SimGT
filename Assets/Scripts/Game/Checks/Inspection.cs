@@ -12,6 +12,7 @@ namespace SimGT
     {
         string inspectionOutput,suite;
         float inspectionDt;
+        int inspectionSky;
         Command testDrive;
         int fails;
         IEnumerator Inspect(string folder){
@@ -26,7 +27,7 @@ namespace SimGT
             if(hdrTrial)rig.film.displayRange=pilot.displayRange=0;
             if(suite!="meter")RequestRange(hdrTrial);
             if(suite.StartsWith("hdr-"))suite=suite.Substring(4);
-            if(suite=="driftfilm"||suite=="laurels"||suite=="passing"||suite=="audiolab"||suite=="acoustics"||suite=="soundfilm"||suite=="lightfilm"||suite=="startfilm")mixCapture=rig.camera.gameObject.AddComponent<MixCapture>();
+            if(suite=="licencefilm"||suite=="driftfilm"||suite=="laurels"||suite=="passing"||suite=="audiolab"||suite=="acoustics"||suite=="soundfilm"||suite=="lightfilm"||suite=="startfilm")mixCapture=rig.camera.gameObject.AddComponent<MixCapture>();
             // Paired component tests compare identical subpixel locations.
             // Driving, photo, motion and performance checks use the real preset.
             if(suite is "aperture" or "sunpath" or "skyhours" or "focus" or "transport" or "reflectionAtlas" or "footprint" or "contactphase" or "suncontact" or "sunrange" or "cloudfield"
@@ -53,6 +54,7 @@ namespace SimGT
             }
             if(suite=="water"||suite=="waterclip")yield return GlassChecks(suite=="waterclip");
             if(suite=="startlens"||suite=="startfilm")yield return StartingChecks(suite=="startfilm");
+            if(suite=="countdownlens")yield return CountdownCameraChecks();
             if(suite=="brakekeys")yield return BrakeKeyChecks();
             if(suite=="gridpedal")yield return GridPedalChecks();
 #if SIMGT_ONLINE
@@ -61,12 +63,18 @@ namespace SimGT
 #endif
             if(suite=="gridlights")yield return GridLightChecks();
             if(suite=="fujiroad"||suite=="fujidusk")yield return FujiRoadChecks();
+            if(suite=="outlook44"||suite=="skyshort")yield return OutlookChecks();
+            if(suite=="skyrepeat")yield return OutlookRepeat();
+            if(suite=="academybooks")yield return AcademyBooks();
+            if(suite=="frontdrive"||suite=="frontsteady")yield return ContinuousFront(suite=="frontsteady");
+            if(suite=="meadow44")yield return MeadowChecks();
             if(suite=="turfseam")yield return TurfSeamChecks();
             if(suite=="showreel"||suite=="reelscout"||suite.StartsWith("reel-",StringComparison.Ordinal))yield return ShowreelChecks();
             if(suite is "betascout" or "betadrift")yield return BetaTrailerChecks();
             if(suite=="fins")yield return RearFinChecks();
             if(suite=="beamdrive"||suite=="duskdrive")yield return NightBeamDrive();
             if(suite=="panelstudy")yield return PanelStudy();
+            if(suite is "evolution" or "evo-detail" or "evo-track" or "evo-cabin" or "fleetmirrors" or "fleet44")yield return EvolutionChecks();
             if(suite=="atelier")yield return AtelierChecks();
             if(suite=="garageprint")yield return GaragePortraitChecks();
             if(suite=="platelook")yield return PlateStudy();
@@ -79,16 +87,27 @@ namespace SimGT
             if(suite=="finish"||suite=="latetape")yield return FlagChecks(suite=="latetape");
             if(suite=="team"||suite=="teamcup")yield return TeamChecks(suite=="teamcup");
             if(suite=="pad")yield return PadChecks();
+            if(suite=="menupad")yield return MenuPadChecks();
+            if(suite=="passghost")yield return PassGhostChecks();
+            if(suite=="pitwall")yield return CareerChecks();
+            if(suite=="teamtiming")yield return TeamTimingChecks();
             if(suite=="padatlas")yield return AtlasPadChecks();
+            if(suite=="licence"||suite=="licencefilm")yield return LicenceChecks();
             if(suite=="academy")yield return AcademyChecks();
+            if(suite=="studystart")yield return StudyStartChecks();
+            if(suite=="studyperf")yield return StudyPerfChecks();
+            if(suite=="ghostframe")yield return GhostFilmChecks();
             if(suite=="ghosts")yield return GuideChecks();
+            if(suite=="guidesync")yield return GuideSyncChecks();
             if(suite=="linecheck")yield return LineChecks();
             if(suite=="certificates")yield return CertificateChecks();
             if(suite=="formation")yield return FormationChecks();
             if(suite=="vault")yield return VaultChecks();
+            if(suite=="signals44")yield return SignalChecks();
             if(suite=="panel")yield return PanelChecks();
             if(suite=="adjustable")yield return LightCalibrationChecks();
             if(suite=="sdrlevel")yield return SdrLevelChecks();
+            if(suite=="sdrscan")yield return SdrScan();
             if(suite=="nameplates")yield return NameplateChecks();
             if(suite=="axle")yield return AxleChecks();
             if(suite=="wheelroll")yield return WheelRollChecks();
@@ -97,6 +116,7 @@ namespace SimGT
             if(suite=="aeroflow")yield return AeroFlowChecks();
             if(suite=="longlens")yield return LongLensChecks();
             if(suite=="telephoto")yield return TelephotoChecks();
+            if(suite is "replayangles" or "replaydistance" or "fujidistance")yield return ReplayAngleChecks();
             if(suite=="raintrace")yield return RainTraceChecks();
             if(suite=="lensfleet")yield return LensFleetChecks();
             if(suite=="tailshift")yield return LensFleetChecks(true);
@@ -108,6 +128,7 @@ namespace SimGT
             if(suite=="rainlight"||suite=="rainstreet"||suite=="rainmove")yield return RainLightChecks();
             if(suite=="wheels"||suite=="wheelpair")yield return WheelChecks();
             if(suite=="matched"||suite=="track60"||suite=="matchfast")yield return MatchedDrive();
+            if(suite=="ringbench")yield return RingBenchChecks();
             if(suite=="passbudget")yield return PassBudgetChecks();
             if(suite=="wetbudget")yield return WetPassChecks();
             if(suite=="skinsplit"||suite=="beamsplit")yield return CoachPassChecks();
@@ -135,7 +156,7 @@ namespace SimGT
             if(suite=="pitposts")yield return PitPostChecks();
             if(suite=="landcost"||suite=="wardcost")yield return LandscapeCost();
             if(suite=="airspeed")yield return AirCost();
-            if(suite=="landscape"||suite=="landatlas"||suite=="vergepass")yield return LandscapeChecks();
+            if(suite=="eifel44"||suite=="landscape"||suite=="landatlas"||suite=="vergepass")yield return LandscapeChecks();
             if(suite=="cloudfield")yield return CloudChecks();
             if(suite=="sunshadow")yield return CheckSunCache();
             if(suite=="solar"||suite=="solarstorm")yield return SolarChecks();
@@ -154,7 +175,10 @@ namespace SimGT
             if(suite=="metals")yield return MetalChecks();
             if(suite=="cards")yield return CardChecks();
             if(suite=="pitaccess")yield return PitControlTests();
+            if(suite=="pitcamera")yield return PitCameraChecks();
+            if(suite=="penalties")yield return PenaltyChecks();
             if(suite=="orbit")yield return OrbitChecks();
+            if(suite=="chase44")yield return ChaseChecks();
             if(suite=="assistance")yield return AssistanceChecks();
             if(suite=="uiflow"||suite=="uishots"||suite=="uirail"||suite=="uirailbase")yield return MenuFlowChecks();
             if(suite=="uitrace")yield return MenuStateChecks();
@@ -163,6 +187,7 @@ namespace SimGT
             if(suite=="atlas")yield return AtlasChecks();
             if(suite=="free")yield return FreeChecks();
             if(suite is "sunrange" or "sunfilm" or "suncontact" or "driftview" or "driftfilm" or "driftwake" or "smokefleet" or "photolens")yield return DriftPractice();
+            if(suite=="corners44")yield return CornerChecks();
             if(suite=="brakepreview")yield return BrakeGuideChecks();
             if(suite=="dialogs"||suite=="quitdialog")yield return DialogChecks();
             yield return AdditionalChecks();
@@ -261,6 +286,12 @@ namespace SimGT
             for(int j=0;j<maximum&&page!=target;j++)yield return null;
             Verify(page==target,"arrived at "+target);
         }
+        IEnumerator WaitStudy(){
+            yield return WaitPage(Page.Run,1500);
+            if(page!=Page.Run)yield break;
+            Verify(studyWaiting,"study is staged until a new button press");
+            StartStudyCountdown();
+        }
         IEnumerator EventInspections(){
             inspectionDt=1/60f;
             pilot.plan=new WeekendPlan{laps=1};
@@ -330,7 +361,10 @@ namespace SimGT
         }
         IEnumerator InstrumentChecks(){
             pilot.view=0;pilot.guide=false;pilot.showInputs=true;pilot.mapView=0;
-            ChangeCar(5);pilot.plan=new WeekendPlan{course=2,mode=Discipline.TimeTrial};
+            // Timing trials now approach the line from the final corner.
+            // Use a stationary run so an unsteered input exercises the
+            // clock and both pedals on the straight before turn one.
+            ChangeCar(5);pilot.plan=new WeekendPlan{course=2,mode=Discipline.Free,freeFly=false};
             StartWeekend();yield return WaitPage(Page.Run);
             testDrive=new Command{throttle=1};
             inspectionDt=.08f;

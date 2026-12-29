@@ -6,10 +6,13 @@ Shader "SimGT/PanelOutput"
         CGINCLUDE
         #include "UnityCG.cginc"
         sampler2D _MainTex;
-        float _Paper, _SceneGain;
+        float _Paper, _SceneGain, _LinearScale;
         float4 _Calibration, _Viewport, _SdrRange;
 
         float4 EncodeNits(float3 nits){
+            // Linear FP16 Windows displays use 80 nits per scRGB unit.
+            // Only packed HDR10 needs the Rec.2020 matrix and ST 2084.
+            if(_LinearScale>0.)return float4(nits*_LinearScale,1);
             float3 c=mul(float3x3(.6274039,.3292830,.0433131,.0690973,.9195404,.0113623,
                     .0163914,.0880133,.8955953),nits);
             float3 p=pow(saturate(c/10000.),2610./16384.);
@@ -24,7 +27,13 @@ Shader "SimGT/PanelOutput"
         float4 PresentSDR(v2f_img i):SV_Target{
             float3 c=saturate(tex2D(_MainTex,i.uv).rgb);
             float peak=max(c.r,max(c.g,c.b));
-            return float4(c*(_SdrRange.x/(1.+_SdrRange.y*peak)),1.);
+            c*=_SdrRange.x/(1.+_SdrRange.y*peak);
+            if(_SdrRange.z>.5){
+                // IEC sRGB OETF. The toe is important for dark graphics.
+                float3 high=1.055*pow(c,1./2.4)-.055;
+                c=lerp(12.92*c,high,step(.0031308,c));
+            }
+            return float4(c,1.);
         }
         // Express the exposed track in units of one HUD white before
         // IMGUI alpha blending. Never saturate an extended linear primary.
@@ -45,15 +54,19 @@ Shader "SimGT/PanelOutput"
             float3 nits=paper*_Paper;
             if (xy.x>=1032. && xy.x<1782.) {
                 float u=(xy.x-1032.)/750.;
-                if (xy.y>=307. && xy.y<397.) {
+                if (xy.y>=302. && xy.y<363.) {
                     // Equal diffuse steps for the paper-white judgement.
                     float t=floor(u*6.);
                     float level=t<1.?.02:t<2.?.09:t<3.?.18:t<4.?.40:t<5.?.75:1.;
                     nits=(_Paper*level).xxx;
-                } else if (xy.y>=482. && xy.y<606.) {
+                } else if (xy.y>=415. && xy.y<518.) {
                     // Real game fonts applied at independently set HUD white.
                     nits=paper*_Calibration.x;
-                } else if (xy.y>=703. && xy.y<774.) {
+                } else if (xy.y>=606. && xy.y<666.) {
+                    float t=floor(u*7.);
+                    float level=t<1.?.025:t<2.?.055:t<3.?.11:t<4.?.18:t<5.?.38:t<6.?.68:1.;
+                    nits=(_Calibration.z*level).xxx;
+                } else if (xy.y>=748. && xy.y<799.) {
                     float t=floor(u*5.);
                     float level=t<1.?.25:t<2.?.50:t<3.?.75:t<4.?.90:1.;
                     if(abs(frac(u*5.)-.5)<.325)nits=(_Calibration.y*level).xxx;

@@ -179,23 +179,42 @@ class Phillip(Continental):
         l.box(m,0,0,6.02,.151,.147,5.167,steel)
         l.beam(m,(0,0,8.58),(1.98,0,8.92),.138,.127,alloy)
         l.box(m,2,0,8.92,.694,.382,.207,alloy)
-    for s,x in [(-5,-9.02),(29,-8.775)]:
+    exit_x=-8.775
+    for s,x in [(-5,-9.02),(29,exit_x)]:
         l=self.frame(s,x)
         l.box(m,0,0,2.924,.176,.23,5.854,alloy)
         l.box(m,0,0,4.807,.781,.658,2.12,black)
         for i,col in enumerate([0x00b286,0x583332,0x62302d]):
             l.tube(m,(0,-.277,4.193+i*.661),(0,-.46,4.193+i*.661),.247,col,16)
-    # A stone kerb, painted opening and two round 40 boards at the blend.
+    # Keep both timing lines fixed. Face the exit panels towards drivers,
+    # with the right one mounted ahead of the signal mast at the same gate.
     paint=self.part('Pit speed line','Mark','Pit lane')
     for si in (-697,29):
         x=self.pit[si]
         self.stripe(paint,si-.13,si+.13,x,5.47,ivory,.022)
         for off in (-2.98,2.98):
-            l=self.frame(si,x+off)
+            release=si==29
+            if release and off>0:
+                l=self.frame(si,exit_x)
+                for z in (.45,1.04):
+                    l.box(m,0,-.122,z,.517,.046,.065,alloy)
+                l.o-=l.f*.196
+            else:
+                l=self.frame(si,x+off)
+                if release:
+                    for foot in (-.32,.32):
+                        l.box(m,foot,0,.036,.17,.34,.1,carbon)
+                        l.box(m,foot,0,.15,.063,.07,.21,steel)
             l.box(m,0,0,.746,1.01,.12,1.06,white)
-            for depth,radius,col in [(.072,.428,red),(.083,.352,white)]:
+            for depth,radius,col in [(.072,.428,grey if release else red),(.083,.409 if release else .352,white)]:
                 l.tube(m,(0,-depth,.763),(0,-depth-.008,.763),radius,col,22)
-            m.label('40',l(0,-.101,.756),l.r*.501,Z*.302,carbon,False)
+            m.label('40',l(0,-.101,.756),l.r*.501,Z*.302,0x8d9393 if release else carbon,False)
+            if release:
+                along,across=norm(l.r+Z),norm(Z-l.r)
+                for j in range(-2,3):
+                    d=j*.069
+                    extent=math.sqrt(.419**2-d*d)
+                    m.plane(l(0,-.114,.763)+across*d,along*(2*extent),across*.034,carbon)
     m.bake();lane.bake();g.bake();paint.bake()
     self.service()
  def stands(self):

@@ -35,7 +35,28 @@ namespace SimGT
         }
         void OnPostRender(){edges.Restore(lens);}
         internal readonly ColourVolume response=new();
-        void OutputMode(float limit){response.Bind(film,exterior&&art==0,limit);}
+        void OutputMode(float limit){response.Bind(film,exterior&&art==0,limit,DiffuseWhite);}
+        // Only the floating mirror uses this surround. Keep the glass and
+        // field of view fixed, reserving extra space outside for the shell.
+        const float MirrorMargin=16f/116f;
+        internal void DrawMirror(Rect bounds,RenderTexture feed,float alpha){
+            if(!feed||alpha<=0)return;
+            float pad=bounds.height*MirrorMargin;
+            if(!film||!processing){
+                Color old=GUI.color;
+                float edge=pad*.46f;
+                GUI.color=new Color(.014f,.018f,.024f,alpha);
+                GUI.DrawTexture(new Rect(bounds.x-edge,bounds.y-edge,bounds.width+2*edge,bounds.height+2*edge),
+                    Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,Color.white,0,edge*1.5f);
+                GUI.color=new Color(1,1,1,alpha);
+                GUI.DrawTextureWithTexCoords(bounds,feed,new Rect(1,0,-1,1));
+                GUI.color=old;
+                return;
+            }
+            film.SetFloat("_MirrorBlend",alpha);
+            film.SetVector("_GlassSize",new Vector4(bounds.width,bounds.height,pad,116f/bounds.height));
+            Graphics.DrawTexture(new Rect(bounds.x-pad,bounds.y-pad,bounds.width+2*pad,bounds.height+2*pad),feed,film,18);
+        }
         RenderTexture meter,history,next,histogram;
         ComputeShader measure;
         int measurePass;
@@ -107,7 +128,8 @@ namespace SimGT
         public float bloom=.079f, vignette=.264f, contrast=.096f;
         public Color tint=Color.white;
         public int quality=2,art,displayRange=Pilot.StandardRange;
-        internal int preferredPeak;
+        internal int preferredPeak,preferredScene;
+        internal int DiffuseWhite=>HdrLevels.Track(displayRange,preferredScene);
         internal float Headroom{get;private set;}=1;
         internal bool exportPhoto,sampleOutput;
         internal Texture2D exported;
@@ -117,9 +139,9 @@ namespace SimGT
         internal string outputEncoding;
         float DisplayLimit(){
             if(Application.isEditor||art!=0||!exterior||displayRange==1)return 1;
-            var screen=HDROutputSettings.main;
-            if(!screen.active||!screen.automaticHDRTonemapping)return 1;
-            return Mathf.Clamp(HdrLevels.Peak(displayRange,preferredPeak)/HdrLevels.SceneWhite,1,6.25f);
+            if(!PanelOutput.UsesHDR)return 1;
+            int white=DiffuseWhite;
+            return Mathf.Clamp(HdrLevels.Peak(displayRange,preferredPeak,white)/(float)white,1,6.25f);
         }
         internal void ColourTest(Texture src,RenderTexture dst,float limit,bool analytic){
             response.Bind(film,!analytic,limit);
@@ -248,7 +270,7 @@ namespace SimGT
                 // world-space round trip at several kilometres of offset.
                 var now=Matrix4x4.TRS(orientation*(car.hull.position-eye),
                     orientation*car.hull.rotation,Vector3.one);
-                if(ready&&(cam.cullingMask&(1<<car.root.layer))!=0){
+                if(ready&&car.passage==0&&(cam.cullingMask&(1<<car.root.layer))!=0){
                     var m=car.model;
                     var box=car.MotionBounds;
                     var centre=box.center;
@@ -419,6 +441,7 @@ namespace SimGT
             film.SetFloat("_Exposure",exposure);
             film.SetFloat("_BloomPower",bloom);
             film.SetFloat("_RainView",rain);
+            film.SetFloat("_GuideVisible",edges.guide?1:0);
             Velocity();
             film.SetVector("_Finish",new Vector4(tint.r,tint.g,tint.b,vignette));
             film.SetVector("_FilmControls",new Vector4(saturation,contrast,.0032f,focalDistance));

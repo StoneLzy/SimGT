@@ -31,8 +31,8 @@ namespace SimGT
             caseTab=0;
             // Preserve sorting between visits. If another garage action has moved
             // the player outside the remembered filters, reveal that VIN again.
-            if(caseMake!=null&&!caseMake.Includes(pilot.ChassisOf(GarageRow)))caseMake=null;
-            if(caseClass!=null&&!caseClass.Includes(pilot.ChassisOf(GarageRow)))caseClass=null;
+            if(caseMake!=null&&!caseMake.Matches(pilot.ChassisOf(GarageRow)))caseMake=null;
+            if(caseClass!=null&&!caseClass.Matches(pilot.ChassisOf(GarageRow)))caseClass=null;
             if(!pilot.Owned(GarageRow))caseScope=1;
             RebuildGarageIndex();
         }
@@ -68,8 +68,8 @@ namespace SimGT
             for(int r=0;r<pilot.slots.Length;r++){
                 if(!EligibleRow(r)||caseScope==0&&!pilot.Owned(r))continue;
                 int car=pilot.ChassisOf(r);
-                if(caseClass!=null&&!caseClass.Includes(car))continue;
-                if(caseMake!=null&&!caseMake.Includes(car))continue;
+                if(caseClass!=null&&!caseClass.Matches(car))continue;
+                if(caseMake!=null&&!caseMake.Matches(car))continue;
                 if(caseOrder==1||caseOrder==2)CardRating(false,r);
                 caseRows.Add(r);
             }
@@ -125,7 +125,7 @@ namespace SimGT
             for(int r=0;r<pilot.slots.Length;r++){
                 if(!EligibleRow(r)||caseScope==0&&!pilot.Owned(r))continue;
                 int id=pilot.ChassisOf(r);
-                if(other!=null&&!other.Includes(id)||shelf!=null&&!shelf.Includes(id))continue;
+                if(other!=null&&!other.Matches(id)||shelf!=null&&!shelf.Matches(id))continue;
                 n++;
             }
             return n;
@@ -253,6 +253,7 @@ namespace SimGT
                 }
             }
             if(caseTab!=0)KeyHint(269,1013,controls.withPad?"LB RB":"Q  E","切换筛选",78);
+            KeyHint(508,1013,controls.withPad?"X":"R",caseTab!=0?"返回列表":"返回车库",52);
             Type(caseRows.Count+" 辆",1497,105,91,68,20,cloud,Face.CN,Align.C);
             Foot();
         }

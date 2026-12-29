@@ -41,12 +41,12 @@ namespace SimGT
                 if(PitClick(SupplyTile(e.CanChooseTyres,1)))SupplyChoice(false,false);
             }else if(e.Fuelling&&PitClick(CutTile))PitRequest();
         }
-        void PitChip(Rect rect,string label,bool chosen,bool enabled){
+        void PitChip(Rect rect,string label,bool chosen,bool enabled,string shortcut=null){
             bool hot=enabled&&PitPoint(rect);
             float x=rect.x,y=rect.y,w=rect.width,h=rect.height;
             Panel(x,y,w,h,h*.5f,chosen?porcelain:Snow(hot?.23f:.083f));
             Rim(x,y,w,h,h*.5f,hot?ice:Snow(chosen?.34f:.12f),hot?2.4f:1.3f);
-            Type(label,x,y-1,w,h,19.8f,chosen?carbon:frost,Face.Medium,Align.C);
+            ButtonCaption(x,y,w,h,label,20,chosen?carbon:frost,Face.Medium,chosen,false,shortcut);
         }
         void TyreChips(Entrant e){
             PitChip(TyreTile(0),"不换胎",e.keepSet,true);
@@ -79,14 +79,22 @@ namespace SimGT
                 Banner("进站辅助    "+range+" m     /     "+StopLabel(e),ice,240);
                 return;
             }
-            if(e.service==Service.Exit){Banner("自动驶出维修区",ice,221);return;}
+            var road=race.road;
+            float station=e.car.s-e.station;
+            int ToLine(float at)=>Mathf.Max(0,Mathf.CeilToInt(road.PitArc(at)-road.PitArc(station)));
+            if(e.service==Service.Exit){
+                string message=station<road.limitOut?
+                    "限速 "+race.PitLabel+"    ·    距解除限速 "+ToLine(road.limitOut)+" m":
+                    "已解除限速    ·    自动汇入赛道";
+                Banner(message,ice,221);return;
+            }
             bool entry=e.CanChooseTyres;
             bool electric=e.car.spec.model.Electric;
             string unit=electric?" %":" L";
             bool fill=e.Fuelling,cut=e.supplyStopped;
             string key=controls.withPad?"A":"P";
             string action=entry?"选择轮胎":cut?"结束补给":fill?electric?"正在补电":"正在加油":
-                e.keepSet?"保留原胎":"正在换胎";
+                e.Inspecting?"碰撞检修":e.keepSet?"保留原胎":"正在换胎";
             string compound=e.keepSet?"保留原胎":Tyres[(int)e.order];
             float x=entry?539:579,w=entry?842:762,h=entry?201:151;
             float y=204;
@@ -97,10 +105,10 @@ namespace SimGT
             Type(action,left+53,y+5,153,46,22.5f,frost,Face.Medium);
             Type(fill||cut?"+"+e.delivered.ToString("F1")+unit:compound,left+197,y+6,161,44,20.5f,pearl,Face.Medium);
             if(entry){
-                float dist=race.road.PitArc(e.stall)-race.road.PitArc(e.car.s-e.station);
-                string hint=controls.withPad?"方向键左右":"Q / E";
-                Type(hint+"   选胎     ·     距停车位  "+Mathf.Max(0,Mathf.CeilToInt(dist))+" m",
-                    961,y+7,394,44,18.4f,pearl,Face.Medium,Align.R);
+                string hint=controls.withPad?"方向键左右选胎":"Q / E 选胎";
+                string info=station<road.limitIn?"距限速线 "+ToLine(road.limitIn)+" m":"距车位 "+ToLine(e.stall)+" m";
+                string guide=hint+"    ·    "+info+"    ·    "+race.PitLabel;
+                Type(guide,916,y+7,439,44,FitLabel(guide,18,432,Face.Medium),pearl,Face.Medium,Align.R);
                 TyreChips(e);
                 Box(562,322,795,1,Snow(.139f));
             }else{
@@ -114,9 +122,9 @@ namespace SimGT
             if(race.demo||cut){
                 Type(StopLabel(e),left+233,line,443,51,19.8f,pearl,Face.Medium,Align.R);
             }else if(fill){
-                PitChip(CutTile,"[ "+key+" ]     "+(electric?"停止补电":"停止加油"),false,true);
+                PitChip(CutTile,electric?"停止补电":"停止加油",false,true,key);
             }else{
-                Type("[ "+key+" ]   切换",left+208,line-1,(entry?214:140),55,17.9f,pearl,Face.Medium,Align.C);
+                ButtonCaption(left+208,line-1,entry?214:140,55,"切换",18,pearl,Face.Medium,false,false,key);
                 var r=SupplyTile(entry,0);
                 PitChip(r,e.energyOrder>0&&e.energyOrder<e.car.Capacity&&!e.skipSupply?
                     FuelLabel(e):electric?"充满":"加满",e.PlannedEnergy>0,true);

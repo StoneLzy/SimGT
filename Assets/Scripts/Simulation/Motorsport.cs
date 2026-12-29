@@ -15,7 +15,8 @@ namespace SimGT
         public readonly DayPart[] hours;
         public readonly int[] laps;
         public bool Open=>models.Length==0;
-        public int Count=>Open?8:models.Length;
+        // The selectable car list may be larger than the eight timing slots.
+        public int Count=>Open?8:Math.Min(8,models.Length);
         public bool Allows(int car)=>car>=0&&car<Model.All.Length&&(Open||Array.IndexOf(models,car)>=0);
         Championship(string title,string category,int pp,int[] list,int[] track,int[] laps,Sky[] weather,DayPart[] hours){
             this.title=title;this.category=category;target=pp;models=list;tracks=track;
@@ -97,7 +98,11 @@ namespace SimGT
             var ids=new int[size];ids[0]=car;
             if(!group.Open){
                 int j=1;
-                for(int i=0;i<size;i++)if(group.models[i]!=car)ids[j++]=group.models[i];
+                // Keep the original registered field in the same order. A
+                // newly selectable car beyond the grid cap brings in the
+                // preceding seven eligible rivals, never an extra driver.
+                int offset=Math.Max(0,Array.IndexOf(group.models,car)+1-size);
+                for(int i=offset;i<offset+size;i++)if(group.models[i]!=car)ids[j++]=group.models[i];
                 return ids;
             }
             var model=Model.All[car];
@@ -114,14 +119,18 @@ namespace SimGT
             }
             return ids;
         }
-        public static float Target(Setup setup,int cup,int preferredDry=-1){
+        public static float Target(Setup setup,int cup,int preferredDry=-1)
+            =>Target(setup,cup,preferredDry,out _);
+        internal static float Target(Setup setup,int cup,int preferredDry,out Spec entry){
+            entry=null;
             var group=Championship.Get(cup);
             if(!group.Open&&cup<10)return group.target;
             var dry=setup.Copy();
             if(Compound.All[dry.tyre].rain)
                 dry.tyre=group.Invitation&&(uint)preferredDry<Compound.All.Length&&!Compound.All[preferredDry].rain?
                     preferredDry:Setup.Factory(dry.car).tyre;
-            float value=new Spec(dry).PP;
+            entry=new Spec(dry);
+            float value=entry.PP;
             // The historic field includes a 34 PS Beetle. Homologate the
             // opposition once at sign-on, never by a driver's race position.
             return group.Open||group.Invitation?value:Clamp(value+4,group.target-43,group.target);
@@ -159,6 +168,21 @@ namespace SimGT
             float pp=catalogue[cell];
             if(pp==0)catalogue[cell]=pp=new Spec(Build(model,stage,step,cut)).PP;
             return pp;
+        }
+        // At compact-car outputs a similar PP can hide a large launch
+        // advantage. Compare the two legal dry builds once at sign-on.
+        // A bounded ECU cut only partly closes the larger of the power /
+        // weight and standing quarter-mile gaps. Keep the roster intact.
+        internal static void MatchCompact(Setup rival,Spec entry,float aim){
+            if(aim>=460||entry.model.Competition||Model.All[rival.car].Competition||rival.powerCut>0)return;
+            float ratio=entry.hp/entry.mass;
+            float weight=Smooth((460-aim)/40)*Smooth((.110f-ratio)/.020f);
+            if(weight<=0)return;
+            var candidate=new Spec(rival);
+            float excess=1-1.015f*ratio*candidate.mass/candidate.hp;
+            float launch=1-candidate.Test.quarter/entry.Test.quarter;
+            float margin=Max(excess,2.1f*launch);
+            rival.powerCut=Limit((int)Round(84*margin*weight),0,22);
         }
         public static Setup Opponent(int model,int id,float target,Sky sky,int cup=0){
             int stage=0,tyre=0,cut=-1;

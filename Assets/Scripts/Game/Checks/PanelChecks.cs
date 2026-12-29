@@ -13,6 +13,68 @@ namespace SimGT
                 Box(416+i*136,522,136,100,Color.white);
                 Box(416+i*136,522,136,100,A(c,.5f));
             }
+            if(suite!="sdrscan")return;
+            // Three independent UI paths: tinted IMGUI quads, curved
+            // controls and the custom shader used for thumbnails / licences.
+            for(int i=0;i<brightnessSteps.Length;i++){
+                byte g=brightnessSteps[i];
+                Color c=new Color32(g,g,g,255);
+                float x=428+i*76;
+                Box(x,656,76,52,c);
+                Panel(x,712,76,52,6,c);
+                Photo(Texture2D.whiteTexture,x,768,76,52,c);
+                Box(x,824,76,52,Color.black);
+                Box(x,824,76,52,A(c,.5f));
+            }
+        }
+        IEnumerator SdrScan(){
+            if(!Pilot.Trial)yield break;
+            FramePacer.Set(60);OpenSettings();optionTab=1;
+            yield return WaitFrames(45);
+            var d=HDROutputSettings.main;
+            Debug.Log($"SDR TEST {SystemInfo.graphicsDeviceType} {QualitySettings.activeColorSpace} display {d.graphicsFormat} auto {d.active} conversion {Display.main.requiresSrgbBlitToBackbuffer} {Screen.width}x{Screen.height}");
+            Verify(!d.active,"SDR scan is on an SDR display path");
+            if(d.active)yield break;
+            swatches=true;
+            var previous=new byte[brightnessSteps.Length*4];
+            bool levels=true;
+            int error=0,worst=0;
+            for(int n=Pilot.MinSdr;n<=Pilot.MaxSdr;n+=2){
+                pilot.sdrBrightness=n;
+                yield return WaitFrames(3);
+                yield return new WaitForEndOfFrame();
+                var image=ScreenCapture.CaptureScreenshotAsTexture();
+                try{
+                    if(n==60||n==98||n==100||n==102||n==120||n==140)
+                        System.IO.File.WriteAllBytes(System.IO.Path.Combine(inspectionOutput,"SDR-"+n+".png"),image.EncodeToPNG());
+                    var data=image.GetPixels32();
+                    int mid=0,round=0,plate=0,blend=0;
+                    for(int row=0;row<4;row++)for(int i=0;i<brightnessSteps.Length;i++){
+                        int px=Mathf.RoundToInt(x0+unit*(466+76*i));
+                        int py=image.height-1-Mathf.RoundToInt(y0+unit*(682+56*row));
+                        var pixel=data[py*image.width+px];
+                        int at=row*brightnessSteps.Length+i;
+                        if(n>Pilot.MinSdr&&pixel.r+1<previous[at])levels=false;
+                        if(i==7){
+                            switch(row){case 0:mid=pixel.r;break;case 1:round=pixel.r;break;case 2:plate=pixel.r;break;case 3:blend=pixel.r;break;}
+                            if(row==0&&n>Pilot.MinSdr&&pixel.r<=previous[at])levels=false;
+                        }
+                        previous[at]=pixel.r;
+                        float v=Mathf.GammaToLinearSpace(brightnessSteps[i]/255f)*(row==3?.5f:1);
+                        float stop=(n-100)/100f;
+                        float gain=Mathf.Pow(2,3*stop),white=1+Mathf.Min(0,stop*.5f);
+                        float value=v*gain/(1-v+v*gain/white);
+                        int reference=Mathf.RoundToInt(255*Mathf.LinearToGammaSpace(value));
+                        int delta=Mathf.Max(Mathf.Abs(reference-pixel.r),Mathf.Max(Mathf.Abs(reference-pixel.g),Mathf.Abs(reference-pixel.b)));
+                        if(delta>error){error=delta;worst=n;}
+                    }
+                    Debug.Log($"SDR SWATCH {n} image {mid} panel {round} photo {plate} alpha {blend}");
+                }finally{VFX.Drop(image);}
+            }
+            Verify(levels,"brightness monotone on 41 slider settings");
+            Verify(error<=3,$"SDR reference over 2296 samples. Largest error {error} at {worst}%");
+            swatches=false;pilot.sdrBrightness=100;
+            yield return Expose("Neutral",6);
         }
         IEnumerator SdrLevelChecks(){
             if(!Pilot.Trial)yield break;
@@ -30,8 +92,8 @@ namespace SimGT
                     pilot.sdrBrightness=n;
                     yield return Expose(key+(reset?"-Reset":"-"+n),5);
                     var active=PanelOutput.latest;
-                    bool expected=hdr||n!=100;
-                    Verify(expected?active&&active.scene&&active.pqScene==hdr:!active&&!panelCamera.scene,
+                    bool expected=PanelOutput.UsesHDR||PanelOutput.NeedsSDR(n);
+                    Verify(expected?active&&active.scene&&(active.signal!=PanelOutput.Output.Standard)==hdr:!active&&!panelCamera.scene,
                         $"correct target {key} {n} hdr {hdr}");
                 }
             }
@@ -86,7 +148,7 @@ namespace SimGT
         IEnumerator LightCalibrationChecks(){
             if(!Pilot.Trial)yield break;
             var display=HDROutputSettings.main;
-            if(!PanelOutput.UsesPQ){
+            if(!PanelOutput.UsesHDR){
                 OpenSettings();optionTab=1;
                 yield return Expose("CalibrationSDR",45);
                 CalibrateHDR();
@@ -95,13 +157,13 @@ namespace SimGT
                 if(!display.available)yield break;
                 RequestRange(true);yield return WaitFrames(38);
             }
-            Verify(PanelOutput.UsesPQ,"PQ calibration on a real HDR output");
-            if(!PanelOutput.UsesPQ)yield break;
+            Verify(PanelOutput.UsesHDR,"PQ calibration on a real HDR output");
+            if(!PanelOutput.UsesHDR)yield break;
             var legacy=JsonUtility.FromJson<Pilot>("{\"version\":9,\"exposure\":127,\"quality\":2,\"displayRange\":2}");
             legacy.Validate();
             Verify(legacy.exposure==127&&legacy.quality==2&&legacy.displayRange==2&&
                 legacy.hdrPaper==0&&legacy.hdrMeter==0&&legacy.hdrHighPeak==0,"existing settings and adaptive defaults");
-            Debug.Log($"HDR LEVELS {HdrLevels.SceneWhite} {MenuWhite} {HUDWhite} {HdrLevels.Peak(0,0)} {HdrLevels.Peak(2,0)}");
+            Debug.Log($"HDR LEVELS {HdrLevels.SystemWhite} {MenuWhite} {HUDWhite} tracks {HdrLevels.Track(0,0)} {HdrLevels.Track(2,0)} peaks {HdrLevels.Peak(0,0,HdrLevels.Track(0,0))} {HdrLevels.Peak(2,0,HdrLevels.Track(2,0))}");
             const int press=16,cancel=32,down=512,left=1024,right=2048;
             var pad=TrialDevice<UnityEngine.InputSystem.Gamepad>("XboxGamepadMacOSNative");
             if(pad==null){Verify(false,"calibration pad layout");yield break;}
@@ -126,34 +188,35 @@ namespace SimGT
                 Verify(pilot.displayRange==2,"Xbox selects high brightness HDR");
                 yield return Tap(press);
                 yield return Expose("Calibration",22);
-                Verify(calibrating&&old.Count==6,"Xbox opens calibration");
+                Verify(calibrating&&old.Count==7,"Xbox opens calibration");
                 if(!calibrating)yield break;
-                int paper=previewPaper,meter=previewHUD,peak=previewPeak;
+                int paper=previewPaper,meter=previewHUD,scene=previewScene,peak=previewPeak;
                 yield return Tap(left);yield return Tap(down);yield return Tap(right);
                 yield return Tap(down);yield return Tap(left);
-                Verify(previewPaper==paper-5&&previewHUD==meter+5&&previewPeak==peak-20,"Xbox controls all three targets");
+                yield return Tap(down);yield return Tap(left);
+                Verify(previewPaper==paper-5&&previewHUD==meter+5&&previewScene==scene-5&&previewPeak==peak-20,"Xbox controls all four targets");
                 yield return Tap(cancel);yield return WaitFrames(18);
                 Verify(!calibrating&&pilot.hdrPaper==0&&pilot.hdrMeter==0&&pilot.hdrHighPeak==0&&page==Page.Setup,"B cancels pending values");
                 yield return Tap(press);yield return WaitFrames(12);
                 if(!calibrating){Verify(false,"return to calibration button");yield break;}
-                previewPaper=80;previewHUD=150;previewPeak=400;
+                previewPaper=80;previewHUD=150;previewScene=210;previewPeak=400;
                 yield return Expose("Custom",14);
-                yield return Tap(down);yield return Tap(down);yield return Tap(down);
+                yield return Tap(down);yield return Tap(down);yield return Tap(down);yield return Tap(down);
                 // The nearest action is reset. Move to save explicitly.
-                if(selected==3)yield return Tap(right);
+                if(selected==4)yield return Tap(right);
                 yield return Tap(press);yield return WaitFrames(16);
                 var copy=JsonUtility.FromJson<Pilot>(JsonUtility.ToJson(pilot));copy.Validate();
-                Verify(!calibrating&&copy.hdrPaper==80&&copy.hdrMeter==150&&copy.hdrHighPeak==400&&copy.hdrAutoPeak==0,
+                Verify(!calibrating&&copy.hdrPaper==80&&copy.hdrMeter==150&&copy.hdrHighScene==210&&copy.hdrAutoScene==0&&copy.hdrHighPeak==400&&copy.hdrAutoPeak==0,
                     "Xbox saves independent paper, instruments and upper range");
                 if(calibrating)yield break;
                 yield return Tap(press);yield return WaitFrames(12);
-                yield return Tap(down);yield return Tap(down);yield return Tap(down);
-                if(selected==4)yield return Tap(left);
+                yield return Tap(down);yield return Tap(down);yield return Tap(down);yield return Tap(down);
+                if(selected==5)yield return Tap(left);
                 yield return Tap(press);yield return WaitFrames(6);
-                Verify(calibrating&&previewPaper==paper&&previewHUD==meter&&previewPeak==peak,"restore adaptive defaults");
-                if(selected==3)yield return Tap(right);
+                Verify(calibrating&&previewPaper==paper&&previewHUD==meter&&previewScene==scene&&previewPeak==peak,"restore adaptive defaults");
+                if(selected==4)yield return Tap(right);
                 yield return Tap(press);yield return WaitFrames(10);
-                Verify(!calibrating&&pilot.hdrPaper==0&&pilot.hdrMeter==0&&pilot.hdrHighPeak==0,"default calibration persists");
+                Verify(!calibrating&&pilot.hdrPaper==0&&pilot.hdrMeter==0&&pilot.hdrHighPeak==0&&pilot.hdrHighScene==0,"default calibration persists");
                 yield return Tap(cancel);yield return WaitFrames(19);
             }finally{
                 controls.trialPad=null;
@@ -170,10 +233,10 @@ namespace SimGT
             inspectionDt=1/60f;
             yield return Expose("HighTrack",12);
             var film=rig.film;
-            Verify(Mathf.Abs(film.Headroom*HdrLevels.SceneWhite-HdrLevels.Peak(2,0))<.2f,"race highlights use high target");
+            Verify(Mathf.Abs(film.Headroom*film.DiffuseWhite-HdrLevels.Peak(2,0,film.DiffuseWhite))<.2f,"race highlights use high target");
             pilot.hdrHighPeak=400;
             yield return Expose("Limit400",8);
-            Verify(Mathf.Abs(film.Headroom*HdrLevels.SceneWhite-400)<.2f,"manual peak drives track tone mapping");
+            Verify(Mathf.Abs(film.Headroom*film.DiffuseWhite-400)<.2f,"manual peak drives track tone mapping");
             var plate=new Texture2D(4,1,TextureFormat.RGBAHalf,false,true){filterMode=FilterMode.Point};
             for(int i=0;i<4;i++)plate.SetPixel(i,0,Color.white*(i==0?.18f:i==1?1:i==2?2:4));
             plate.Apply();
@@ -193,7 +256,7 @@ namespace SimGT
                 :"PANEL CHECK False SDR");
             if(pilot.displayRange==Pilot.StandardRange)
                 Verify(!display.active&&rig.film.displayRange==Pilot.StandardRange,"SDR at first menu");
-            if(display.active)Verify(PanelOutput.UsesPQ&&PanelOutput.latest&&panelTransfer,"HDR10 interface transfer");
+            if(display.active)Verify(PanelOutput.UsesHDR&&PanelOutput.latest&&panelTransfer,"HDR10 interface transfer");
             ChangeCar(0);
             yield return Expose("Home",42);
             if(!display.active){photoBusy=true;yield return Expose("Art-Harbour",3);photoBusy=false;}
@@ -214,7 +277,7 @@ namespace SimGT
                 foreach(bool mode in new[]{!was,was}){
                     RequestRange(mode);
                     yield return WaitFrames(30);
-                    Verify(display.active==mode&&(!mode||PanelOutput.UsesPQ&&PanelOutput.latest),"interface mode switch "+mode);
+                    Verify(display.active==mode&&(!mode||PanelOutput.UsesHDR&&PanelOutput.latest),"interface mode switch "+mode);
                     swatches=true;
                     yield return Expose(mode?"SwitchHDR":"SwitchSDR",5);
                     swatches=false;

@@ -31,6 +31,9 @@ def interp_loop(s,controls,total):
 def road_shape(code):
     tc=code=='TC'
     data=json.loads((SRC/(code+'.json')).read_text())
+    if code in ('NN','NG','NE'):
+        from eifel import layout
+        return layout(data)
     if code=='DY':
         from speedway import layout
         return layout(data)
@@ -109,7 +112,10 @@ class Circuit:
     self.tree=cKDTree(p)
     self.k=k=smooth(cross(self.t,diff(self.t)),3.8)
     def curve(points,sigma=6):return smooth(interp_loop(s,points,n),sigma)
-    if code=='YM':
+    if code in ('NN','NG','NE'):
+        import eifel
+        eifel.configure(self,curve)
+    elif code=='YM':
         import marina
         marina.configure(self,curve)
     elif code=='DY':
@@ -177,6 +183,9 @@ class Circuit:
     q=self.p[l]+self.r[l]*np.asarray(a)[...,None]
     xz=p+(q-p)*np.asarray(f)[...,None]
     y=(1-f)*self.e[j]+f*self.e[l]+h-((1-f)*self.bank[j]+f*self.bank[l])*a
+    if self.code in ('NN','NE'):
+        from eifel import carousel
+        y+=carousel((1-f)*self.bank[j]+f*self.bank[l],a)
     if self.code=='DY':
         from speedway import floor
         y=floor((1-f)*self.w[j]+f*self.w[l],(1-f)*self.bank[j]+f*self.bank[l],a)+h

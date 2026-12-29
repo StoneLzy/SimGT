@@ -37,14 +37,17 @@ namespace SimGT
         {
             academyOrigin=selected;
             academyFrom=page;
-            lessonFocus=Book.lesson;lessonStamp=interfaceClock;
-            Change(Page.Academy,6+Book.lesson%DrivingSchool.PerStage);
+            for(int i=0;i<academyMarks.Length;i++)academyMarks[i]=i*AcademyBookSize;
+            lessonFocus=Book.lesson;
+            academyMarks[lessonFocus/AcademyBookSize]=lessonFocus;
+            lessonStamp=interfaceClock;
+            Change(Page.Academy,AcademyRow(lessonFocus));
         }
         void StartLesson(int id,bool watch=false)
         {
             if(!Book.Available(id))return;
             lessonIndex=Book.lesson=id;
-            lessonFocus=id;
+            lessonFocus=id;academyMarks[id/AcademyBookSize]=id;
             exercise=DrivingSchool.Lessons[id];
             StartStudy(watch);
         }
@@ -68,6 +71,38 @@ namespace SimGT
                 sky=exercise.sky,period=exercise.period};
             submitted=exercise.Loan();entryEnergy=-1;drySelection=submitted.tyre;
             Begin(false);
+        }
+        void StartStudyCountdown()
+        {
+            if(page!=Page.Run||!InStudy||!studyWaiting||started)return;
+            studyWaiting=false;
+            controls.ResetNav();
+            sound.Cue(MotorDSP.Digit(3));
+        }
+        void TakeStudy()
+        {
+            if(StandardRun)StartStandard(Venue,paceLevel);
+            else StartLesson(lessonIndex);
+        }
+        bool StudyKeys()
+        {
+            if(Time.frameCount==studyReadyFrame)return true;
+            // Reserve the demonstration shortcuts throughout the ready shot,
+            // countdown and run. Never hand a running school car to the player.
+            if(observe||studyWaiting){
+                if(controls.press&&StudyBack.Contains(controls.pointer)){
+                    Back();
+                    return true;
+                }
+                if(observe&&(controls.recover||controls.press&&StudyTake.Contains(controls.pointer))){
+                    sound.Cue(ClubCue.Confirm);
+                    TakeStudy();
+                    return true;
+                }
+            }
+            if(!studyWaiting)return false;
+            if(controls.titlePressed)StartStudyCountdown();
+            return true;
         }
         void SetStudyGrid()
         {
@@ -125,14 +160,20 @@ namespace SimGT
             if(attempt.Valid&&!observe&&!StandardRun&&response.rank>0)sound.Prize(response.rank);
             else sound.Cue(!attempt.Valid?ClubCue.Retry:observe?ClubCue.Finish:response.rank>0?ClubCue.Record:ClubCue.Split);
             Change(Page.Assessment);
+            if(InLesson&&!observe&&attempt.Valid&&response.rank>0&&(response.gift>=0||response.goldGift>=0))
+                ShowLicence(lessonIndex/DrivingSchool.PerStage,true);
         }
         void StudyExit()
         {
             bool standard=StandardRun;
-            exercise=null;attempt=null;instructor=null;observe=false;
+            exercise=null;attempt=null;instructor=null;observe=studyWaiting=false;studyAmbient=0;
             lessonIndex=-1;response=default;
             if(standard)Change(Page.Guides);
-            else {lessonStamp=interfaceClock;Change(Page.Academy,6+Book.lesson%DrivingSchool.PerStage);}
+            else {
+                lessonFocus=Book.lesson;
+                lessonStamp=interfaceClock;
+                Change(Page.Academy,AcademyRow(lessonFocus));
+            }
         }
         void ToggleReference()
         {
@@ -153,7 +194,22 @@ namespace SimGT
         float PlaybackTime(out float fade)
         {
             var road=race.road;var e=Player;
-            float clock=e.lapTime;fade=1;
+            // Present the guide at the exact instant already interpolated
+            // for the local chassis. The most recent 240 Hz physics sample
+            // can be nearly an entire tick ahead at a variable frame rate.
+            float clock=frame[0].pose.lapClock;fade=1;
+            // A clock resets inside the tick which crosses the line. Linear
+            // interpolation from the run-up's zero (or the previous lap)
+            // cannot represent that instant. Use the same fraction as Present
+            // and keep even an advanced guide hidden until the car crosses.
+            if(clock<SMath.Step+.0001f){
+                float line=e.completed*road.length;
+                if(last[0].station<line&&now[0].station>=line){
+                    float f=Mathf.Clamp01((float)(accumulator/SMath.Step));
+                    clock=now[0].pose.lapClock-(1-f)*SMath.Step;
+                    if(clock<0){fade=0;return -1;}
+                }
+            }
             if((referenceLap!=null||best!=null)&&Book.resetAtSector&&(!InStudy||exercise.Lap)){
                 float after=clock;
                 if(e.sector>0){
@@ -163,7 +219,7 @@ namespace SimGT
                     clock=gateTime+after;
                 }
                 if(e.sector<2){
-                    float to=(e.sector==0?road.sector1:road.sector2)-road.Wrap(Machine.s);
+                    float to=(e.sector==0?road.sector1:road.sector2)-road.Wrap(frame[0].station);
                     fade=SMath.Smooth(to/Mathf.Max(3,Machine.Speed*.21f));
                 }
                 if(e.sector>0)fade*=SMath.Smooth(after/.21f);
@@ -174,7 +230,7 @@ namespace SimGT
         }
         void PresentGuide(bool replay)
         {
-            markers?.Show(!replay&&page!=Page.Photo);
+            markers?.Show(!replay&&page!=Page.Photo&&(started||!studyWaiting&&(countdown<=.79f||gridSkipped)));
             if(ghost==null)return;
             bool active=ReferenceOn&&!observe&&!replay&&started&&Player.started&&!Player.Guided&&
                 page!=Page.Photo&&page!=Page.Assessment;

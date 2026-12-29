@@ -2,7 +2,9 @@ Shader "SimGT/Photograph"
 {
     Properties {
         _MainTex ("Source", 2D) = "white" {}
-        _Ink ("Linear tint", Color) = (1,1,1,1)
+        // PhotoPrint supplies a linear vector. A Color property would
+        // apply the texture tint's sRGB conversion a second time.
+        _Ink ("Linear tint", Vector) = (1,1,1,1)
         _Card ("Pixel size and radius", Vector) = (0,0,0,0)
     }
     SubShader {

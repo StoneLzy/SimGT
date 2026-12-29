@@ -7,31 +7,38 @@ namespace SimGT
     internal sealed class Edition
     {
         public readonly int car,kit;
-        public readonly bool drift;
+        public readonly bool drift,attack;
         public readonly string title,detail,collection,portrait;
         public readonly Setup build;
         public readonly Spec spec;
         public readonly string rating;
-        public int Bit=>drift?2:1;
+        public int Bit=>attack?4:drift?2:1;
         public static readonly string[] Groups={"山路俱乐部","城市巡游","经典复兴","赛道工坊",DriftGarage.Group};
-        static readonly Edition[] cards=new Edition[Model.All.Length*2];
-        public static Edition For(int car,bool drift){
-            if((uint)car>=(uint)Model.All.Length||drift&&!DriftGarage.Includes(car))return null;
-            int index=car*2+(drift?1:0);
-            return cards[index]??=new Edition(car,drift);
+        static readonly Edition[] cards=new Edition[Model.All.Length*3];
+        public static Edition InGroup(int car,int group){
+            if((uint)group>=(uint)Groups.Length||(uint)car>=(uint)Model.All.Length)return null;
+            if(Groups[group]==DriftGarage.Group)return For(car,true);
+            if(Groups[group]==Coachbuilder.AttackGroup&&Coachbuilder.HasAttack(car))return For(car,false,true);
+            return Coachbuilder.Collection(car)==Groups[group]?For(car,false):null;
         }
-        Edition(int id,bool sideways){
-            car=id;drift=sideways;
-            collection=drift?DriftGarage.Group:Coachbuilder.Collection(car);
-            title=drift?DriftGarage.Title(car):Coachbuilder.Title(car);
-            detail=drift?DriftGarage.Detail(car):Coachbuilder.Detail(car);
-            portrait=(drift?"Drift":"Tuner")+Model.All[car].file;
-            build=drift?DriftGarage.Make(car):Coachbuilder.Make(car);
+        public static Edition For(int car,bool drift,bool attack=false){
+            if((uint)car>=(uint)Model.All.Length||drift&&!DriftGarage.Includes(car))return null;
+            if(attack&&(drift||!Coachbuilder.HasAttack(car)))return null;
+            int index=car*3+(attack?2:drift?1:0);
+            return cards[index]??=new Edition(car,drift,attack);
+        }
+        Edition(int id,bool sideways,bool track){
+            car=id;drift=sideways;attack=track;
+            collection=attack?Coachbuilder.AttackGroup:drift?DriftGarage.Group:Coachbuilder.Collection(car);
+            title=attack?Coachbuilder.AttackName:drift?DriftGarage.Title(car):Coachbuilder.Title(car);
+            detail=attack?Coachbuilder.AttackDetail:drift?DriftGarage.Detail(car):Coachbuilder.Detail(car);
+            portrait=(attack?"Attack":drift?"Drift":"Tuner")+Model.All[car].file;
+            build=attack?Coachbuilder.Attack(car):drift?DriftGarage.Make(car):Coachbuilder.Make(car);
             spec=new Spec(build);rating=spec.PP.ToString("F2");
             // A single Cr. price covers the visible package, preparation and
             // its tyre entitlement, independent of the price of a bare car.
             var a=build;
-            int power=a.turbo*2300+a.ecu*820+a.intake*480+a.exhaust*580+a.cooling*420;
+            int power=(attack?42000:0)+a.turbo*2300+a.ecu*820+a.intake*480+a.exhaust*580+a.cooling*420;
             int body=a.arches*1690+(a.splitter+a.skirts+a.diffuser)*470+a.wing*780;
             int running=a.weight*1240+a.brakes*540+a.strut*1280+(a.rims>0?1520:0);
             int setup=a.rack*1150+(a.clutchLsd>0?2100:0)+Pilot.RubberPrice(a.tyre);

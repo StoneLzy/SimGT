@@ -30,7 +30,7 @@ namespace SimGT
             int laps=pilot.cleanLaps;
             inspectionDt=.16f;
             StartLesson(0);
-            yield return WaitPage(Page.Run);
+            yield return WaitStudy();
             if(page!=Page.Run)yield break;
             Verify(!observe&&race.guidanceLocked&&Machine.spec.setup.car==18&&
                 referenceLap!=null&&ghost!=null&&race.field.Length==1,"solo student, loan, blocked servos and non-contact reference");
@@ -44,6 +44,9 @@ namespace SimGT
             yield return WaitPage(Page.Assessment,180);
             if(page!=Page.Assessment)yield break;
             yield return Expose("Award",46);
+            Verify(PresentingLicence&&licenceGrade==0,"licence follows the last required lesson, including out-of-order completion");
+            licenceAge=3.50f;yield return Expose("Granted",2);
+            Verify(licencePress!=null&&licencePress.Honours,"one ceremony when pass and all gold arrive together");
             Verify(attempt.Valid&&response.rank==3&&Book.Unlocked==1,"first stop gold and grade unlock "+attempt.reason);
             Verify(response.gift>=0&&response.goldGift>=0&&pilot.CollectionCount==carsBefore+2&&pilot.Parked==parked,"both delivery tiers preserve selected VIN");
             Verify(pilot.credits>credits&&pilot.cleanLaps==laps&&best==null&&currentLap==null,"award never writes lap best");
@@ -51,8 +54,9 @@ namespace SimGT
             Verify(stored.school.Unlocked==1&&stored.school.medals[0]==3&&stored.school.times[0]==Book.times[0]&&stored.credits==pilot.credits,"save reload of lesson result");
             var again=stored.LessonResult(0,attempt);
             Verify(again.paid==0&&again.gift<0&&again.goldGift<0&&stored.CollectionCount==pilot.CollectionCount,"retry does not mint duplicate awards");
+            yield return LicenceDeliveryChecks();
             credits=pilot.credits;
-            StartLesson(4,true);yield return WaitPage(Page.Run);
+            StartLesson(4,true);yield return WaitStudy();
             if(page!=Page.Run)yield break;
             Verify(observe&&instructor!=null&&ghost==null,"demonstration owns controls");
             while(page==Page.Run&&Machine.s<341)yield return null;
@@ -61,6 +65,7 @@ namespace SimGT
             inspectionDt=.2f;
             yield return WaitPage(Page.Assessment,180);
             if(page!=Page.Assessment)yield break;
+            Verify(!PresentingLicence,"no new licence on demo");
             Verify(attempt.Valid&&attempt.passed==1&&Book.times[4]==DrivingSchool.Marks[4].gold&&pilot.credits==credits,"demo crossed actual gate, no award");
             StartReplay();yield return WaitPage(Page.Playback);
             Back();Verify(page==Page.Assessment,"result returns from replay");
@@ -80,7 +85,7 @@ namespace SimGT
             inspectionDt=.14f;
             pilot.ghost=false;
             StartStandard(0,1);
-            yield return WaitPage(Page.Run);
+            yield return WaitStudy();
             if(page!=Page.Run)yield break;
             instructor=new Instructor(Machine,Instructor.Skill(2),level:2);
             Verify(StandardRun&&!pilot.ghost&&ReferenceOn&&race.guidanceLocked&&referenceLap!=null&&
@@ -145,7 +150,7 @@ namespace SimGT
                 referenceLap=null;
                 while(page==Page.Run&&Player.sector==0&&race.time<418)yield return null;
                 float at=PlaybackTime(out float fade);
-                float expected=Player.lapTime-Player.split1-best.Delta(race.road.sector1,0)+Book.advance*.1f;
+                float expected=frame[0].pose.lapClock-Player.split1-best.Delta(race.road.sector1,0)+Book.advance*.1f;
                 Verify(Player.sector==1&&Mathf.Abs(at-expected)<.001f&&fade>=0&&fade<=1,"personal sector reset");
             }
             yield return ReturnToClub();

@@ -24,7 +24,10 @@ namespace SimGT
             new CircuitLocation(54.6033f,24.4718f,"阿布扎比 · 亚斯岛"),
             new CircuitLocation(139.758f,35.658f,"东京 · 港区"),
             new CircuitLocation(145.2327f,-38.5023f,"维多利亚 · 菲利普岛"),
-            new CircuitLocation(-81.0695f,29.18556f,"佛罗里达 · 戴通纳比奇")
+            new CircuitLocation(-81.0695f,29.18556f,"佛罗里达 · 戴通纳比奇"),
+            new CircuitLocation(6.95077f,50.33783f,"艾费尔 · 北环"),
+            new CircuitLocation(6.94771f,50.33556f,"艾费尔 · 大奖赛道"),
+            new CircuitLocation(6.94771f,50.33556f,"艾费尔 · GP + 北环")
         };
         internal static Vector2 SkySite(int course)=>Locations[course].degrees;
         sealed class CircuitGroup
@@ -55,19 +58,21 @@ namespace SimGT
         static readonly CircuitGroup[] Sites={
             new CircuitGroup("美国",0,286,433,1),
             new CircuitGroup("英国",1,706,212,4),
-            new CircuitGroup("比利时",1,1102,189,6),
+            new CircuitGroup("比利时",1,1047,160,6),
             new CircuitGroup("意大利",1,826,387,5,8),
             new CircuitGroup("奥地利",1,1191,314,7),
             new CircuitGroup("日本",2,1633,441,2,3,0,10),
             new CircuitGroup("阿联酋",2,1287,438,9),
             new CircuitGroup("澳大利亚",5,1368,672,11),
-            new CircuitGroup("美国",0,583,293,12)
+            new CircuitGroup("美国",0,583,293,12),
+            new CircuitGroup("德国",1,1202,237,13,14,15)
         };
         static readonly Vector4 WholeWorld=new Vector4(11,-1.5f,5.03f,5.18f);
         readonly int[] recentRace=new int[Sites.Length];
         int atlasArea,onChart;
         float pinStamp,flightStamp;
         Material reliefPrint;
+        Texture2D eifelSheet;
         Vector4 mapFrom=WholeWorld,mapTo=WholeWorld,mapView=WholeWorld,localSheet;
         Vector2 litPoint=new Vector2(960,540),entryPointer;
         bool worldEntry,stationary,fromDetail;
@@ -108,6 +113,12 @@ namespace SimGT
             float sy=japan?218:229;
             float sx=sy*Mathf.Cos(centre.y*Mathf.Deg2Rad);
             mapTo=new Vector4(centre.x,centre.y-126/sy,sx,sy);
+            if(Tracks.Eifel(cluster.venues[0])){
+                // A single venue, three layouts. Use the local survey grid
+                // rather than three labels on top of one geodetic point.
+                localSheet=new Vector4(6.9618f,50.3541f,.09f,2);
+                mapTo=new Vector4(localSheet.x,localSheet.y-.0155f,5460,8580);
+            }
             mapFrom=animate?mapView:mapTo;
             worldEntry=!animate;
             onChart=recentRace[zone];
@@ -123,12 +134,23 @@ namespace SimGT
             Change(Page.Races,drivePlan!=null?1:1+EventSlot(pilot.plan.mode));
         }
         Vector2 PositionOnMap(Vector2 p)=>new Vector2(960+(p.x-mapView.x)*mapView.z,540-(p.y-mapView.y)*mapView.w);
-        Vector2 Marker(int venue)=>PositionOnMap(Locations[venue].degrees);
+        Vector2 Marker(int venue){
+            if(page!=Page.Region||!Tracks.Eifel(venue))return PositionOnMap(Locations[venue].degrees);
+            // Pin each silhouette to a distinct part of its active course.
+            var p=courses[venue].nodes[venue==13?3898:venue==14?2432:22863].p;
+            return PositionOnMap(new Vector2(localSheet.x+(p.x-1000)*.09f/6363.636f,
+                localSheet.y+(p.z-2000)*.09f/10000));
+        }
         Vector2 RegionMark(int zone)=>PositionOnMap(Sites[zone].Centre);
         bool AtlasCamera(){
             if(!reliefPrint){
                 reliefPrint=VFX.Paint("Atlas",-1,Resources.Load<Texture2D>("Radiance/WorldRelief"));
                 reliefPrint.SetTexture("_Detail",Resources.Load<Texture2D>("Radiance/CoastalRelief"));
+            }
+            if(localSheet.w==2){
+                if(!eifelSheet)eifelSheet=Resources.Load<Texture2D>("Radiance/EifelRelief");
+                reliefPrint.SetTexture("_Eifel",eifelSheet);
+                reliefPrint.SetFloat("_Layout",(onChart-13));
             }
             float age=interfaceClock-flightStamp;
             float f=Smooth01(age/(worldEntry?.58f:.694f));
@@ -147,7 +169,7 @@ namespace SimGT
             float unitScale=Actions.Scale;
             reliefPrint.SetVector("_Chart",mapView);
             reliefPrint.SetVector("_Print",new Vector4(Screen.width/unitScale,Screen.height/unitScale,factor,interfaceClock));
-            if(localSheet.z<1)localSheet=new Vector4(138,35.6f,14,0);
+            if(localSheet.z<=0)localSheet=new Vector4(138,35.6f,14,0);
             reliefPrint.SetVector("_Sheet",localSheet);
             reliefPrint.SetVector("_Beacon",new Vector4(litPoint.x,litPoint.y,1,worldEntry?Mathf.Lerp(.4f,1,Reveal()):1));
             materialGlass.enabled=true;materialGlass.cartography=reliefPrint;
@@ -174,6 +196,7 @@ namespace SimGT
         static Vector2 LocalCaption(int venue){
             return venue switch{
                 2=>new Vector2(627,672),3=>new Vector2(1227,578),0=>new Vector2(1478,172),
+                13=>new Vector2(477,309),14=>new Vector2(534,647),15=>new Vector2(1460,435),
                 10=>new Vector2(1531,406),5=>new Vector2(531,224),8=>new Vector2(1397,644),
                 _=>new Vector2(1531,406)};
         }
@@ -247,7 +270,7 @@ namespace SimGT
             float keep=opacity;
             float t=Reveal(worldEntry?0:.18f,.395f);
             Image(pool,-332,-137,1012,587,A(carbon,.764f));
-            DisplayCN(world?"世界赛道":Sites[atlasArea].country,74,104+10*(1-t),518,88,49,Snow(t));
+            DisplayCN(world?"世界赛道":Tracks.Eifel(onChart)?"纽博格林":Sites[atlasArea].country,74,104+10*(1-t),518,88,49,Snow(t));
             Letter(world?"WORLD CIRCUITS     /     "+Tracks.Count.ToString("D2"):"WORLD CIRCUITS     /     "+GlobeNames[Sites[atlasArea].region],
                 77,185,519,41,17.2f,A(pearl,t));
             if(world){
@@ -295,7 +318,7 @@ namespace SimGT
                 Type(PinText(j),x+59+a*2,y,w-69,h,23,letters,Face.Medium);
                 if(world&&Sites[j].Nearby){
                     Box(x+142,y+h*.5f-10,1,20,A(letters,.34f));
-                    Type(Sites[j].venues.Length+" 条赛道",x+157,y,w-187,h,18.5f,letters,Face.Medium);
+                    Type(Sites[j].venues.Length+(Tracks.Eifel(AtPin(j))?" 种布局":" 条赛道"),x+157,y,w-187,h,18.5f,letters,Face.Medium);
                     Stamp("Plus",x+w-26,y+h*.5f,17,letters);
                 }
                 opacity=keep;
@@ -323,7 +346,7 @@ namespace SimGT
             bool world=page==Page.World;
             float keep=opacity;
             float left=ChoiceRect(0).x;
-            DisplayCN(Sites[atlasArea].country+"的赛道",left+3,754,377,51,23,frost);
+            DisplayCN(Tracks.Eifel(onChart)?"纽博格林  /  选择布局":Sites[atlasArea].country+"的赛道",left+3,754,377,51,23,frost);
             if(world)Type("选择地图标记放大，或直接选择下方赛道",960,756,956-left,45,18,mistGrey,Face.CN,Align.R);
             for(int j=0;j<nearby.Length;j++){
                 int c=nearby[j];

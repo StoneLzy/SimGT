@@ -85,10 +85,20 @@ namespace SimGT
             "FerrariGT3"=>new Sites(new Mount(411,370,81,-2054,-.19f,0)),
             "GT3RS"=>new Sites(new Mount(500,370,78,-2255,-.188f,0),new Mount(280,379,85,2232,.04f,0,ledge:337)),
             "SLS"=>new Sites(new Mount(434,444,107,-2309,0f,0),new Mount(268,478,100,2278,0f,0,depth:42)),
+            "Evo3"=>new Sites(new Mount(793,317,147,-2118,-.277f,0,depth:21)),
+            "Evo9"=>new Sites(new Mount(447,299,136,-2225,-.217f,0,depth:21)),
+            "EvoX"=>new Sites(new Mount(409,307,141,-2172,.017f,0,depth:24)),
+            "Evo9Wide"=>new Sites(new Mount(709,302,138,-2168,-.016f,0,depth:20)),
             "GRSupra"=>new Sites(new Mount(560,338,138,-2091,-.23f,0,depth:15),new Mount(466,330,120,2189,.018f,0,depth:33)),
             "AMGGT16"=>new Sites(new Mount(446,327,127,-2289,.166f,0,depth:32),new Mount(300,328,108,2191,0,0,ledge:368)),
             "M3Comp"=>new Sites(new Mount(790,370,78,-2224,-.219f,0),new Mount(440,310,64,2157,.096f,0,depth:27)),
             "GRYaris"=>new Sites(new Mount(828,438,98,-1738,-.3054f,0,depth:26),new Mount(450,451,96,2112,-.0401f,0,depth:24)),
+            "Z432"=>new Sites(new Mount(615,302,132,-1994,-.132f,0,depth:22),new Mount(344,296,127,1945,.502f,0,depth:21)),
+            "Z240"=>new Sites(new Mount(559,286,139,-1999,-.222f,0,depth:24),new Mount(329,284,145,2035,-.021f,-349,depth:26,yaw:-10.15f)),
+            "AZ1"=>new Sites(new Mount(293,310,138,-1601,.062f,0,depth:27),new Mount(321,310,138,1694,.056f,0,depth:27)),
+            "Prius"=>new Sites(new Mount(787,304,152,-2091,-.27f,0,depth:22),new Mount(485,304,152,2271,-.134f,0,depth:25)),
+            // Sports prototypes retain their original race numbers.
+            "Mazda787B" or "Ferrari499P" or "Porsche963"=>default,
             _=>default
         };
 

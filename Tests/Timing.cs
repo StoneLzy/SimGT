@@ -7,8 +7,39 @@ using SimGT;
 
 partial class Probe
 {
+    static void PenaltyTiming(){
+        var road=Course("TC");
+        foreach(var mode in new[]{Discipline.TimeTrial,Discipline.Free,Discipline.Sprint,Discipline.Endurance}){
+            foreach(bool stopped in new[]{false,true}){
+                var s=new Session(road,Setup.Factory(2),new Assists(),mode,Sky.Day,4,3,entries:1);
+                var e=s.player;
+                e.started=true;e.completed=2;e.stops=stopped?1:0;
+                string tag=mode+" stops "+e.stops;
+                s.Reposition(e);s.Reposition(e);
+                Check(e.penalty==(s.OpenLaps?0:6)&&e.penalties.recoveries==(s.OpenLaps?0:2),
+                    "each recovery counted immediately "+tag);
+                for(int lap=3;lap<=4;lap++){
+                    e.sector=2;e.car.Reset(lap*road.length-.01f,0,24);e.lapStart=-65;
+                    e.wide=true;e.Mark(Invalid.Limits);
+                    float before=e.penalty;
+                    s.StepOnce(default);
+                    int limits=s.OpenLaps?0:lap-2,missing=lap==4&&s.NeedsPit&&!stopped?1:0;
+                    Check(e.completed==lap&&e.previous==(lap==3?Invalid.Reset:Invalid.Limits),
+                        "first invalidation independent of penalty "+tag);
+                    Check(e.penalties.excursions==limits&&e.penalties.missedStops==missing&&
+                        e.penalty==before+(s.OpenLaps?0:2)+missing*60,"charges on crossing "+tag);
+                }
+                float total=e.penalty;
+                s.Reposition(e);
+                for(int i=0;i<48;i++)s.StepOnce(default);
+                Check(e.penalty==total&&(s.OpenLaps?!e.done:e.done&&e.finish==s.PlayerTime+total),
+                    "immutable corrected finish or non-penalised open session "+tag);
+            }
+        }
+    }
     static void SectorLab(){
         passed=failed=0;
+        PenaltyTiming();
         using var file=new StreamWriter(".work/logs/Splits.csv");
         file.WriteLine("Track,GradeMinPct,GradeMaxPct,ElevationSpanM,Sector1m,Sector2m,FinishM,Lap,S1,S2,S3,Time,MaxTravelMm,KerbSeconds,Invalid");
         foreach(var code in Tracks.Code){

@@ -26,6 +26,8 @@ partial class Probe
         passed=failed=0;
         using var csv=new StreamWriter(".work/logs/measured.csv");
         csv.WriteLine("Car,ZeroTo100s,Top120kmh,Stop100m,StopRainSportm,StopWetm,ABSoffWetm,TCSmax,TCSoffMax,ForwardG,FrontBrakingPct,PeakLatG,PeakRollDeg,PeakPitchDeg,SteeringDeg,ReturnDeg");
+        using var stops=new StreamWriter(".work/logs/LoadStops.csv");
+        stops.WriteLine("Model,Case,Energy,MassKg,Compound,Dry100m,Wet100m,WetRain100m,WetABSOff100m,DryMarginM,WetMarginM,RainMarginM,ABSMarginM");
         for(int id=0;id<Model.All.Length;id++){
             var model=Model.All[id];
             string m=model.code;
@@ -49,7 +51,7 @@ partial class Probe
             float upper=lightPower?Min(21,1.355f*model.mass/model.hp+1.21f):9.4f;
             Check(type1?time>33&&time<37:time>(competition?1.92f:2.4f)&&time<upper,m+" 100 km/h");
             Check(a.shifts>=1||a.spec.SpeedInGear(1,a.spec.limit)*3.6>100,m+" automatic gear shift");
-            Check((model.Electric?a.battery.Charge>.92f&&a.battery.Charge<1:a.fuel>31&&a.fuel<34)&&a.Wear>0,m+" energy & tyre usage");
+            Check((model.Electric?a.battery.Charge>.92f&&a.battery.Charge<1:a.fuel>a.Capacity-3&&a.fuel<a.Capacity)&&a.Wear>0,m+" energy & tyre usage");
             float straightYaw=Abs(a.yaw);
             Check(straightYaw<.01&&Abs(a.d)<.22,m+" straight launch symmetry");
             for(int i=0;i<(120-time)*240;i++)a.Tick(floorIt);
@@ -57,12 +59,30 @@ partial class Probe
             Check((type1?vmax>108&&vmax<120:model.Electric?vmax>139&&vmax<148:vmax>(lightPower?133:193)&&vmax<357)&&a.wallHits==0,m+" full-throttle stability");
             Safe(a,m+" Vmax");
 
-            float dry=BrakeTest(New(id));
-            float wet=BrakeTest(New(id,rain:1));
-            float rain=BrakeTest(New(id,4,1));
-            float noabs=BrakeTest(New(id,1,1,aids:new Assists{abs=false}));
-            Check(dry>(competition?22:28)&&dry<(competition?34:49)&&wet>dry*1.12f&&rain<wet*.94f,m+" surface and wet tyre separation");
-            Check(noabs>wet*1.04f,m+" ABS benefit on wet asphalt");
+            // Reproduce the historical test load at construction (spring
+            // rates depend on it), then isolate mass and factory tyre effects.
+            (float dry,float wet,float rain,float noabs) Stops(string run,int energy,Tyre tyre){
+                Vehicle TestCar(float surface,Tyre compound,bool absOn=true){
+                    var setup=Setup.Factory(id);setup.tyre=(int)compound;
+                    return new Vehicle(straight,setup,new Assists{abs=absOn},surface,energy);
+                }
+                var onDry=TestCar(0,tyre);
+                float load=onDry.Mass,stored=onDry.Stored;
+                float d=BrakeTest(onDry),w=BrakeTest(TestCar(1,tyre));
+                float r=BrakeTest(TestCar(1,Tyre.Rain)),off=BrakeTest(TestCar(1,tyre,false));
+                float min=competition?22:28,max=competition?34:49;
+                float dryMargin=Min(d-min,max-d),wetMargin=w-d*1.12f,rainMargin=w*.94f-r,absMargin=off-w*1.04f;
+                string label=m+" "+run+" "+tyre;
+                Check(d>min&&d<max,label+$" dry {d:F3}m outside ({min}, {max})");
+                Check(wetMargin>0&&rainMargin>0,label+$" wet surface and rain tyre margins {wetMargin:F3}/{rainMargin:F3}m");
+                Check(absMargin>0,label+$" ABS benefit margin {absMargin:F3}m");
+                stops.WriteLine(FormattableString.Invariant($"{model.file},{run},{stored:F0},{load:F3},{tyre},{d:F4},{w:F4},{r:F4},{off:F4},{dryMargin:F4},{wetMargin:F4},{rainMargin:F4},{absMargin:F4}"));
+                return (d,w,r,off);
+            }
+            if(!model.Electric)Stops("reference",34,Tyre.Sport);
+            var (dry,wet,rain,noabs)=Stops("full",-1,Tyre.Sport);
+            var stock=(Tyre)Setup.Factory(id).tyre;
+            if(stock!=Tyre.Sport)Stops("factory",-1,stock);
             var stop=New(id,speed:100);
             bool abs=false;
             float front=0,pitch=0;

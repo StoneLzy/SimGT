@@ -69,9 +69,12 @@ namespace SimGT
         bool ChoosingEntry=>entryRow>=0;
         bool ChoosingCup=>ChoosingEntry&&entryFrom==Page.Cup;
         int GarageRow=>ChoosingEntry?entryRow:pilot.Parked;
-        bool EligibleRow(int row)=>!ChoosingCup||pilot.tour.Group.Allows(pilot.ChassisOf(row));
+        bool EligibleRow(int row){
+            int id=pilot.ChassisOf(row);
+            return (!Model.All[id].TunerOnly||pilot.Owned(row))&&(!ChoosingCup||pilot.tour.Group.Allows(id));
+        }
         void OpenEntryGarage(){
-            if(drivePlan!=null||page!=Page.Races&&(page!=Page.Cup||CupFixed))return;
+            if(drivePlan!=null||page!=Page.Races&&page!=Page.Career&&(page!=Page.Cup||CupFixed))return;
             entryFrom=page;entryFocus=selected;previousCollection=collectionMode;
             entryRow=page==Page.Cup?pilot.Row(cupCar,cupVin):pilot.Parked;
             // Show the entire eligible field, including available loan cars.

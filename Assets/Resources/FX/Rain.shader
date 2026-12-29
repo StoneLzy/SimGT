@@ -18,6 +18,7 @@ Shader "SimGT/Precipitation"
             #include "RainSampling.cginc"
             float _LensShelter,_OmitFalling;
             float4 _Hub[32],_Ahead[8],_Side[8],_Flow;
+            float4 _RainWind;  // integrated horizontal travel and instantaneous velocity
             int _Hubs;
             float4 random4(float i){
                 float4 p=frac((i+247.62)*float4(.1031,.11369,.13787,.09987));
@@ -97,7 +98,10 @@ Shader "SimGT/Precipitation"
                     float seed=frac(b.x*37.01+a.y*6.53);
                     float3 eye=_WorldSpaceCameraPos;
                     float3 centre=lerp(eye,_LookFocus,follow*step(seed,.761));
-                    float3 drift=a.xyz+(speed*_RaceClock-centre)/volume;
+                    float3 travel=speed*_RaceClock;
+                    travel.xz+=_RainWind.xy;
+                    speed.xz+=_RainWind.zw;
+                    float3 drift=a.xyz+(travel-centre)/volume;
                     float3 relative=(frac(drift)-.5)*volume;
                     float d=length(relative);
                     if(d>16.36||relative.y< -6.)return hide();

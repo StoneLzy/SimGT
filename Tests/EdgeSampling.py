@@ -193,7 +193,9 @@ def expected_sample(key,age,near,centre,downpour):
     radius=.036-.031*smooth(.14,1.94,near)
     if key=="Wiper":
         radius=min(.007,radius)
-    elif near>=0:
+    elif near<0:
+        radius=.009
+    else:
         closest=min(near,centre) if centre>=0 else near
         target=.005*smooth(.14,1.94,closest)
         radius+=(target-radius)*smooth(.018,.52,downpour)

@@ -48,9 +48,12 @@ namespace SimGT
         public float s,d,vf,vr,lateralG,longitudinalG,steer,throttle,brake,handbrake;
         internal float displayedRack;
         public float stopLight;
-        public float impact,rpm,shift,clutch,boost,rain,flood,draft,fuel=Tank,wearRate=1;
-        public const int Tank=34;
-        public int Capacity=>spec.model.Electric?100:Tank;
+        public float impact,rpm,shift,clutch,boost,rain,flood,draft,wearRate=1;
+        public const float FuelKgPerLitre=.741f;
+        // At 240 Hz a single idle tick burns less than one float ULP in a full tank.
+        double litres;
+        public float fuel{get=>(float)litres;set=>litres=Clamp(value,0,spec.model.FuelLitres);}
+        public int Capacity=>spec.model.EnergyCapacity;
         public float Stored=>spec.model.Electric?battery.Charge*100:fuel;
         public float distance,topSpeed,skid,rumble,roadNoise,offTime;
         float distanceAtFit;
@@ -63,9 +66,9 @@ namespace SimGT
         public V2 Right=>Forward.Right;
         public float Speed=>velocity.Length;
         public float Kmh=>Speed*3.6f;
-        public float Mass=>spec.mass+(spec.model.Electric?0:fuel*.741f);
+        public float Mass=>spec.mass+fuel*FuelKgPerLitre;
         public ElectricAxle battery;
-        public float Remaining=>spec.model.Electric?battery.Charge:Sat(fuel/Tank);
+        public float Remaining=>spec.model.Electric?battery.Charge:Sat(fuel/Capacity);
         public void ServiceEnergy(float amount=-1){
             float target=amount<0?Capacity:Clamp(amount,0,Capacity);
             if(spec.model.Electric){battery.joules=ElectricAxle.Capacity*target/100;battery.Reset();}
@@ -90,6 +93,7 @@ namespace SimGT
         public float DriveTorque=>(gear==0?-1:1)*(coupling.frontTorque+coupling.rearTorque);
         public float airborne;
         float lastWall,tcs=1,throttleSmooth,brakeSmooth,reverseDelay,changeLock,angular,spinLimiter;
+        readonly bool modulatedABS;
         float unsprungMass,unsprungMoment,antiRoll,gravityLoad,roadReaction;
         bool lastUp,lastDown,overlap;
 
@@ -97,6 +101,8 @@ namespace SimGT
         {
             this.road=road;spec=new Spec(setup);aids=assists.Copy();rain=wetness;
             var m=spec.model;
+            // First two chassis with calibrated proportional race ABS.
+            modulatedABS=m.file=="LMS"||m.file=="MaseratiGT3";
             ServiceEnergy(initialEnergy);
             float mass=Mass;
             // Tune from ride frequencies to preserve suspension balance after
@@ -129,7 +135,8 @@ namespace SimGT
             }
             gravityLoad=mass*G;
             Fit((Tyre)setup.tyre);
-            if(spec.model.hasKers)kers.Start(spec.model.lapHybrid,road.length);
+            if(m.hasKers)kers.Start(m.lapHybrid,road.length);
+            else if(m.Hybrid)kers.StartIntegrated(m);
             Reset(0,0);
         }
         public void Fit(Tyre compound)
@@ -161,6 +168,7 @@ namespace SimGT
             float omega=speed/spec.model.radius;
             battery.Reset();
             angular=Max(spec.model.Electric?0:980/Rpm,omega*spec.ratios[gear]);rpm=angular*Rpm;
+            if(spec.model.eCVT)HybridSpeed(speed,0,2);
             clutch=speed>3?1:0;spinLimiter=0;
             foreach(var w in wheels){
                 V2 p=position+Forward*w.z+Right*w.x;
@@ -195,7 +203,7 @@ namespace SimGT
             if(Speed>.05f)return;
             requestedThrottle=throttle=Sat(pedal);
             throttleSmooth=throttle;
-            if(spec.model.Electric){rpm=angular=boost=0;return;}
+            if(spec.model.Direct){rpm=angular=boost=0;return;}
             float target=Lerp(980,LaunchRPM,throttle);
             rpm=Approach(rpm,target,dt*(target>rpm?11200:8200));
             angular=rpm/Rpm;
@@ -263,7 +271,7 @@ namespace SimGT
             bool swapped=aids.automatic&&!cmd.autoDriver&&gear==0;
             bool keys=cmd.keyboard&&!cmd.autoDriver&&!spec.setup.driftControls;
             if(swapped?cmd.directBrake:cmd.directThrottle)throttleSmooth=go;
-            else if(keys)throttleSmooth=go==0&&stop>0?0:KeyboardDrive.Gas(throttleSmooth,go,dt);
+            else if(keys)throttleSmooth=go==0&&stop>0?0:KeyboardDrive.Gas(throttleSmooth,go,dt,swapped);
             else throttleSmooth=Approach(throttleSmooth,go,dt*(go<throttleSmooth?14f:cmd.analog?10:5.3f));
             if(swapped?cmd.directThrottle:cmd.directBrake)brakeSmooth=stop;
             else if(keys)brakeSmooth=stop==0&&go>0?0:KeyboardDrive.Stop(brakeSmooth,stop,dt);
@@ -298,7 +306,7 @@ namespace SimGT
             }
             float rate=cmd.autoDriver?3.2f:cmd.analog?2.49f:1.83f;
             if(!cmd.autoDriver&&spec.setup.driftControls)rate=DriftSteering.Rate(angle,steer,cmd.analog);
-            else if(keys&&!cmd.analog)rate=KeyboardDrive.RackRate(steer,angle,speed);
+            else if(keys&&!cmd.analog)rate=KeyboardDrive.RackRate(steer,angle,speed,x);
             else if(!cmd.autoDriver){
                 rate*=Lerp(1,.335f,Smooth((speed-7)/31));
                 if(steer*x<0||Abs(angle)<Abs(steer))rate*=1.65f;
@@ -318,6 +326,7 @@ namespace SimGT
             var model=spec.model;
             coupling.Advance(this,dt);
             if(model.Electric){battery.Run(this,dt,rear);return;}
+            if(model.eCVT){RunCVT(dt,front);return;}
             float split=coupling.pressure;
             float ff=model.radiusF/model.radius,rf=model.radiusR/model.radius;
             float shaft=(front*ff*split+rear*rf*(1-split))*ratio;
@@ -352,6 +361,20 @@ namespace SimGT
                 // Finish the speed match inside the shift even with a wide
                 // ratio gap or a short shift kit. Keep genuine downshift blips.
                 float match=Clamp(shaft,idle,full*.995f);
+                if(model.rearERS&&gear>1&&requestedThrottle>.1f&&vf>3){
+                    // The rear motor and crank match one input shaft. During
+                    // a spinning upshift the free rear tyres can shed several
+                    // hundred input rpm in one tick. Aim at engagement, not
+                    // the last sampled speed. Never predict past road speed.
+                    float release=0;
+                    for(int j=2;j<4;j++){
+                        var w=wheels[j];
+                        release+=.5f*w.fx*w.radius/w.inertia;
+                    }
+                    float rolling=vf/model.radiusR*ratio;
+                    float drop=Max(0,release)*ratio*(dt+Min(shift,dt));
+                    match=Clamp(shaft-Min(drop,Max(0,shaft-rolling)),idle,full*.995f);
+                }
                 float rate=Max(full*(overlap?2.19f:4.45f),Abs(match-angular)/Max(shift,dt));
                 angular=Approach(angular,match,dt*rate);
             }
@@ -426,6 +449,8 @@ namespace SimGT
             float reaction=roadReaction*ratio*Smooth((Abs(vf)-.7f)/3);
             float sync=(angular-shaft+(net/spec.flywheel+reaction)*dt)/(dt*(1/spec.flywheel+spec.transmissionEfficiency*reflected));
             shaftTorque=Clamp(sync,-capacity,Min(traction,capacity));
+            if(model.PrototypeERS&&shaft>1)
+                shaftTorque=Min(shaftTorque,spec.hp*735.49875f/shaft);
             angular=Clamp(angular+(net-shaftTorque)/spec.flywheel*dt,idle*.71f,full*1.04f);
             rpm=angular*Rpm;
             float output=shaftTorque*ratio*spec.transmissionEfficiency;
@@ -435,15 +460,20 @@ namespace SimGT
                 if(model.lapHybrid)kers.Turbine(gross*angular,boost,clutch,dt);
                 coupling.frontTorque=electric;
                 coupling.share=electric/Max(1,electric+Abs(output));
+            }else if(model.PrototypeERS){
+                kers.Prototype(this,front*ff,rear*rf,dt,gross*angular);
+                // Equivalent combustion torque and electric shaft torque
+                // already delivered the requested net output once.
+                gross=Max(0,gross-kers.assist/(spec.transmissionEfficiency*angular));
             }
             for(int ax=0;ax<2;ax++){
                 int j=ax*2;
                 float part=ax==0?split:1-split;
                 float torque=ax==0?coupling.frontTorque*ff:coupling.rearTorque*rf;
-                float lockT=part>0?coupling.Differential(this,ax,torque,wheels[j].omega-wheels[j+1].omega,dt):0;
+                float lockT=part>0||model.frontERS&&ax==0&&torque>0?coupling.Differential(this,ax,torque,wheels[j].omega-wheels[j+1].omega,dt):0;
                 wheels[j].drive=torque*.5f-lockT;wheels[j+1].drive=torque*.5f+lockT;
             }
-            fuel=Max(0,fuel-dt*(.00029f+gross*angular*1.06e-7f+afterburn*.0047f));
+            litres=Math.Max(0,litres-dt*(.00029f+gross*angular*1.06e-7f+afterburn*.0047f));
         }
 
         void Suspension(float dt,float pressure)
@@ -522,7 +552,7 @@ namespace SimGT
             airborne=flying==4?airborne+dt:0;
             float aero=pressure*spec.clA;
             if(road.Superspeedway)aero/=Sqrt(1+roll*roll+pitch*pitch);
-            float pitchAccel=(pitchMoment+longitudinalG*gravityLoad*spec.cg-aero*(spec.aeroZ-sprungCentre))/spec.ip;
+            float pitchAccel=(pitchMoment+longitudinalG*gravityLoad*spec.cg-aero*(Wake.Centre(spec,draft)-sprungCentre))/spec.ip;
             heave+=dt*((total-aero)/sprungMass-G-pitchAccel*sprungCentre);
             height+=dt*heave;
             pitchRate+=dt*pitchAccel;
@@ -637,10 +667,25 @@ namespace SimGT
             float fade=Sat((w.brakeHeat-(565+a.brakes*65+a.PadFade))/300);
             brakeTorque*=a.PadGrip(w.brakeHeat);
             brakeTorque*=1-.38f*fade;
-            if(spec.model.Electric&&idx>=2)brakeTorque=Max(brakeTorque,battery.requestedRegen*.5f);
+            if(spec.model.Electric&&idx>=2||spec.model.eCVT&&idx<2)brakeTorque=Max(brakeTorque,battery.requestedRegen*.5f);
             float slip=w.slip*(u<0?-1:1);
             if(aids.abs&&Abs(u)>2.3f&&brakeTorque>0){
-                w.abs=Clamp(w.abs+dt*(slip< -rubber.ratio*1.04f?-13.4f:3.6f),.12f,1);
+                if(modulatedABS){
+                    // Wheel slip leads the elastic tread response. At 240 Hz
+                    // use that lag to start bleeding pressure before the tyre
+                    // locks, then taper the valve as slip recovers. Reapply
+                    // from delivered pressure even if the pedal is rising.
+                    float slipRatio=-slip/rubber.ratio;
+                    float lag=slipRatio+Sign(u)*w.shear;
+                    float forecast=slipRatio+Clamp(5*lag,-1.5f,1.5f);
+                    // Combined slip uses a small part of the braking budget
+                    // for lateral authority while turning under braking.
+                    float aim=Sqrt(Max(.90f,1-sy*sy));
+                    float valve=Clamp((aim-forecast)*6,-1,1);
+                    float duty=w.abs;
+                    if(valve<0||duty<1)duty=Min(duty,w.braking/brakeTorque);
+                    w.abs=Clamp(duty+dt*valve*(valve<0?13.4f:3.6f),.12f,1);
+                }else w.abs=Clamp(w.abs+dt*(slip< -rubber.ratio*1.04f?-13.4f:3.6f),.12f,1);
                 if(w.abs<.95f)absActive=true;
             }else w.abs=1;
             w.braking=brakeTorque*w.abs+(idx>=2?handbrake*2020*(1+a.handForce*.01f):0);
@@ -722,6 +767,8 @@ namespace SimGT
             float brakePower=w.braking*Abs(w.omega);
             if(spec.model.hasKers&&idx<2)brakePower-=kers.Recover(this,w,brakePower,dt);
             if(spec.model.Electric&&idx>=2)brakePower-=battery.Recover(w,brakePower,dt);
+            if(idx<2?spec.model.eCVT||spec.model.frontERS:spec.model.rearERS)
+                brakePower-=kers.RecoverIntegrated(this,w,brakePower,dt);
             w.BrakeEnergy(brakePower,speed,ambient,a.cooling,rain,dt);
             float heatGain=.013f*speed*n/Max(1,w.staticLoad)+Min(11500,dissipation)*.00017f+Max(0,w.brakeHeat-100)*.00047f;
             // Sustained sideways sliding can put tens of extra kilowatts
@@ -761,7 +808,8 @@ namespace SimGT
             Controls(cmd,dt);
             displayedRack=SteeringDisplay.Follow(displayedRack,steer,spec.setup.driftControls,dt);
             Engine(dt);
-            float aero=.6125f*Sq(vf)*(1-.24f*draft);
+            float pressure=.6125f*Sq(vf);
+            float aero=pressure*Wake.Load(draft);
             Suspension(dt,aero);
             float sumX=0,sumZ=0,yawMoment=0;
             V2 slope=default;
@@ -807,7 +855,7 @@ namespace SimGT
             yawMoment-=spec.iz*yawRate*(.075f+slow*4.7f);
             lateralG+=Sat(dt*30)*(sumX/gravityLoad-lateralG);
             longitudinalG+=Sat(dt*30)*(sumZ/gravityLoad-longitudinalG);
-            V2 total=f*(sumZ-aero*spec.cdA*Sign(vf))+r*(sumX-vr*Abs(vr)*1.48f)-slope;
+            V2 total=f*(sumZ-pressure*Wake.Drag(draft)*spec.cdA*Sign(vf))+r*(sumX-vr*Abs(vr)*1.48f)-slope;
             if(road.Superspeedway){
                 // Aero acts down the chassis normal. Its horizontal part
                 // cancels the extra normal reaction on a banked surface.

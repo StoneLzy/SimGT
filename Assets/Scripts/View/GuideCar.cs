@@ -30,8 +30,9 @@ namespace SimGT
         internal static bool GuideAt(GuideTrace tape,float seconds,out CarPose pose)
         {
             pose=default;
-            if(!tape.Pair(seconds,out var a,out var b,out float t))return false;
+            if(!tape.Pair(seconds,out var a,out var b,out float t,out var offset,out var rise))return false;
             pose=CarPose.Interpolate(GuidePose(a),GuidePose(b),t,b.clock-a.clock);
+            pose.center+=offset.XYZ(rise);
             return true;
         }
     }

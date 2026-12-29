@@ -30,7 +30,7 @@ namespace SimGT
         internal int Draws{get;private set;}
 
         static Mesh Read(int which){
-            var data=Resources.Load<TextAsset>("Radiance/"+Tracks.Code[which]+"Solar");
+            var data=Resources.Load<TextAsset>("Radiance/"+Photometry.SiteCode(which)+"Solar");
             if(!data)return null;
             using var stream=new MemoryStream(data.bytes,false);
             using var reader=new BinaryReader(stream);
@@ -60,7 +60,9 @@ namespace SimGT
             geo.UploadMeshData(true);
             return geo;
         }
-        public void Prepare(int course,Sky conditions,DayPart period){
+        SkyVariation outlook;
+        public void Prepare(int course,Sky conditions,DayPart period,SkyVariation variation=default){
+            outlook=variation;
             if(venue!=course||period==DayPart.Night||conditions==Sky.Storm)Dispose();
             venue=course;sky=conditions;part=period;
             keys[0]=keys[1]=-1;
@@ -95,13 +97,17 @@ namespace SimGT
         void Render(int tick,float seconds,Vector4 bearing){
             int i=tick&1;
             if(keys[i]==tick)return;
-            Vector3 sun=Atmosphere.Direction(Weather.At(sky,seconds,Tracks.Temperate(venue),part),bearing);
+            var sample=Weather.At(sky,seconds,Tracks.Temperate(venue),part);
+            outlook.Solar(ref sample);
+            Vector3 sun=Atmosphere.Direction(sample,bearing);
             Vector3 x=Vector3.Cross(Vector3.up,sun).normalized,y=Vector3.Cross(sun,x);
             float up=across*Mathf.Abs(sun.y)+height;
             var m=Matrix4x4.identity;
             m.SetRow(0,Axis(x/across,centre,.5f));
             m.SetRow(1,Axis(y/up,centre,.5f));
-            m.SetRow(2,Axis(sun,centre,4096));
+            // The maximum-depth blend clears to zero. On a 6.9-km square
+            // the old 4096-m bias clips one corner at a grazing sun angle.
+            m.SetRow(2,Axis(sun,centre,Mathf.Max(4096f,.5f*(across+height))));
             // Pass physical texel dimensions for receiver-plane correction.
             increments[i]=new Vector4(across*across/atlas.width,up*up/atlas.height,0,0);
             projections[i]=m;

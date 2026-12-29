@@ -98,7 +98,7 @@ def build(code):
     path=data/'Courses'/(code+'.bytes')
     count=int(np.fromfile(path,dtype='<i4',count=2)[1])
     t=np.fromfile(path,dtype='<f4',offset=32,count=count*15).reshape(-1,15)
-    rng=np.random.default_rng({'TC':85007,'LS':39725,'SZ':34732,'FJ':10943,'SP':64452,'MN':24563,'BH':88227,'RB':34516,'IM':91818,'YM':17991,'TK':63219,'PI':72944,'DY':28561}[code])
+    rng=np.random.default_rng({'TC':85007,'LS':39725,'SZ':34732,'FJ':10943,'SP':64452,'MN':24563,'BH':88227,'RB':34516,'IM':91818,'YM':17991,'TK':63219,'PI':72944,'DY':28561,'NN':63807,'NG':63808,'NE':63809}[code])
     n=len(t)
     columns=4 if code=='TC' else 8
     rows=columns*step

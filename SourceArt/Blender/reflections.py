@@ -55,6 +55,8 @@ outer_panels={
     'Turbo':{'Trim':3540,'Paint':3900,'Metal':1320},
     'AMGGT':{'Trim':1250},'AMGGT16':{'Trim':2300,'Bottom':254},
     'GRYaris':{'Trim':1520},
+    'Evo3':{'Trim':1160},'Evo9':{'Trim':830},'EvoX':{'Trim':1520},
+    'Evo9Wide':{'Trim':1810,'Paint':3410,'Bottom':218},
     'GRSupra':{'Trim':1950,'Paint':3510,'Bottom':245},
     'MustangGT3':{'Wrap':4180,'Trim':520},
     'M4GT3':{'Wrap':3770,'Trim':1040,'Badges@M4GT3_39':150},

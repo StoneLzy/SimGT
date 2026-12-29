@@ -21,6 +21,7 @@ namespace SimGT
         public float press,zoom=1,exposure=1,aperture,tilt;
         public Vector2 offset;
         float direction,height,forwardPitch,bank,slideView;
+        internal RideResponse ride;
         Vector3 lastCenter;
         int lastMode=-99;
         string site;
@@ -242,7 +243,9 @@ namespace SimGT
             }
             return true;
         }
-        public void Track(Road road,Motion state,RoadCar car,Pilot pilot,Viewpoint mode,bool backwards,float dt,bool photo=false,float hit=0,bool pitCamera=true,Replay tape=null,int subject=0,float launch=0,float formation=0)
+        public void Track(Road road,Motion state,RoadCar car,Pilot pilot,Viewpoint mode,bool backwards,float dt,
+            bool photo=false,float hit=0,bool pitCamera=true,Replay tape=null,int subject=0,float launch=0,
+            float formation=0,bool broadcast=false,float startClock=-1,bool study=false,float motionClock=-1)
         {
             rig.FocusCar(car);
             var pose=state.pose;
@@ -257,22 +260,29 @@ namespace SimGT
                     sample.t=V2.Heading(pose.yaw);
                 }
             }
-            bool inPit=state.pit>=0&&pitCamera;
-            int shot=inPit||backwards||photo?0:GridShot(launch,mode);
+            bool inPit=pitCamera&&!photo&&launch<=0&&formation<=0&&mode!=Viewpoint.Free&&
+                (tape==null||mode==Viewpoint.Trackside)&&(state.serviceLane||state.pit>=0);
+            bool countdown=startClock>=0&&launch<=0&&!photo&&!inPit&&!backwards&&tape==null&&!broadcast&&mode.CanLook();
+            int shot=countdown?CountdownShot(startClock,study,mode):inPit||backwards||photo?0:GridShot(launch,mode);
             bool glide=shot==1&&mode.Orbits();
-            int variant=shot>0&&!glide?120+shot:inPit?91:backwards?87:(int)mode;
+            int variant=shot>0&&!glide?(countdown?140:120)+shot:inPit?91:backwards?87:(int)mode;
             bool snap=reset||lastMode!=variant||(lastCenter-pos).sqrMagnitude>225;
             bool jump=snap;
             float heading=pose.yaw*Mathf.Rad2Deg;
             float change=snap?0:Mathf.DeltaAngle(lastHeading,heading);
             lastHeading=heading;
-            direction=snap?heading:Mathf.LerpAngle(direction,heading,Blend(dt,9.52f));
-            float error=Mathf.DeltaAngle(direction,heading);
-            direction=heading-Mathf.Clamp(error,-12.3f,12.3f);
+            // Only the boom trails the yaw. A cut or manual orbit hands
+            // framing back immediately, with no delayed steering input.
+            bool follow=mode.Orbits()&&!photo&&!backwards&&!inPit&&shot==0;
+            float flex=follow?(pilot.chaseFlex+50)*.01f:0;
+            float prior=Mathf.DeltaAngle(direction,heading-change);
+            float lag=follow&&!snap?ChaseResponse.Offset(prior,change,dt,pose.speed,flex):0;
+            direction=heading-lag*(1-OrbitWeight);
             float slope=Mathf.Atan(sample.grade)*Mathf.Rad2Deg;
             float pitchTarget=Mathf.Lerp(slope,Mathf.Atan(pose.pitch)*Mathf.Rad2Deg,.316f);
             forwardPitch=snap?pitchTarget:Mathf.Lerp(forwardPitch,pitchTarget,Blend(dt,8.66f));
-            bank=snap?0:Mathf.Lerp(bank,Mathf.Clamp(-pose.steer*pose.speed*1.08f-change*.27f,-2.01f,2.01f),Blend(dt,3.84f));
+            float yawRate=dt>0?change/dt:0;
+            bank=snap?0:Mathf.Lerp(bank,Mathf.Clamp(-pose.steer*pose.speed*1.08f-yawRate*.0045f,-2.01f,2.01f),Blend(dt,3.84f));
             height=snap?pos.y:Mathf.Lerp(height,pos.y,Blend(dt,17.71f));
             height=pos.y+Mathf.Clamp(height-pos.y,-.142f,.142f);
             float speed=Mathf.SmoothStep(0,1,Mathf.Clamp01((pose.speed-8)/62));
@@ -283,36 +293,38 @@ namespace SimGT
             var normal=new Vector3(-sample.Slope.x,1,-sample.Slope.z).normalized;
             var frame=Quaternion.Euler(-forwardPitch,direction,0);
             bool inside=shot==0&&!backwards&&!inPit&&mode.InCar();
+            bool rollingView=motionClock>=0&&!photo&&!backwards&&!inPit&&shot==0&&mode.CanLook()&&
+                !state.serviceLane&&formation<=0&&launch<=0;
+            if(rollingView){
+                var t=pose.travel;
+                ride.Advance(motionClock,snap,pilot.rideMotion,pose.speed,t.x,t.y,t.z,t.w,
+                    Mathf.Max(pose.impact,hit));
+            }else ride=default;
+            float sight=mode.Orbits()?1-OrbitWeight:1-SMath.Smooth((headAngle.magnitude-4)/40);
+            // A rival shares its rendering layer with the rest of the grid.
+            // Place its rear lens outside the wing so we can keep both car
+            // layers visible, including our own car when it is following.
+            bool rival=broadcast&&subject!=0;
+            float tail=rival?car.MotionBounds.min.z-.06f:0;
             car.Inside(inside,mode==Viewpoint.Cockpit);
             cam.cullingMask=VFX.AllMask;
             cam.nearClipPlane=.093f;
             Vector3 subjectFocus=default;
             float iris=0;
             if(shot>0&&!glide){
-                StartingPose(shot,launch,false,ref eye,ref aim,ref fov,ref roll,out subjectFocus,out iris);
+                if(countdown)CountdownPose(road,state,car,cam.aspect,startClock,study,shot,
+                    out eye,out aim,out fov,out subjectFocus,out iris);
+                else StartingPose(shot,launch,false,ref eye,ref aim,ref fov,ref roll,out subjectFocus,out iris);
             }else if(inPit){
-                // Keep the lens in the fast lane, on the other side of the
-                // service car from the booms, gantry and garage doors.
-                float a=state.pit/Session.ServiceSeconds;
-                float side=-road.side;
-                float traffic=0;
-                if(rig.field!=null)foreach(var other in rig.field){
-                    if(other==null||other==car)continue;
-                    var local=Quaternion.Inverse(pose.Orientation)*(other.pose.center-pos);
-                    if(side*local.x<1.86f||side*local.x>5.96f)continue;
-                    traffic=Mathf.Max(traffic,SMath.Smooth((18-Mathf.Abs(local.z))/11));
-                }
-                eye=pos+pose.Orientation*new Vector3(side*(3.28f+.59f*Mathf.Sin(a*3.14f)),1.77f+.547f*a+1.16f*traffic,Mathf.Lerp(3.96f,-3.77f,a));
-                aim=pos+pose.Orientation*new Vector3(0,.518f,0);
-                fov=44+10.08f*Mathf.Sin(a*3.14f);
+                ServiceShot(road,state,car,mode,cam.aspect,pilot.fov,out eye,out aim,out fov);
             }else if(backwards){
-                eye=pos+pose.Orientation*new Vector3(0,1.045f,-1.43f);
+                eye=pos+pose.Orientation*new Vector3(0,1.045f,rival?tail:-1.43f);
                 aim=eye+pose.Orientation*new Vector3(0,-.041f,-1);
                 fov=68;
-                cam.cullingMask&=~(1<<VFX.Own);
+                if(!rival)cam.cullingMask&=~(1<<VFX.Own);
             }else if(mode==Viewpoint.Trackside){
                 Prepare(road);
-                Compose(road,state,car.model,cam.aspect,tape,subject,rig.climate.clock,out eye,out aim,out fov,ref jump);
+                Compose(road,state,car.model,cam.aspect,tape,subject,rig.climate.clock,out eye,out aim,out fov,ref jump,broadcast);
             }else if(mode==Viewpoint.Free){
                 var drift=pose.Heading*Boom(azimuth,elevation);
                 aim=pos+pose.Orientation*new Vector3(0,.661f,car.model.BumperBias);
@@ -343,21 +355,27 @@ namespace SimGT
                 var q=Quaternion.Euler(-pose.pitch*Mathf.Rad2Deg*(high?1:.83f),
                     heading+(high?0:turn*(rider?.526f:1)),Mathf.Atan(pose.roll)*Mathf.Rad2Deg*(high?1:road.Superspeedway?.873f:.55f));
                 q*=Quaternion.Euler(nod+headAngle.y,seatYaw+headAngle.x,0);
-                eye=car.SeatPoint(mode);
+                float mount=sight*(high?.38f:1f);
+                q*=Quaternion.Euler(ride.Pitch*mount,0,ride.Roll*mount);
+                eye=car.SeatPoint(mode)+pose.Orientation*new Vector3(0,ride.Lift*mount,ride.Fore*mount);
                 aim=eye+q*Vector3.forward;
                 up=q*Vector3.up;
-                fov=(high?64:rider?69:66.5f)+speed*(high?0:2.3f)+pilot.fov;
+                float neutral=(high?64:rider?69:66.5f)+pilot.fov;
+                fov=neutral+speed*(high?0:2.3f)+ride.Width*.47f*mount;
                 cam.nearClipPlane=.023f;
-                rig.Behind(pos+pose.Orientation*new Vector3(0,car.model.eye+.04f,-1.81f),pose.Orientation*Quaternion.Euler(2,180,0));
+                Rect pane=car.mirrors.Project(car.hull.InverseTransformPoint(eye),nod,seatYaw,neutral,cam.aspect);
+                rig.Behind(pos+pose.Orientation*new Vector3(0,car.model.eye+.04f,rival?tail:-1.81f),
+                    pose.Orientation*Quaternion.Euler(2,180,0),pane,includeOwn:rival);
             }else if(mode==Viewpoint.Bonnet||mode==Viewpoint.Bumper){
                 bool high=mode==Viewpoint.Bonnet;
                 var q=Quaternion.Euler(-pose.pitch*Mathf.Rad2Deg*.73f-forwardPitch*.27f,heading,Mathf.Atan(pose.roll)*Mathf.Rad2Deg*(road.Superspeedway?.747f:.382f));
                 eye=pos+pose.Orientation*(high?new Vector3(0,car.model.height-.122f,1.031f):new Vector3(0,.387f,car.model.bumper+.187f));
                 q*=Quaternion.Euler(headAngle.y,headAngle.x,0);
+                q*=Quaternion.Euler(ride.Pitch*.5f*sight,0,ride.Roll*.43f*sight);
                 aim=eye+q*new Vector3(0,high?-.07f:-.017f,1);
                 up=q*Vector3.up;
-                fov=(high?61:65)+speed*3+pilot.fov;
-                if(!high)cam.cullingMask&=~(1<<VFX.Own);
+                fov=(high?61:65)+speed*3+pilot.fov+.71f*ride.Width*sight;
+                if(!high&&!rival)cam.cullingMask&=~(1<<VFX.Own);
             }else{
                 bool far=mode==Viewpoint.Chase;
                 // In a drift tune let the chase boom follow part of the path
@@ -374,15 +392,15 @@ namespace SimGT
                 var target=new Vector3(pos.x,height,pos.z);
                 eye=target+frame*new Vector3(0,far?1.94f:1.481f,-distance+car.model.BumperBias);
                 aim=target+frame*new Vector3(0,far?.637f:.599f,far?3.046f:2.552f);
-                fov=(far?51.5f:52.61f)+speed*5.241f+pilot.fov;
-                if(formation>.52f){
-                    float approach=SMath.Smooth((formation-.52f)/(Session.RollIn-.52f))*(1-OrbitWeight);
-                    eye+=frame*(new Vector3(.56f,1.42f,-1.84f)*approach);
-                    aim+=frame*(new Vector3(0,.23f,3.9f)*approach);
-                    fov+=3.6f*approach;
-                }
+                // Subtle sightline into the turn, independent of FOV and
+                // boom length. Manual orbit always has absolute priority.
+                float room=Mathf.Clamp01((flex-.25f)*2);
+                aim+=frame*Vector3.right*(Mathf.Clamp(lag,-16,16)*(.015f*room*(1-OrbitWeight)));
+                fov=(far?51.5f:52.61f)+speed*5.241f+pilot.fov+ride.Width*sight;
+                eye+=frame*new Vector3(0,.77f*ride.Lift-.026f*ride.Width,.86f*ride.Fore)*sight;
+                aim.y-=ride.Pitch*.041f*sight;
                 OrbitEye(road,state,car,frame,target,distance,far,dt,ref eye,ref aim);
-                roll=(bank*.56f+(road.Superspeedway?Mathf.Atan(pose.roll)*Mathf.Rad2Deg*.273f:0))*(1-OrbitWeight);
+                roll=(bank*.56f+ride.Roll*.57f+(road.Superspeedway?Mathf.Atan(pose.roll)*Mathf.Rad2Deg*.273f:0))*(1-OrbitWeight);
                 if(!ServiceLens(road,state,ref eye,.64f)){
                     V2 flat=new V2(eye.x,eye.z);
                     road.Project(flat,state.station-distance,out float off,out Sample patch);
@@ -392,14 +410,18 @@ namespace SimGT
                     }
                     eye.y=Mathf.Max(eye.y,patch.Elevation(off)+.64f);
                 }
-                if(glide)StartingPose(shot,launch,true,ref eye,ref aim,ref fov,ref roll,out subjectFocus,out iris);
+                if(glide){
+                    if(countdown)CountdownGlide(road,state,car,startClock,study,
+                        ref eye,ref aim,ref fov,ref roll,out subjectFocus,out iris);
+                    else StartingPose(shot,launch,true,ref eye,ref aim,ref fov,ref roll,out subjectFocus,out iris);
+                }
             }
             if(!inside){
                 rig.seeBehind=false;
                 if((shot==0||glide)&&pilot.mirror&&mode!=Viewpoint.Free&&mode!=Viewpoint.Trackside&&!inPit)
-                    rig.Behind(pos+pose.Orientation*new Vector3(0,1.15f,-1.719f),pose.Orientation*Quaternion.Euler(2,180,0));
+                    rig.Behind(pos+pose.Orientation*new Vector3(0,1.15f,rival?tail:-1.719f),
+                        pose.Orientation*Quaternion.Euler(2,180,0),includeOwn:rival);
             }
-            if(hit>.01f&&!photo)eye+=UnityEngine.Random.insideUnitSphere*Mathf.Min(.103f,hit*.007f);
             if(rangeCheck>0){
                 eye=aim+(eye-aim).normalized*rangeCheck;
                 fov=2*Mathf.Atan(3.81f/rangeCheck)*Mathf.Rad2Deg;
@@ -415,7 +437,7 @@ namespace SimGT
             float focus=Vector3.Dot((shot>0?subjectFocus:badge)-eye,cam.transform.forward);
             rig.film.focalDistance=Mathf.Max(.21f,focus-(editorial?.367f:0));
             rig.film.exposure=pilot.exposure*.01f*rig.metering*(photo?exposure:1);
-            rig.film.rain=shot==0&&!photo&&(mode==Viewpoint.Bumper||mode==Viewpoint.Bonnet)?.486f*rig.climate.shower*(1-rig.shelter):0;
+            rig.film.rain=shot==0&&!photo&&!inPit&&(mode==Viewpoint.Bumper||mode==Viewpoint.Bonnet)?.486f*rig.climate.shower*(1-rig.shelter):0;
             CutThisFrame=jump;
             rig.film.Shutter(cam,rig.field,dt,rig.climate.clock,jump,!photo&&pilot.speedBlur);
             bool chase=mode==Viewpoint.Chase&&tape==null&&!photo&&!backwards&&!inPit&&(shot==0||glide);

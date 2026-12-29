@@ -5,14 +5,70 @@ namespace SimGT
 {
     public sealed partial class Session
     {
+        readonly bool networkGrid;
         public int WeekendSeed{get;private set;}
         // The race director supplies a serial number. Replays, qualification
         // lessons and roll-in runs don't consume a number or change the tapes.
-        public void BriefDrivers(int serial){
+        public void BriefDrivers(int serial,bool qualify=true){
             if(OpenLaps||demo||field.Length<2||ticks!=0||WeekendSeed!=0)return;
             WeekendSeed=serial>0?serial:1;
-            for(int i=directing?0:1;i<field.Length;i++)
-                field[i].ai.Weekend(i,WeekendSeed,road.length);
+            bool localField=!networkGrid;
+#if SIMGT_ONLINE
+            localField&=room==null;
+#endif
+            // Form determines the two main contenders before the lights.
+            // Orders, grid slots, telemetry and race positions have no vote.
+            int first=-1,second=-1;
+            float top=float.MinValue,next=float.MinValue;
+            for(int i=directing?0:1;i<field.Length;i++){
+                var ai=field[i].ai;
+                ai.Weekend(i,WeekendSeed,road.length,difficulty,localField);
+                if(i==0||!localField)continue;
+                float score=ai.RaceForm;
+                if(score>top){second=first;next=top;first=i;top=score;}
+                else if(score>next){second=i;next=score;}
+            }
+            if(!localField)return;
+            if(qualify)Qualifying();
+            // The top contender follows the selected difficulty. A second
+            // rival uses more of the exit than the pack, leaving two distinct
+            // challenges, even where both crews chose the same tyres.
+            for(int i=1;i<field.Length;i++){
+                float tier=i==first?difficulty:i==second?difficulty*.58f:difficulty*.50f;
+                float reserve=i==first?.204f-.051f*difficulty:
+                    i==second?.395f-.043f*difficulty:.495f-.009f*difficulty;
+                field[i].ai.SetChallenge(i,tier,reserve);
+            }
+        }
+        // Reserve the player's chosen box. A hand-set grid (for example
+        // a qualifying result) already has its own order and takes priority.
+        void Qualifying(){
+            int own=player.startPosition;
+            for(int i=1;i<field.Length;i++)
+                if(field[i].startPosition!=(i<own?i:i+1))return;
+            for(int i=1;i<field.Length;i++){
+                var e=field[i];
+                int box=1;
+                for(int j=1;j<field.Length;j++){
+                    float lead=field[j].ai.QualifyingForm-e.ai.QualifyingForm;
+                    if(lead>0||lead==0&&j<i)box++;
+                }
+                if(box>=own)box++;
+                if(e.startPosition==box)continue;
+                int slot=box-1;
+                float start=rolling?FormationStart(slot):road.GridLine-7-road.GridPitch*slot;
+                var here=road.At(start).p;
+                var v=e.car;
+                v.rain=Weather.Film(sky,0,here.x,here.z);
+                v.flood=Weather.Flood(sky,0,here.x,here.z);
+                v.Reset(start,rolling?0:slot%2==0?-2.25f:2.25f,convoySpeed);
+                e.rank=e.startPosition=box;e.started=start>=0;
+                if(paths!=null){
+                    e.incomingWater=Weather.Rate(sky,0,here.x,here.z)*(1-road.Roof(start));
+                    e.wipers.Prime(v.spec.setup.car,i,e.incomingWater);
+                }
+                e.lowBeam=LightsAt(e);e.lampTravel=-1;e.MoveLights(0);
+            }
         }
     }
 
@@ -27,7 +83,10 @@ namespace SimGT
         public string Approach=>BrakeBiasTime<-.083f?"晚刹抢点":ExitPatience>.58f?"稳住出弯":
             apexPhase<-.28f?"提前入弯":apexPhase>.26f?"延后切弯":boldness>.68f?"积极进攻":"平顺循迹";
         float listenAt,notesOffset,notesFactor=1,sectorRhythm,sectorFrequency,sectorStrength,copyLine;
-        float arcWeight;
+        float arcWeight,attack,raceReserve,pedalRise=6;
+        internal float Reaction{get;private set;}
+        internal float QualifyingForm{get;private set;}
+        internal float RaceForm{get;private set;}
 
         // The dry reference is a spatial curve, not a steering or speed
         // replay. Take its wider entries and linked apexes when alone.
@@ -35,9 +94,21 @@ namespace SimGT
         void PlanArc(float dt,float room,bool blocked){
             var r=car.road;
             if(r.ProLine==null||r.Superspeedway){arcWeight=0;return;}
-            float skillBlend=.435f+.216f*confidence+.164f*experience;
+            float skillBlend=.435f+.216f*confidence+.164f*experience+.112f*lineTraining;
             float wetMargin=1-.267f*car.rain-.091f*car.flood;
+            skillBlend=Lerp(skillBlend,.976f,attack*(1-car.rain));
             float target=blocked||recover?0:room*skillBlend*wetMargin;
+            // After aborting a pass under braking, do not stack the new
+            // outside-entry path on a still-unwinding lateral offset.
+            if(CoachLevel>=0&&target>0&&Abs(lane)>1.03f&&car.GroundSpeed>19){
+                int i=r.Index((int)(car.s+car.GroundSpeed*.71f));
+                ref var lead=ref r.nodes[i];
+                float shift=r.ProLine[i]-lead.line;
+                if(shift*lane>0){
+                    float spare=lead.width-1.72f-Abs(lead.line+lane);
+                    target=Min(target,Sat(spare/Max(.1f,Abs(shift))));
+                }
+            }
             arcWeight=Approach(arcWeight,target,dt*(target>arcWeight?.528f:.87f));
         }
         static float ArcLine(Road r,float s,float original,float weight){
@@ -65,7 +136,10 @@ namespace SimGT
             value=unchecked(value*1664525u+1013904223u);
             return ((value>>8)*(1f/8388608f))-1;
         }
-        internal void Weekend(int identity,int serial,int metres){
+        internal void Weekend(int identity,int serial,int metres,int grade,bool defer=false){
+            // Local opponents build the pace envelope after we know the
+            // whole field's form. Network bots keep their original grade.
+            if(!defer)PrepareRacePace(identity,grade);
             uint seed=unchecked((uint)serial*2654435761u+(uint)(identity+41)*747796405u+
                 (uint)metres*277803737u+(uint)car.spec.setup.car*65537u);
             float mood=Variation(ref seed);
@@ -82,6 +156,11 @@ namespace SimGT
             copyLine=.13f+.125f*experience+.108f*Variation(ref seed);
             CoachLevel=Limit((int)Floor(.15f+2.39f*confidence+.59f*paceDelta),0,2);
             listenAt=0;
+            // Reuse the existing seeded draws. A strong qualifying lap
+            // favours precise entries and front-end confidence, while a
+            // whole race puts more weight on consistent tempo.
+            QualifyingForm=level+9*mood-13*paceDelta+5*entry+3*front;
+            RaceForm=level+10*mood-15*paceDelta;
         }
         // Read curvature, an actual lift/brake transition and the shape of
         // the speed trace. Never copy R34 speed as a command for another car.

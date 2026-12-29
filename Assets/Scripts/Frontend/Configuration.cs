@@ -6,11 +6,19 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
-        static readonly string[] Options={"驾驶辅助","画面设置","视角与赛道","按键与操作","音乐与声音","Xbox 手柄"};
+        static readonly string[] Options={"驾驶辅助","画面设置","视角与赛道","按键与操作","音乐与声音","Xbox 手柄","车队指挥"};
         static readonly string[] Stages={"关闭","低","标准","高"};
         static readonly string[] Quality={"性能","均衡","高","最高"};
         static readonly string[] Shift={"手动","自动"};
         static readonly string[] SlowingModes={"关闭","仅收油","轻制动","加强制动与跟车"};
+        static readonly string[] FollowModes={"紧跟","经典","均衡","偏松","宽松"};
+#if SIMGT_ONLINE
+        const float DrivingRowHeight=640f/18;
+#else
+        const float DrivingRowHeight=640f/17;
+#endif
+        static readonly string[] CornerModes={"按弯型提示","仅弯心","关闭"};
+        static readonly string[] MotionLevels={"自然","轻微","增强","关闭"};
         static readonly string[] LineModes={"关闭","仅制动区","弯道引导"};
         static readonly string[] GuideStyles={"分段短线","方向箭头","连续色带"};
         static readonly string[] GuideColours={"绿黄红渐变","淡金至红"};
@@ -36,14 +44,16 @@ namespace SimGT
                 Type("重制动",1541,404,220,35,19,sand,Face.CN,Align.R);
             }else Type("动态行车线已关闭",1050,350,735,105,23,slate,Face.CN,Align.C);
             Word("起步和长直道隐藏行车线，接近弯道时淡入。",1044,482,21,honey);
-            Word("颜色随车速、坡度和抓地力变化。地面制动区可单独开关。",1044,523,21,sand);
-            Word("计时赛保存最快有效圈。四轮出界、撞墙、救援或进站时该圈无效。",1044,580,21,sand);
-            Word("比赛中四轮出界加罚 2 秒，赛道救援每次加罚 3 秒。",1044,621,21,sand);
+            Word("颜色随车速、坡度和抓地力变化。地面制动区可单独开关。",1044,518,21,sand);
+            Word("金色标记指引入弯、弯心和出弯。高速弯只标弯心。",1044,554,21,honey);
+            Word("计时赛分别记录干净圈和非标准圈的最佳成绩。",1044,599,21,sand);
+            Word("比赛中四轮出界加罚 2 秒，赛道救援每次加罚 3 秒。",1044,635,21,sand);
             Word("直接驶入维修区即可选胎。换胎时可取消加油，也能在暂停时预约。",1044,678,21,sand);
             Word("补给时按 P 或方向键上，可提前结束加油。",1044,719,21,sand);
             Box(1044,771,749,1,Snow(.14f));
             Word("按 N 或左摇杆键加方向键右，切换全图与跟车地图。",1044,793,21,pearl);
-            Word("按 M 或左摇杆键加方向键下，切换天气雷达范围。",1044,836,21,pearl);
+            Word("按 M 或左摇杆键加方向键下，切换天气雷达范围。",1044,832,21,pearl);
+            Word("追车越松，弯中露出的车侧越多。方向键切档，拖动可微调。",1044,871,20,ice);
         }
         void GuideOptions(float x,float y,float w,float h){
             int mode=pilot.guide?(pilot.brakeLine?1:2):0;
@@ -97,9 +107,10 @@ namespace SimGT
                 selected=1+optionTab;keyboard=true;
             }
             StudioPane(70,132,1780,82,41,-1,.58f);
-            for(int i=0;i<Options.Length;i++)if(Tab(77+i*295f,137,291,72,Options[i],optionTab==i,23))optionTab=i;
+            for(int i=0;i<Options.Length;i++)if(Tab(77+i*252.5f,137,248,72,Options[i],optionTab==i,23))optionTab=i;
             OptionReveal();
-            if(optionTab==5)PadSetup();
+            if(optionTab==6)CoachSettings();
+            else if(optionTab==5)PadSetup();
             else if(optionTab==3){
                 for(int k=0;k<2;k++){
                     float x=76+k*912;
@@ -183,9 +194,15 @@ namespace SimGT
                 }else if(optionTab==4){
                     ListeningRoom(x,y,w);
                 }else{
-                    h=46.25f;
+                    h=DrivingRowHeight;
                     int nextCamera=Cycle(x,y,w,h,"驾驶镜头",DrivingAngles[ActiveView]);y+=h;
                     if(nextCamera!=0)StepDriveAngle(nextCamera);
+                    int follow=pilot.chaseFlex+50;
+                    string feel=FollowModes[Mathf.RoundToInt(follow/25f)];
+                    if(Range(x,y,w,h,"追车镜头松紧",ref follow,0,100,"%",25,feel+"   "+follow+"%",fineDrag:true))
+                        pilot.chaseFlex=follow-50;
+                    y+=h;
+                    Select(x,y,w,h,"路感与速度感",ref pilot.rideMotion,MotionLevels);y+=h;
                     Range(x,y,w,h,"鼠标环视灵敏度",ref pilot.mouseLook,25,200,"%",5);y+=h;
                     Range(x,y,w,h,"赏车滚轮缩放",ref pilot.showcaseZoom,25,200,"%",5);y+=h;
                     GuideOptions(x,y,w,h);y+=h;
@@ -194,21 +211,21 @@ namespace SimGT
                     if(Select(x,y,w,h,"行车线配色",ref hue,GuideColours))pilot.goldGuide=hue==1;
                     y+=h;
                     Toggle(x,y,w,h,"地面制动区",ref pilot.brakeArea);y+=h;
-#if SIMGT_ONLINE
-                    h=40.5f;
-#endif
+                    Select(x,y,w,h,"过弯标记",ref pilot.cornerCues,CornerModes);y+=h;
                     Toggle(x,y,w,h,"仪表制动提示",ref pilot.braking);y+=h;
                     Toggle(x,y,w,h,"踏板与转向输入",ref pilot.showInputs);y+=h;
                     Toggle(x,y,w,h,"计时赛幽灵车",ref pilot.ghost);y+=h;
                     Toggle(x,y,w,h,"对手与车距",ref pilot.rivals);y+=h;
-                    Toggle(x,y,w,h,"单机车顶名牌",ref pilot.soloNameplates);y+=h;
+                    bool soloNames=pilot.soloNameplates;
+                    if(Toggle(x,y,w,h,"单机车顶名牌",ref soloNames))pilot.soloNameplates=soloNames;
+                    y+=h;
 #if SIMGT_ONLINE
                     bool onlineNames=!pilot.hideOnlineNameplates;
                     if(Toggle(x,y,w,h,"联机车顶名牌",ref onlineNames))pilot.hideOnlineNameplates=!onlineNames;
                     y+=h;
 #endif
                     Select(x,y,w,h,"赛道小地图",ref pilot.mapView,MapViews);y+=h;
-                    Toggle(x,y,w,h,"后视镜",ref pilot.mirror);
+                    Toggle(x,y,w,h,"车外视角附加后视镜",ref pilot.mirror);
                     GuideLegend();
                 }
             }

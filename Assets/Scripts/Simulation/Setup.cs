@@ -89,6 +89,10 @@ namespace SimGT
                 if(Model.All[index].drive==Drive.AWD)t.driveSplit=39;
                 if(Model.All[index].Competition)t.tyre=(int)Tyre.RaceMedium;
                 if(Model.All[index].Electric){t.rimPaint=0;t.response=43;}
+                if(Model.All[index].file is "Evo3" or "Evo9" or "EvoX" or "Evo9Wide"){
+                    t.centre=1;t.driveSplit=Model.All[index].file=="Evo3"?50:45;
+                }
+                if(Model.All[index].file=="Ferrari499P")t.driveSplit=27;
                 if(Model.All[index].file=="R8")t.driveSplit=15;
                 if(Model.All[index].file=="SVJ")t.driveSplit=31;
                 if(Model.All[index].file=="Quattro"){t.centre=1;t.driveSplit=50;}
@@ -164,6 +168,12 @@ namespace SimGT
             // mounting point is fixed in the body, not relative to the new CG.
             var trim=new GroundKit(a,m);
             mass+=fit.mass+trim.mass+4*a.Wheel.kg;
+            if(a.Built3S){
+                // Forged bottom end, fuel system, intercooler, reinforced
+                // driveline and bracing. Extra airflow needs a fitted turbo.
+                mass+=18.5f;
+                hp*=1f+.30f*a.turbo;
+            }
             if(a.rack>0||a.clutchLsd>0)mass+=a.rack*.71f+(a.clutchLsd>0?1.85f:0);
             float bare=mass;
             mass+=a.ballast;
@@ -193,16 +203,16 @@ namespace SimGT
             cdA=m.cdA+fit.drag+wing*.169f+trim.drag+(lip-trim.front)*.056f+.007f*a.cooling+.0005f*a.MeanRide+(a.car==3&&!a.Hardtop?.021f:0);
             clA=m.clA+wing+lip+trim.rear+trim.floor-.001f*Clamp(a.MeanRide,-42,0)-.00098f*Max(0,-a.MeanRide-48);
             aeroZ=Clamp((lip*front-(wing+.79f*trim.rear)*rear-m.clA*.1f)/Max(.03f,clA),-rear,front);
-            split=m.hasKers?0:m.drive==Drive.FF?1:m.drive==Drive.AWD?(a.centre==0?(a.car==5?.36f:m.file=="R8"?.15f:m.file=="SVJ"?.31f:.28f):a.driveSplit*.01f):0;
+            split=m.ElectricFront?0:m.drive==Drive.FF?1:m.drive==Drive.AWD?(a.centre==0?(a.car==5?.36f:m.file=="R8"?.15f:m.file=="SVJ"?.31f:.28f):a.driveSplit*.01f):0;
             inertia=(m.radius/.33f)*(1.27f+a.Wheel.moment*(m.radius/.33f));
             flywheel=(.235f+m.cylinders*.008f)*(1-.118f*a.flywheel);
             peak=m.peak+65*a.ecu;limit=m.limit+110*a.ecu;
             ratios=new float[m.Gears+1];
-            ratios[0]=-m.reverse*m.gearbox*a.finalDrive*.01f*(m.Electric?a.gear1*.01f:1);
+            ratios[0]=-m.reverse*m.gearbox*a.finalDrive*.01f*(m.Direct?a.gear1*.01f:1);
             for(int i=1;i<=m.Gears;i++)ratios[i]=m.ratios[i-1]*m.gearbox*a.finalDrive*.01f*a.Gear(i)*.01f;
             // Estimate aggregate driveline and accessory losses against
             // the 34 PS air-cooled Type 1 acceleration and terminal speed.
-            transmissionEfficiency=m.file=="Bug"?.827f:.921f;
+            transmissionEfficiency=m.file=="Bug"?.827f:m.eCVT?.855f:.921f;
             shiftTime=m.shiftTime*(1-.099f*a.flywheel);
             braking=(m.mass*G*m.radius)*((a.car<brakeCapacity.Length?brakeCapacity[a.car]:MotorPool.Brake[a.car-MotorPool.First])+a.brakes*.13f);
         }
@@ -211,6 +221,12 @@ namespace SimGT
             float crpm=rpm*model.peak/peak;
             if(model.Electric)return model.StockTorque(crpm)*(hp/model.hp)*model.peak/peak;
             float extra=setup.turbo*.057f*(1-Smooth((crpm-1600)/2050));
+            if(setup.Built3S&&setup.turbo>0){
+                // Preserve controllable off-boost torque. The larger turbine
+                // comes up progressively, then holds boost to peak power.
+                float pressure=Smooth((crpm-2130)/3050);
+                extra=(1-pressure)*(1-.922f/(1+.30f*setup.turbo));
+            }
             float value=model.StockTorque(crpm)*(hp/model.hp)*(model.peak/peak);
             // A restrictor penalises high airflow most. An ECU cut scales
             // the whole curve, even at low crank speed.
@@ -220,7 +236,10 @@ namespace SimGT
             }
             return value*(1-extra)*setup.Surge(crpm);
         }
-        public float SpeedInGear(int gear,float rpm) => rpm/Rpm*model.radius/ratios[gear];
+        // Pace and braking previews pass a fraction of redline to request
+        // a safe road speed. On the e-CVT it is independent of engine RPM.
+        public float SpeedInGear(int gear,float rpm) => model.eCVT&&gear>0?
+            PowerSplit.Top(this)*rpm/limit:rpm/Rpm*model.radius/ratios[gear];
         Performance estimate;
         public Performance Test{
             get{

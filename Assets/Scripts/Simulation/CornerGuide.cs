@@ -81,7 +81,7 @@ namespace SimGT
             guide.next=ticks+8; // 30 Hz preview, 240 Hz steering and pedals.
             float risk=0;
             bool alongside=false;
-            foreach(var q in field){
+            if(!noContact)foreach(var q in field){
                 if(q==player||q.Guided||q.done||q.cooldown>0)continue;
                 Vehicle other=q.car;
                 float gap=road.Signed(other.s-v.s);

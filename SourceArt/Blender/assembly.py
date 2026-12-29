@@ -921,6 +921,18 @@ def build_local(name,registry):
             if name=='AMGGT':
                 import c190
                 record=c190.build(source,out)
+            elif name in ('Mazda787B','Ferrari499P','Porsche963'):
+                import prototypes
+                record=prototypes.build(name,source,out)
+            elif name in ('Z432','Z240'):
+                import fairlady
+                record=fairlady.build(name,source,out)
+            elif name in ('AZ1','Prius'):
+                import compact_pair
+                record=compact_pair.build(name,source,out)
+            elif name in ('Evo3','Evo9','EvoX','Evo9Wide'):
+                import evolution
+                record=evolution.build(name,source,out)
             elif name=='GRSupra':
                 import gr_supra
                 record=gr_supra.build(source,out)
@@ -954,7 +966,8 @@ def build_local(name,registry):
         META.write_text(json.dumps(registry,indent=2,default=float)+'\n')
 
 def build(name,registry):
-    if name in ('AMGGT','AMGGT16','Supra','GRSupra'):
+    if name in ('AMGGT','AMGGT16','Supra','GRSupra','Evo3','Evo9','EvoX','Evo9Wide',
+                'Mazda787B','Ferrari499P','Porsche963','Z432','Z240','AZ1','Prius'):
         return build_local(name,registry)
     spec=cars[name];cfg=fits[name]
     body,wheels=import_source(name)

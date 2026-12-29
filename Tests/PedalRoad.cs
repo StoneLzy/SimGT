@@ -33,9 +33,9 @@ partial class Probe
                     if(slot<steps.Length)rpm[slot]=v.rpm;
                     Check(v.throttle==gas&&v.requestedThrottle==gas,"Incorrect staged throttle");
                     Check(v.Speed==0&&v.shaftTorque==0,"Driven wheels engaged before GO");
-                    if(ev)Check(v.rpm==0,"Stationary traction motor spinning");
+                    if(v.spec.model.Direct)Check(v.rpm==0,"Stationary traction motor spinning");
                 }
-                if(!ev){
+                if(!v.spec.model.Direct){
                     Check(Abs(rpm[0]-980)<1,"Idle speed");
                     for(int j=1;j<rpm.Length;j++)Check(rpm[j]>rpm[j-1],"Missing engine response");
                     if(lift)Check(v.rpm>rpm[1],"Lost crank inertia on release");

@@ -1,0 +1,12 @@
+{
+  "author": "VTX (https://sketchfab.com/VTX_car)",
+  "license": "CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)",
+  "source": "https://sketchfab.com/3d-models/ferrari-296-gt3-verstappencom-racing-185d2643d08d4a49b07591febefc80fc",
+  "title": "Ferrari 296 GT3 Verstappen.com Racing",
+  "localFile": "ferrari_296_gt3_verstappen.com_racing.glb",
+  "sha256": "f27edefd0e8c30857b089b5fdfdaf38dff2714a5755c3576133bb4861e8bc850",
+  "localOnly": true,
+  "texture": "FerrariGT3_69",
+  "changes": "Reprojected exterior race livery onto the existing 296 GT3 wrap and rear wing. Local non-commercial use.",
+  "adaptationLicense": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+}

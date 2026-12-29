@@ -46,6 +46,16 @@ float3 coverScatter(float3 p,float3 eye) {
     float2 local=float2(x,p.y);
     float3 v=eye*float3(sign(p.x),1.,1.);
     float t=onAxis(v);
+    if(_Model==56.){
+        // Broad pressed CE9A glass over its inboard incandescent cup.
+        float2 face=local-float2(.544,.632);
+        float2 q=(face-v.xy*.027)/float2(.075,.056);
+        float bulb=dippedCup(q,v,_Head);
+        float shield=1.-smoothstep(.16,.29,length(q));
+        float ribs=.81+.149*mould(face.x*128.)+.076*mould(face.y*77.);
+        float support=1.-smoothstep(.613,.642,x);
+        return float3(1.23,.986,.736)*bulb*(1.-shield*.94)*.45*ribs*support;
+    }
     if(_Model==23.&&p.z>1.813){
         float2 pos=(local-float2(.564,.710))/float2(.059,.058);
         float2 cell=pos-.237*v.xy;

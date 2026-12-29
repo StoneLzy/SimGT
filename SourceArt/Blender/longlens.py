@@ -15,13 +15,16 @@ import numpy as np
 from scipy.spatial import cKDTree
 from embreex.mesh_construction import TriangleMesh
 
-from broadcast import Director, chunks, folder, norm, sites
+from broadcast import Director, chunks, folder, norm, sites, eifel_codes
 
 
 def include_surroundings(course):
     """The running game adds a second architecture and tree package.
     Treat camera-facing trees as solid hulls in every possible orientation.
     """
+    if course.code in eifel_codes:
+        # make_scene already loads the shared, route-filtered Eifel meshes.
+        return
     grid = cKDTree(course.data[:, :2])
     meshes = []
     t = np.arange(8) * np.pi / 4
@@ -142,6 +145,9 @@ def survey(code):
     start = time.monotonic()
     course = Director(code)
     include_surroundings(course)
+    if code in eifel_codes:
+        from eifellens import supplementary
+        return supplementary(course, folder)[1]
     table = np.fromfile(folder/(code+'TV.bytes'), '<f4').reshape(3, course.n, 4)
     takes = list(intervals(table[0]))
     result = []

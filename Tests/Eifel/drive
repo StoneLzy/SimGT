@@ -1,0 +1,15 @@
+#!/bin/zsh
+set -eu
+cd "${0:A:h}/../.."
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_PROCESSOR_COUNT="${2:-2}"
+version="$(awk '/^m_EditorVersion:/{print $2}' ProjectSettings/ProjectVersion.txt)"
+sdk="${SIMGT_SCRIPTING:-/Applications/Unity/Hub/Editor/$version/Unity.app/Contents/Resources/Scripting}"
+dotnet="$(command -v dotnet || true)"
+if [[ -z "$dotnet" ]]; then dotnet="$sdk/DotNetSdk/dotnet"; fi
+out="${EIFEL_OUTPUT:-$PWD/.work/Eifel/Driving}"
+mkdir -p "$out"
+out="${out:A}"
+nice -n 15 "$dotnet" build Tests/Eifel/Eifel.csproj -c Release -nologo -v:q \
+  -p:BaseIntermediateOutputPath="$out/obj/" -p:BaseOutputPath="$out/bin/" \
+  -p:SimSource="${RACE_SOURCE:-$PWD/Assets/Scripts/Simulation}" -p:NuGetAudit=false -p:UseSharedCompilation=false
+exec nice -n 15 "$dotnet" "$out/bin/Release/net8.0/Eifel.dll" "$out" "${1:-smoke}" "$DOTNET_PROCESSOR_COUNT"

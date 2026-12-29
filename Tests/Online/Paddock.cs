@@ -36,7 +36,7 @@ static partial class Loopback
         }
         Console.WriteLine("PP rules: all groups, 3 modes, modified car + loan, 4 AI passed");
     }
-    static void Paddock(int port,RoomEvent mode,bool garage){
+    static void Paddock(int port,RoomEvent mode,bool garage,bool noContact=false){
         var rooms=new LanRoom[4];
         double now=0;
         bool cup=mode==RoomEvent.Championship,free=mode==RoomEvent.Free;
@@ -46,7 +46,13 @@ static partial class Loopback
             if(!condition)throw new Exception(mode+" garage="+garage+" "+description);
         }
         Setup Selection(int i){
-            var t=Setup.Factory(cup?rules.models[i]:i);
+            int id=cup?rules.models[i]:i;
+            if(free&&garage){
+                string key=i switch{0=>"Evo9Wide",1=>"Altezza",2=>"FerrariGT3",_=>"Evo3"};
+                id=Array.FindIndex(Model.All,m=>m.file==key);
+            }
+            var t=free&&garage&&i==1?Coachbuilder.Attack(id):Setup.Factory(id);
+            if(free&&garage&&i==2)t.SelectTeamWrap(true);
             t.ecu=3;t.exhaust=2;t.powerCut=17;t.enamel=0x121314+i;t.rims=6;t.rimFinish=2;
             t.tyre=(int)Tyre.SportSoft;t.gear1=109;
             t.marks=new Mark[Setup.MaxMarks];
@@ -68,13 +74,13 @@ static partial class Loopback
                 rooms[i]=new LanRoom();
                 var initial=i==0?Selection(0):Setup.Factory(0);
                 rooms[i].Open(i==0?null:"127.0.0.1",port,Tracks.Count,3,2,Sky.Day,DayPart.Noon,
-                    "DRIVER012345678"+i,initial,new Assists(),now,4,2,mode:mode,garage:garage,cup:group,chooseOnJoin:true);
+                    "DRIVER012345678"+i,initial,new Assists(),now,4,2,mode:mode,garage:garage,cup:group,chooseOnJoin:true,noContact:i==0?noContact:!noContact);
             }
             var host=rooms[0];Pump(95);
             Require(host.Count==4&&!host.CanStart,"all guests must confirm");
             for(int i=1;i<rooms.Length;i++){
                 var r=rooms[i];
-                Require(r.Choosing&&r.Garage==garage&&r.Mode==mode,"host rules precede pick");
+                Require(r.Choosing&&r.Garage==garage&&r.Mode==mode&&r.NoContact==noContact,"host rules precede pick");
                 if(cup){
                     r.Choose(Setup.Factory(0),new Assists());
                     Require(!r.AwaitingPick,"outside class rejected");
@@ -90,6 +96,7 @@ static partial class Loopback
                     Require(r.Confirmed(slot)&&actual.car==expected.car,"confirmed chassis");
                     if(garage){
                         Require(actual.SameDesign(expected)&&actual.SameBody(expected)&&actual.gear1==expected.gear1&&
+                            actual.Built3S==expected.Built3S&&actual.Team69==expected.Team69&&
                             Math.Abs(new Spec(actual).PP-new Spec(expected).PP)<.01f,"complete setup including 48 decals");
                     }else Require(actual.ecu==0&&actual.Layers==0&&actual.powerCut==0,"factory only");
                 }
@@ -111,7 +118,7 @@ static partial class Loopback
                     var race=races[i]=new Session(road,r.Tune(r.Slot),r.Aid(r.Slot),free?Discipline.Free:Discipline.Sprint,
                         r.Weather,r.Laps,r.Difficulty,entries:r.Total,period:r.Period,multiplayer:true);
                     race.PlaceDrivers(r);r.Ready(now);
-                    Require(race.FreeRun==free&&race.field.Length==8,"grid size");
+                    Require(race.FreeRun==free&&race.field.Length==8&&race.noContact==noContact,"grid and rules");
                     if(cup)foreach(var e in race.field)Require(rules.Allows(e.car.spec.setup.car),"all AI in class");
                 }
                 for(int k=0;k<110;k++){
@@ -129,7 +136,7 @@ static partial class Loopback
                     if(free)Require(!races[i].Classified&&races[i].field[rooms[i].Index(0)].completed==31,"unlimited laps");
                 }
             }
-            Console.WriteLine("Paddock "+mode+" garage="+garage+" passed 4+4; largest "+host.LargestPacket+" B");
+            Console.WriteLine("Paddock "+mode+" garage="+garage+" noContact="+noContact+" passed 4+4; largest "+host.LargestPacket+" B");
         }finally{foreach(var r in rooms)r?.Dispose();}
     }
 }

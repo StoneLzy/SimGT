@@ -14,9 +14,24 @@ import numpy as np
 
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'SourceArt/Blender'))
-from circuitlight import sites
+from circuitlight import sites,site_meshes,eifel_codes,light_sites
 profiles=(root/'Assets/Scripts/View/Canopy.cs').read_text()
 families=['roadside','cedar','alpine','park','oak','coastal','avenue','pine']
+
+
+def stand(code,title):
+    prefix='case "'+code+'":' if code!='YM' else 'default:'
+    if title.startswith('Mountain forest'):
+        prefix='if(code=="FJ")' if code=='FJ' else 'else '
+    elif title.startswith('Shrub edge'):
+        prefix='if(stand=="Scrub"){'
+    elif title.startswith('Poplar avenue'):
+        prefix='if(stand=="Poplar"){'
+    values=re.search(re.escape(prefix)+r'(?:\s*case "[A-Z]+":)*\s*Stand\(mat,new\(([^)]*)\),new\(([^)]*)\)',profiles)
+    if not values:raise ValueError(code)
+    bands=np.int32([int(q) for group in values.groups() for q in group.split(',')])
+    assert bands.shape==(8,)
+    return bands
 
 
 def species(uv,rgb,code,title=''):
@@ -28,19 +43,15 @@ def species(uv,rgb,code,title=''):
     key^=key>>16
     key*=np.uint32(0x7feb352d)
     key^=key>>15
-    prefix='case "'+code+'": ' if code!='YM' else 'default: '
-    if title.startswith('Mountain forest'):
-        prefix='if(code=="FJ")' if code=='FJ' else 'else '
-    elif title.startswith('Shrub edge'):
-        prefix='if(stand=="Scrub"){'
-    elif title.startswith('Poplar avenue'):
-        prefix='if(stand=="Poplar"){'
-    values=re.search(re.escape(prefix)+r'\s*Stand\(mat,new\(([^)]*)\),new\(([^)]*)\)',profiles)
-    if not values:raise ValueError(code)
-    bands=np.int32([int(q) for group in values.groups() for q in group.split(',')])
-    assert bands.shape==(8,)
-    group=bands[key&7]
+    group=stand(code,title)[key&7]
     return np.where(group<8,group*4+((key>>3)&3),group-8).astype('i')
+
+
+def sprays(code):
+    spec=re.search('"'+code+r'"(?:\s+or\s+"[A-Z]+")*\s*=>new\(([^)]*)\)',profiles)
+    choices=np.int32([int(i) for i in spec.group(1).split(',')])
+    assert len(set(choices))==4
+    return choices
 
 
 def site(code,track):
@@ -65,12 +76,10 @@ def site(code,track):
             if kind=='Branch':
                 assert n%9==0 and n*8==9*m
                 twigs+=n//9
-                spec=re.search('"'+code+'"\\s*=>new\\(([^)]*)\\)',profiles)
-                choices=np.int32([int(i) for i in spec.group(1).split(',')])
-                assert len(set(choices))==4
+                choices=sprays(code)
                 uv=data['uv'].reshape(-1,9,2)
                 old=np.floor(uv[:,:,0]*4).astype(int)
-                assert np.all(old==old[:,:1])
+                assert np.all(old==old[:,:1]) and old.min()>=0 and old.max()<4
                 assert np.max(np.abs(np.ptp(uv,axis=1)-[.246,.5]))<.00002
                 alpha=data['col'][:,3].reshape(-1,9)
                 assert np.all(alpha==np.repeat([0,127,255],3))
@@ -97,13 +106,19 @@ def site(code,track):
             # The two new Tokyo plantings use the same single-card
             # camera-facing stems as the venue supplements.
             rooftop=code=='TK' and title in ('Ward • Takeshiba planted terraces','Ward • Tsukiji canal trees')
-            if added or rooftop:assert np.all(length==1),(code,title)
+            if track=='EifelSurrounds':
+                # Near stems use two source quads to request a six-vertex
+                # crown at import. All other stems remain single quads.
+                assert np.all((length==1)|(length==2)),(code,title)
+                assert len(length)*4+2*np.count_nonzero(length==2)<=65535
+            elif added or rooftop:assert np.all(length==1),(code,title)
             else:assert np.all((length==2)|(length==3))
             assert np.all(np.repeat(idx[breaks,0],length)==idx[:,0])
             forms.extend(idx[breaks,0].tolist())
         assert not f.read(1)
     pattern=np.bincount(forms,minlength=32)
-    if code=='YM' and not added:assert total==0 and palms>0
+    if track=='Eifel':assert total==twigs==palms==0  # all trees in EifelSurrounds
+    elif code=='YM' and not added:assert total==0 and palms>0
     else:assert total>0 and np.count_nonzero(pattern)>4
     used=sorted(set(branches))
     if twigs:assert len(used)==4
@@ -131,9 +146,17 @@ if __name__=='__main__':
     opt=p.parse_args()
     check_image('CanopyGrove');check_image('CanopyGroveTips')
     rows=[];used=set()
-    for code,(track,*_) in sites.items():
-        row,branches=site(code,code+'Surrounds' if opt.surrounds else track)
-        used.update(branches)
+    for code in light_sites(sites):
+        # Count physical stems once, even when three routes share a forest.
+        row,branches=site(code,site_meshes(code)[int(opt.surrounds)])
+        if code in eifel_codes:
+            row[0]='Eifel'
+            if opt.surrounds:
+                assert row[1]<row[2]<2*row[1] and branches==[9,11,14,15]
+                assert all(np.array_equal(sprays(route),sprays(code)) for route in eifel_codes)
+                for title in ('Beech and birch','Mountain forest','Shrub edge'):
+                    assert all(np.array_equal(stand(route,title),stand(code,title)) for route in eifel_codes)
+        else:used.update(branches)
         rows.append(row);print(*row,flush=True)
     if opt.surrounds:assert not used
     else:assert used==set(range(32))

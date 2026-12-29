@@ -40,7 +40,7 @@ namespace SimGT
             if(!light||!light.HasKernel("Relight"))return;
             pass=light.FindKernel("Relight");
             if(!light.IsSupported(pass))return;
-            var source=Resources.Load<TextAsset>("Radiance/"+Tracks.Code[venue]+"Bounce");
+            var source=Resources.Load<TextAsset>("Radiance/"+Photometry.SiteCode(venue)+"Bounce");
             if(!source)return;
             using var stream=new MemoryStream(source.bytes,false);
             using var file=new BinaryReader(stream);

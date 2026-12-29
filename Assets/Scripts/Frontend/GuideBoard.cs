@@ -74,7 +74,7 @@ namespace SimGT
             CycleGuide(1094,676,746);
             Range(1094,734,746,55,"提前出发",ref Book.advance,0,20,display:(Book.advance*.1f).ToString("0.0")+" s");
             Toggle(1094,793,746,56,"每个赛段重新对齐",ref Book.resetAtSector);
-            ExplainSchool("参考圈在载入时按发车设定实跑。提前量与赛段对齐只改变显示，不影响计时或成绩。",1112,875,686,18,mistGrey);
+            ExplainSchool("提前量也用于驾照示范。设为 0.0 秒可同步观察起步和制动。显示偏移不影响计时。",1112,875,686,18,mistGrey);
             KeyHint(262,1013,controls.withPad?"LB RB":"Q  E","切换赛道",77);
             Foot();
         }

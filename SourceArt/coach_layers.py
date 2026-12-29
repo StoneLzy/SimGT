@@ -67,6 +67,10 @@ INSTRUMENTS={b'Dials',b'Telemetry',b'SweepA',b'SweepB'}
 # both pieces meet the normal error budget. Only tighten apertures that
 # failed the bilateral tests in Tests/LensGeometry.py.
 LENS_PARTS={
+    'Evo3':(b'Low',),'EvoX':(b'Low',),'Evo9Wide':(b'Stop',),'Prius':(b'Low',b'Stop',b'Cluster'),
+    **{key:(b'Low',b'Cluster',b'Stop',b'Position',b'Back',b'ClearRed',b'Mirror',b'SideMirror')
+       for key in ('Mazda787B','Ferrari499P','Porsche963')},
+    **{key:(b'Low',b'Stop',b'Back',b'Indicator') for key in ('Z432','Z240')},
     'Abarth':(b'Cluster',), 'City':(b'Low',b'Cluster'),
     'FD':(b'PopLamp',b'LensMap'), 'Ferrari':(b'LED',b'Lamp'),
     'GT1':(b'Cluster',), 'Kenmeri':(b'Low',b'Cluster'),
@@ -92,6 +96,10 @@ LENS_PARTS={
     'Turbo':(b'LensMap',)
 }
 BEZELS={
+    'Evo9Wide':((b'Trim',b'Back',b'Indicator'),.012,.003),
+    'Prius':((b'Cup',b'Pressed'),.005,.008),
+    **{key:((b'Cup',b'Wrap',b'Trim'),.009,.006) for key in ('Mazda787B','Ferrari499P','Porsche963')},
+    **{key:((b'Metal',b'Trim',b'Paint'),.024,.003) for key in ('Z432','Z240')},
     # Occluding material keys, search radius and anchor spacing in metres.
     'GRYaris':((b'Cup',b'Trim'),.011,.005),
     'MustangGT3':((b'Trim',b'Wrap'),.012,.005),
@@ -262,7 +270,7 @@ def reduce_part(v,original,mat,ob,tier,name,bezel=None):
     # These race kits have dense UV seams on the undertray, tub and
     # air ducts. Keep the positions and normals of the shell and lamps
     # tighter than the small hidden fasteners. Preserve tyre shoulders.
-    gt=name in ('MustangGT3','M4GT3','MaseratiGT3','AMGGT3','SupraGT300','CorvetteGT3','FerrariGT3','GT3RS','M3Comp')
+    gt=name in ('MustangGT3','M4GT3','MaseratiGT3','AMGGT3','SupraGT300','CorvetteGT3','FerrariGT3','GT3RS','M3Comp','Mazda787B','Ferrari499P','Porsche963')
     if gt:
         if key==b'Clear' and name in ('FerrariGT3','CorvetteGT3'):
             # Tail faces are separated by as little as 1.6 mm at the lip.
@@ -284,7 +292,7 @@ def reduce_part(v,original,mat,ob,tier,name,bezel=None):
             error*=1.48;normal*=.58
         elif cabin:
             error*=2.06;normal*=.409
-        elif key==b'Cup' and name in ('CorvetteGT3','FerrariGT3','AMGGT3','M3Comp'):
+        elif key==b'Cup' and name in ('Mazda787B','Ferrari499P','Porsche963','CorvetteGT3','FerrariGT3','AMGGT3','M3Comp'):
             # The socket lips sit close to a small recessed diode plate.
             # Their occlusion changes if they use the undertray tolerance.
             error=min(error,(.00044,.00081,.00136)[tier])
@@ -311,12 +319,24 @@ def reduce_part(v,original,mat,ob,tier,name,bezel=None):
         if mat==b'Trim':error*=(1,0.9,0.68)[tier]
         elif mat==b'Paint':error*=(1,0.97,0.8)[tier]
         elif mat==b'Rim':error*=(1,0.94,0.8)[tier]
+
+    # Retain all four projector rims on the 787B and the tiny 499P
+    # sockets. The exposed diffuser webs permit more reduction than paint.
+    if name=='Mazda787B':
+        if key in (b'Metal',b'Trim'):error*=(.79,.59,.39)[tier]
+    if name=='Ferrari499P':
+        if key==b'Wrap':error*=(.84,.83,.80)[tier]
+        elif key==b'Trim':error*=(.83,.74,.67)[tier]
+        elif key==b'Carbon':error*=(1.29,1.35,1.48)[tier];normal*=.67
+    if name=='Porsche963':
+        if key==b'Carbon':error*=(2.27,2.12,2.29)[tier];normal*=.39
+        if key==b'Cup':error*=(2.12,2.27,2.57)[tier];normal*=.57
     optic=key in LENS_PARTS.get(name,())
     if optic:
         if len(original)<=3*500:return v,original
         error=min(error,(.00027,.00049,.00078)[tier])
         normal=max(normal,.079)
-        if gt and len(original)>3*6000:
+        if gt and name!='Ferrari499P' and len(original)>3*6000:
             error=(.00044,.00083,.00157)[tier]
             normal=(.073,.062,.056)[tier]
     p=np.ascontiguousarray(v['p'],'f')

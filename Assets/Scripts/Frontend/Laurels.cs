@@ -7,6 +7,7 @@ namespace SimGT
         static readonly Color bronze=VFX.Hex(0xf0b698),silver=VFX.Hex(0xd2e2ef);
         void FinishDisplay()
         {
+            ReadPenalties();
             float a=opacity;
             if(Parade){
                 AwardDisplay(AwardAge);
@@ -23,6 +24,7 @@ namespace SimGT
                 float x=85-(1-slide)*132;
                 Flag(Nations[Venue],x,83,21);
                 Letter(TrackLatin[Venue],x+51,65,976,51,22,pearl);
+                PenaltyStrip(1832,72);
                 float k=BackEase((t-.17f)/.64f);
                 float top=747+59*(1-k);
                 Stamp("Flag",x+32,top+14,57,porcelain);
@@ -32,7 +34,7 @@ namespace SimGT
                 Box(x+254,top+73,1.4f,104,Snow(.573f));
                 DisplayCN("冲线顺位",x+292,top+59,320,56,29,frost);
                 Timing(Clock(race.PlayerTime),x+292,top+110,451,73,40,frost);
-                Word(Player.penalty>0?"罚时  +"+Player.penalty.ToString("F1")+" s    /    等待最终排名":
+                Word(Player.penalty>0?"计入罚时后    "+Clock(Player.finish):
                     "过线速度    "+(Player.flagSpeed*3.6f).ToString("F1")+" km/h",x+295,top+190,19,pearl);
                 float end=EaseOut((t-.17f)/.89f);
                 Box(x,top+252,660*end,2.2f,fg);

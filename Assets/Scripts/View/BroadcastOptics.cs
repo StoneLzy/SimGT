@@ -160,13 +160,14 @@ namespace SimGT
                 float cosine=Vector3.Dot(v.normalized,initial.normalized);
                 if(cosine<dot){dot=cosine;extreme=v.normalized;}
             }
-            if(near<6||initial.magnitude<1.68f*near||initial.magnitude>near*13)return;
+            if(near<6||Mathf.Max(initial.magnitude,final.magnitude)<1.42f*near)return;
             // Bound the complete pass in both axes so a resize or a narrow
             // display doesn't turn a static shot into a compensating zoom.
             var axis=(initial.normalized+extreme).normalized;
-            if(dot>.48f){
+            if(dot>.48f&&axis.y<=0){
                 var inverse=Quaternion.Inverse(Quaternion.LookRotation(axis));
                 Vector2 limits=default;
+                float smallest=float.MaxValue;
                 int last=Mathf.Min(stop,tape.written-1);
                 for(int k=first;k<=last+1;k+=2){
                     var p=tape.samples[Mathf.Min(k,last)%Replay.capacity*tape.cars+id].pose;
@@ -178,16 +179,22 @@ namespace SimGT
                     var margin=new Vector3(Mathf.Abs(a.x)+Mathf.Abs(b.x)+Mathf.Abs(c.x),
                         Mathf.Abs(a.y)+Mathf.Abs(b.y)+Mathf.Abs(c.y),Mathf.Abs(a.z)+Mathf.Abs(b.z)+Mathf.Abs(c.z));
                     float depth=Mathf.Max(.1f,center.z-margin.z);
+                    float span=Mathf.Max(margin.x,margin.y*1.78f);
+                    smallest=Mathf.Min(smallest,span/Mathf.Max(.1f,center.z+margin.z));
                     limits=Vector2.Max(limits,new Vector2(Mathf.Abs(center.x)+margin.x,Mathf.Abs(center.y)+margin.y)/depth);
                 }
-                limits*=1.26f;
-                if(limits.x<.94f&&limits.y<.67f&&Mathf.Max(limits.x,limits.y*1.78f)*near<13.8f){
+                limits*=1.16f;
+                float width=Mathf.Max(limits.x,limits.y*1.78f);
+                // A head that holds the entire straight can turn the car
+                // into a speck for several seconds. Pan those takes instead.
+                if(limits.x<.94f&&limits.y<.67f&&width*near<13.8f&&smallest>=.06f*width){
                     shot.framing=Framing.Tripod;shot.fixedAim=eye+axis*near;
                     shot.aperture=limits;
                     return;
                 }
             }
-            if(final.magnitude<near*1.2f||near>52||((key>>23)&255)>150)return;
+            if(initial.magnitude<1.68f*near||initial.magnitude>near*13||
+               final.magnitude<near*1.2f||near>52||((key>>23)&255)>150)return;
             shot.framing=Framing.Pass;
             shot.aperture.y=(box.extents.magnitude+.4f)/near;
         }

@@ -1,0 +1,13 @@
+mode,min_ms,classes,passed,total,gold,silver,bronze,median_presses_per_s,median_delta_ms,failed
+dotnet,50.0,standard,49,50,22,27,0,11.81,24,S10
+dotnet,50.0,master,50,50,21,29,0,12.11,103.5,
+dotnet,50.0,all,99,100,43,56,0,12.055,46,S10
+dotnet,66.7,standard,50,50,11,39,0,9.005,224.0,
+dotnet,66.7,master,50,50,5,45,0,9.56,335.5,
+dotnet,66.7,all,100,100,16,84,0,9.39,270.0,
+mono,50.0,standard,49,50,21,28,0,11.825,33,S10
+mono,50.0,master,50,50,20,30,0,12.08,99.0,
+mono,50.0,all,99,100,41,58,0,12.015,39,S10
+mono,66.7,standard,50,50,11,39,0,9.035,249.5,
+mono,66.7,master,50,50,5,45,0,9.645,301.5,
+mono,66.7,all,100,100,16,84,0,9.285,257.0,

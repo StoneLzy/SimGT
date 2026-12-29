@@ -20,7 +20,10 @@ namespace SimGT
             var migrated=JsonUtility.FromJson<AudioPreferences>("{\"revision\":1,\"engine\":75,\"external\":true}");
             migrated.Validate();
             Verify(migrated.engine==75&&migrated.external&&migrated.pauseOnExit,"volume and source survive audio migration");
+            Verify(PlayingCover&&PlayingCover==soundtrackCover,"local record uses club artwork");
+            float phase=discTime;
             yield return Expose("Original",16);
+            Verify(phase!=discTime,"local record advances with playback");
             int starts=music.starts;
             if(source.clip){
                 Debug.Log("MIX clip "+source.clip.samples+" at "+source.clip.frequency+" "+source.clip.loadType+" gain "+source.volume);
@@ -45,8 +48,10 @@ namespace SimGT
                 Verify(mixCapture.Finish(inspectionOutput,"Loop"),"actual listener music and menu cues");
                 TestPoint(1419,543,true);yield return WaitFrames(33);
                 Verify(!source.isPlaying&&music.Paused,"pause from transport");
+                phase=discTime;yield return WaitFrames(8);
+                Verify(discTime==phase,"cover and highlight hold their angle when paused");
                 TestPoint(1419,543,true);yield return WaitFrames(32);
-                Verify(source.isPlaying&&music.starts==starts,"resume without duplicate");
+                Verify(source.isPlaying&&music.starts==starts&&discTime!=phase,"resume without duplicate");
                 source.time=40.22f;
                 TestPoint(1325,541,true);
                 yield return Song("Theme");
@@ -89,8 +94,9 @@ namespace SimGT
                 label[i*4+3]=255;
             }
             music.PutCover(label);
+            phase=discTime;
             yield return Expose("Connected",33);
-            Verify(music.Artwork,"cover ready for current song");
+            Verify(music.Artwork&&PlayingCover==music.Artwork&&discTime!=phase,"external artwork rotates with current song");
             Verify(music.Blending&&!source.isPlaying&&music.starts==starts+1,"external player solo");
             Verify(music.PauseOnQuit,"connected user gets exit pause by default");
             pilot.audio.pauseOnExit=false;
@@ -101,7 +107,7 @@ namespace SimGT
             music.Simulate(ClubMusic.Mode.Playing,"Harbour Run","SimGT",42,115.2);
             Verify(music.starts==starts+1,"same metadata on resume");
             music.Simulate(ClubMusic.Mode.Playing,"夜港巡航    /    Harbour Run   –   This is a long title with extra text","SimGT    •    原声试听",3,115.2);
-            Verify(!music.Artwork,"old cover cleared before next track");
+            Verify(!music.Artwork&&!PlayingCover,"old cover cleared before next track");
             yield return Expose("Metadata",10);
             Verify(music.starts==starts+2,"next track announced once");
             music.PutCover(label);injectCursor=false;Back();

@@ -1,4 +1,4 @@
-"""Check completeness, size and luminance of the game's track photography."""
+"""Check track photography. Arguments: [source [proof directory [NN,NG,NE]]]."""
 import sys, csv, hashlib
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -7,7 +7,12 @@ import numpy as np
 root=Path(sys.argv[1] if len(sys.argv)>1 else 'Assets/Resources/Travel')
 dest=Path(sys.argv[2] if len(sys.argv)>2 else '.work/qa/FrameProof')
 dest.mkdir(parents=True,exist_ok=True)
-codes='TC LS SZ FJ BH MN SP RB IM YM TK PI DY'.split()
+codes='TC LS SZ FJ BH MN SP RB IM YM TK PI DY NN NG NE'.split()
+if len(sys.argv)>3:
+    selected=sys.argv[3].split(',')
+    if len(selected)!=len(set(selected)) or not set(selected)<=set(codes):
+        raise SystemExit('Specify unique circuit codes separated by commas.')
+    codes=selected
 states='Day Cloudy Showers Rain Storm Clearing Dynamic'.split()
 times='Dawn Morning Noon Dusk Night'.split()
 def key(state,period):

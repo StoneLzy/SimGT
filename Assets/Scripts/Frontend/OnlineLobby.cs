@@ -11,7 +11,7 @@ namespace SimGT
         LobbyStep lobbyStep;
         WeekendPlan roomPlan;
         RoomEvent lobbyMode;
-        bool lobbyGarage;
+        bool lobbyGarage,lobbyNoContact;
         int lobbyCup,lobbyPage,lobbyRow=-1,lobbySheet;
         Spec selectedBuild;
         int rosterCup=-1,rosterSeed;
@@ -26,7 +26,9 @@ namespace SimGT
             get{
                 var r=Rules;
                 string pp=r.max==0?(r.min==0?"不限 PP":"PP ≥ "+r.min):r.min==0?"PP ≤ "+r.max:"PP "+r.min+" – "+r.max;
-                return Groups[(int)r.group]+"    /    "+pp;
+                if(lan.Active&&!lan.Connected)return "等待房主同步房规";
+                string contact=(lan.Connected?lan.NoContact:lobbyNoContact)?"幽灵通行":"正常碰撞";
+                return Groups[(int)r.group]+"    /    "+pp+"    /    "+contact;
             }
         }
         int RoomSheet(int row){
@@ -311,13 +313,14 @@ namespace SimGT
                 }else Type("自由练习不限圈数与时间，油量和轮胎保持恒定。",1076,519,684,62,18,ice);
             }
             Box(1060,597,710,1,Snow(.15f));
-            int change=Cycle(1060,614,710,64,"AI 车手",lobbyBots==0?"关闭":lobbyBots+" 名");
+            int change=Cycle(1060,606,710,52,"AI 车手",lobbyBots==0?"关闭":lobbyBots+" 名");
             if(change!=0)lobbyBots=Roll(lobbyBots,change,LanRoom.MaxBots+1);
-            Select(1060,680,710,64,"对手强度",ref lobbyDifficulty,Level,lobbyBots>0);
+            Select(1060,660,710,52,"对手强度",ref lobbyDifficulty,Level,lobbyBots>0);
+            Toggle(1060,714,710,52,"幽灵通行  ·  车辆可穿行",ref lobbyNoContact);
             int count=hostRules.Loans(RuleCup);
             string tip=count==0?"范围内没有可借车辆，请调整 PP 或恢复推荐值":
                 "可借 "+count+" 款原厂车    ·    "+(lobbyGarage?"可自带改装车，也可免费借车":"全员使用赛事提供的原厂车");
-            Type(tip,1063,751,718,52,19,count==0?honey:ice);
+            Type(tip,1063,770,718,46,19,count==0?honey:ice);
             if(Button(1060,826,712,75,"选择参赛车辆",true,count>0,23))PickRoomCar();
         }
         void RoomLimits(){
@@ -367,8 +370,8 @@ namespace SimGT
                 if(Tab(1060,197,344,65,"我的车库",BorrowGarage,21)&&!BorrowGarage){PickRoomCar();return;}
                 if(Tab(1419,197,353,65,"免费借车",!BorrowGarage,21)&&BorrowGarage){PickRoomCar(true,true);return;}
             }else Type(GarageOption?"正在确认参赛配置":"赛事提供    /    原厂车",930,202,837,54,22,ice,Face.Medium,Align.R);
-            Type((IsTour?LobbyGroup.title:EventOptions[(int)LobbyEvent])+"    ·    "+TrackNames[LobbyCourse]+"       /       "+Limits,
-                139,274,1066,52,21,ice);
+            string summary=(IsTour?LobbyGroup.title:EventOptions[(int)LobbyEvent])+"    ·    "+TrackNames[LobbyCourse]+"    /    "+Limits;
+            Type(summary,139,274,1050,52,FitLabel(summary,21,1040,Face.CN),ice);
             Type(BorrowGarage?"仅列出符合条件的车辆和调校方案":"原厂配置免费使用，赛后自动归还",1202,274,563,52,18,mistGrey,Face.CN,Align.R);
             bool single=BorrowGarage&&lobbyCars.Count==1;
             int pages=Mathf.Max(1,(lobbyCars.Count+CarsPerPage-1)/CarsPerPage);
@@ -398,7 +401,7 @@ namespace SimGT
             bool has=lobbyRow>=0&&lobbyCars.Contains(lobbyRow);
             if(!has)Type("车库中没有符合本场规则的车辆。"+(guest?"请联系房主调整规则。":"可切换到赛事提供的原厂车。"),189,495,1532,90,27,porcelain,Face.CN,Align.C);
             if(pages>1){
-                KeyHint(344,1013,controls.withPad?"LB  RB":"Q  E","车辆翻页",80);
+                KeyHint(344,1013,controls.withPad?"LB RB":"Q  E","车辆翻页",80);
                 int turn=Cycle(140,817,376,67,"车辆列表",(lobbyPage+1)+"  /  "+pages);
                 if(turn!=0)lobbyPage=Roll(lobbyPage,turn,pages);
             }
@@ -412,7 +415,7 @@ namespace SimGT
             }else if(has)Type("已选    "+Model.All[LobbyModel].name,549,818,691,67,23,ice,Face.Medium);
             bool ready=has&&!lan.AwaitingPick;
             if(ready)KeyHint(1030,1013,controls.withPad?"X":"空格",guest?"确认并准备":"下一步",77);
-            bool confirm=Button(1290,815,477,74,guest?(lan.AwaitingPick?"正在确认…":"确认并准备"):"下一步  ·  连接方式",true,ready,22);
+            bool confirm=Button(1290,815,477,74,guest?(lan.AwaitingPick?"正在确认…":"确认并准备"):"下一步  ·  连接方式",true,ready,22,controls.withPad?"X":"SPACE");
             if(!clicked&&ready&&inputEntry!=Time.frameCount&&(controls.spacePressed||controls.quickStart&&!controls.accept)){
                 confirm=true;clicked=true;sound.Cue(ClubCue.Confirm);music?.Cue();
             }

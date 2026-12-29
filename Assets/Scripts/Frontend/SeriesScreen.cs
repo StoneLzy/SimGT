@@ -13,7 +13,7 @@ namespace SimGT
         Spec cupBuild;
         readonly float[] fieldPP=new float[8];
         readonly WeekendPlan[] calendar=new WeekendPlan[4];
-        static readonly string[] cupNames={"俱乐部","城市轻量","经典年代","性能街车","日本运动","跑车挑战","欧洲巡回","超级跑车","世界赛车","山地挑战","小车耐力","日系双门","公路巡游","丰田杯","公路 GT","GT 邀请"};
+        static readonly string[] cupNames={"俱乐部","城市轻量","经典年代","性能街车","日本运动","跑车挑战","欧洲巡回","超级跑车","世界赛车","山地挑战","小车耐力","日系双门","公路巡游","丰田杯","公路 GT","GT 邀请","原型车","轻量经典"};
         bool ShowingResults=>pilot.tour.round==4&&!runAgain;
         bool CupFixed=>pilot.tour.Active||ShowingResults;
         int CupCount=>CupFixed?pilot.tour.Count:pilot.tour.Group.Count;
@@ -29,7 +29,7 @@ namespace SimGT
             for(int i=0;i<4;i++)calendar[i]=s.Round(i);
         }
         int CupSlot=>CupFixed?pilot.tour.slot:pilot.slots[pilot.Row(cupCar,cupVin)];
-        Series PrepareSeason()=>new Series{cup=pilot.tour.cup,car=cupCar,vin=cupVin,slot=CupSlot,level=pilot.plan.level,startMode=pilot.plan.startMode};
+        Series PrepareSeason()=>new Series{cup=pilot.tour.cup,car=cupCar,vin=cupVin,slot=CupSlot,level=pilot.plan.level,startMode=pilot.plan.startMode,startPosition=pilot.plan.startPosition};
         void SetCupEntry(int id){
             if(CupFixed||id==cupCar||!pilot.tour.Group.Allows(id))return;
             cupCar=id;cupVin=id==pilot.car?pilot.vin:0;
@@ -38,7 +38,7 @@ namespace SimGT
         void NextCupEntry(int dx){
             var category=pilot.tour.Group;
             int id=category.Open?Roll(cupCar,dx,Model.All.Length):
-                category.models[Roll(Array.IndexOf(category.models,cupCar),dx,category.Count)];
+                category.models[Roll(Array.IndexOf(category.models,cupCar),dx,category.models.Length)];
             SetCupEntry(id);
         }
         void CupWorkshop(){
@@ -77,7 +77,8 @@ namespace SimGT
                 float label=active==i?26:7;
                 float room=width-label-(season.Active||pilot.finishes[i]==1?20:7);
                 if(active==i)Timing((i+1).ToString("D2"),x+9,90,21,72,13.5f,Color.Lerp(slate,enamel,chosen));
-                Type(cupNames[i],x+label,86,room,78,Mathf.Min(19.7f,room/4.1f),Color.Lerp(Color.Lerp(mistGrey,frost,hover),carbon,chosen),
+                string title=i<cupNames.Length?cupNames[i]:Championship.All[i].title;
+                Type(title,x+label,86,room,78,FitLabel(title,19,room,Face.Medium),Color.Lerp(Color.Lerp(mistGrey,frost,hover),carbon,chosen),
                     active==i?Face.DisplayCN:Face.Medium,Align.C);
                 if(season.Active)Dot(x+width-13,128,3.1f,mint);
                 else if(pilot.finishes[i]==1)Stamp("Season",x+width-12,128,17,Color.Lerp(honey,enamel,chosen));
@@ -163,7 +164,10 @@ namespace SimGT
             Scrim(1097);
             Chrome("锦标赛","CHAMPIONSHIPS");
             if(page!=Page.Cup)return;
-            if(controls.prev||controls.next)FocusCup(Roll(pilot.tour.cup,controls.prev?-1:1,Championship.All.Length));
+            if(inputEntry!=Time.frameCount&&(controls.prev||controls.next)){
+                FocusCup(Roll(pilot.tour.cup,controls.prev?-1:1,Championship.All.Length));
+                MenuFocus(1+pilot.tour.cup);
+            }
             CupRail();
             var s=pilot.tour;var g=s.Group;
             if(cupBuild==null)UpdateEntries();
@@ -174,7 +178,7 @@ namespace SimGT
             DisplayCN(g.title,292+18*(1-k),221,691,71,46,frost);
             string caption=ShowingResults?"赛季结束     /     车手排名  P"+s.Position(0):s.Active?
                 "第 "+(s.round+1)+" 站    /    "+TrackNames[s.Plan().course]:
-                g.Invitation?"四站邀请赛    /    "+CupCount+" 款车型    /    按参赛车匹配  "+cupTarget.ToString("F0")+" PP":
+                g.Invitation?"四站邀请赛    /    "+g.models.Length+" 款可选  ·  "+CupCount+" 辆参赛    /    匹配  "+cupTarget.ToString("F0")+" PP":
                 "四站积分赛    /    "+CupCount+" 款车型    /    "+(g.Open?"自由选车":"建议 PP  "+g.target);
             Word(caption,295,307,19.5f,pearl,683);
             CupCalendar(s,age);

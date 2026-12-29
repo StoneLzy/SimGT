@@ -227,7 +227,7 @@ namespace SimGT
                 if(i==191)SetLesson(49);
             });
             SetLesson(0);StartLesson(0);
-            yield return WaitPage(Page.Run,1500);
+            yield return WaitStudy();
             if(page!=Page.Run)yield break;
             inspectionDt=.1f;
             for(int i=0;i<128&&!started;i++)yield return null;

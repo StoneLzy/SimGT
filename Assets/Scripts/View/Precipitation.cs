@@ -34,7 +34,7 @@ namespace SimGT
                 indices[k+3]=j+2;indices[k+4]=j+3;indices[k+5]=j;
             }
             mesh.vertices=p;mesh.triangles=indices;
-            mesh.bounds=new Bounds(Vector3.zero,Vector3.one*6000);
+            mesh.bounds=TrackEffects.DynamicBounds;
             mesh.UploadMeshData(true);
             draw=VFX.Draw(parent,"Precipitation",mesh,scatter,VFX.Effects,false,false);
             draw.enabled=false;

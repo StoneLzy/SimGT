@@ -23,6 +23,9 @@ namespace SimGT
             "TK"=>new[]{-204,650,1190,2930,4340,5400},
             "PI"=>new[]{-186,326,917,1630,3010,3610},
             "DY"=>new[]{-440,215,1040,1870,2660,3457},
+            "NN"=>new[]{-167,54,205,382,854,1382,1589,1832,2200,3570,3690,4010,4180,4535,5100,7350,7885,8000,8910,11715,12017,12035,12055,12090,12120,12163,13410,14215,14310,14405,15200,15290,16920,17909,17940,18410,19145,19830,20312},
+            "NG"=>new[]{-475,-280,-120,12,310,548,657,900,1745,2369,2782,3333,3560,4480},
+            "NE"=>new[]{-511,-323,-200,52,538,632,695,978,3940,4150,4240,4330,4380,15320,16290,23870},
             _=>Array.Empty<int>()
         };
         // Measure only the additional geometry. SunCache and the common
@@ -150,7 +153,7 @@ namespace SimGT
             bool atlas=suite=="landatlas",drive=suite=="vergepass";
             string[] args=Environment.GetCommandLineArgs();
             int filter=Array.IndexOf(args,"-landsite");
-            string pick=filter>=0&&filter+1<args.Length?args[filter+1]:null;
+            string pick=filter>=0&&filter+1<args.Length?args[filter+1]:suite=="eifel44"?"NN,NG,NE":null;
             var cam=rig.camera;
             Vector3 anchor=default;
             Quaternion facing=Quaternion.identity;
@@ -199,6 +202,8 @@ namespace SimGT
                         float shift=aerial?(j==count?-24:31):detail?section.width-.31f:0;
                         float height=aerial?(j==count?20:33):detail?.73f:j%3==1?1.25f:2.44f;
                         float look=aerial?104:detail?14:j%3==1?42:74;
+                        if(Tracks.Eifel(course)&&!aerial)
+                            look=Mathf.Min(look,Mathf.Clamp(1.04f/Mathf.Max(.0001f,Mathf.Abs(section.k)),16,45));
                         var ahead=road.At(station+look);
                         anchor=section.Point3(shift,aerial&&road.Superspeedway?height-section.Elevation(shift):height);
                         var aim=ahead.Point3(detail?ahead.width+1.76f:0,detail?.24f:aerial?0:1.08f);
@@ -208,6 +213,18 @@ namespace SimGT
                         director.Cut();yield return Expose(label,10);
                         log.WriteLine(FormattableString.Invariant($"{label},{code},{station},{anchor.x:F3},{anchor.y:F3},{anchor.z:F3},{fov:F1},{effects.verge.DrawnGroups}"));
                         photos++;
+                    }
+                    if(suite=="eifel44"&&code=="NN"){
+                        foreach(int station in new[]{70,12090,14400,17920,0}){
+                            bool castle=station==0;
+                            anchor=castle?new Vector3(550,290,911):road.At(station-25).Point3(-38,46);
+                            Vector3 aim=castle?new Vector3(393,243,1174):road.At(station+36).Point3(station==70?20:0,1);
+                            facing=Quaternion.LookRotation(aim-anchor);fov=castle?23:49;
+                            string label=$"{code}-Vista-{station:0000}";
+                            director.Cut();yield return Expose(label,10);
+                            log.WriteLine(FormattableString.Invariant($"{label},{code},{station},{anchor.x:F3},{anchor.y:F3},{anchor.z:F3},{fov:F1},{effects.verge.DrawnGroups}"));
+                            photos++;
+                        }
                     }
                     if(!atlas&&code is "RB" or "SP" or "FJ"){
                         for(int j=0;j<3;j++){

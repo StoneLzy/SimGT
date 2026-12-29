@@ -11,25 +11,32 @@ namespace SimGT
         IEnumerator GuideStyleChecks(){
             if(!Pilot.Trial)throw new InvalidOperationException("Inspection profile required");
             Verify(pilot.guide&&!pilot.brakeLine&&pilot.guideStyle==0&&!pilot.goldGuide&&pilot.brakeArea,"line factory state");
+            float Row(int index)=>262+(index+.5f)*DrivingRowHeight;
             OpenSettings();
             yield return WaitFrames(31);
             yield return DialogClick(815,173,25);
             Verify(page==Page.Setup&&optionTab==2,"driving view tab");
             yield return Expose("Dashes",4);
-            yield return DialogClick(918,482);
+            yield return DialogClick(918,Row(6));
             Verify(pilot.guideStyle==1,"chevron option");
             yield return Expose("Arrows",4);
-            yield return DialogClick(918,482);
-            yield return DialogClick(918,531);
-            yield return DialogClick(918,580);
+            yield return DialogClick(918,Row(6));
+            yield return DialogClick(918,Row(7));
+            yield return DialogClick(918,Row(8));
             Verify(pilot.guideStyle==2&&pilot.goldGuide&&pilot.guide&&!pilot.brakeArea,"independent line palette and brake area");
+            Verify(pilot.cornerCues==0,"automatic corner cue default");
+            yield return DialogClick(918,Row(9));
+            Verify(pilot.cornerCues==1,"apex-only option");
+            yield return DialogClick(918,Row(9));
+            Verify(pilot.cornerCues==2,"corner cue off");
+            yield return DialogClick(918,Row(9));
             yield return Expose("Band",4);
-            yield return DialogClick(918,433);
-            yield return DialogClick(918,580);
+            yield return DialogClick(918,Row(5));
+            yield return DialogClick(918,Row(8));
             Verify(!pilot.guide&&pilot.brakeArea,"zone without line");
             yield return Expose("Zone",4);
-            yield return DialogClick(918,433);
-            yield return DialogClick(618,482);
+            yield return DialogClick(918,Row(5));
+            yield return DialogClick(618,Row(6));
             Verify(pilot.guide&&pilot.brakeLine&&pilot.guideStyle==1,"brake markers only");
             yield return Expose("Gold",4);
             string sandbox=Path.Combine(inspectionOutput,"Guide-"+Guid.NewGuid().ToString("N"));
@@ -58,7 +65,7 @@ namespace SimGT
             }
             try{
                 yield return Press(0);
-                selected=old.FindIndex(e=>e.rect.Contains(new Vector2(918,482)));
+                selected=old.FindIndex(e=>e.rect.Contains(new Vector2(918,Row(6))));
                 if(selected<0){Verify(false,"style control present");yield break;}
                 const ushort right=2048,down=512;
                 yield return Press(right);
@@ -67,6 +74,8 @@ namespace SimGT
                 Verify(!pilot.goldGuide,"Xbox D-pad changes palette");
                 yield return Press(down);yield return Press(right);
                 Verify(!pilot.brakeArea&&pilot.brakeLine,"Xbox D-pad changes only road zone");
+                yield return Press(down);yield return Press(right);
+                Verify(pilot.cornerCues==1,"Xbox D-pad chooses apex-only");
                 Verify(controls.withPad,"Xbox focus retained after release");
                 Verify(controls.withPad&&pilot.guideStyle==2&&!pilot.goldGuide&&!pilot.brakeArea&&pilot.brakeLine,
                     "Xbox D-pad adjusts pattern, palette and zone independently");

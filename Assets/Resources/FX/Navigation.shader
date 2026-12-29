@@ -1,11 +1,7 @@
 Shader "SimGT/Navigation" {
     SubShader{
         Cull Off ZWrite Off ZTest Always
-        Pass{
-            CGPROGRAM
-            #pragma vertex VS
-            #pragma fragment PS
-            #pragma target 3.5
+        CGINCLUDE
             #include "UnityCG.cginc"
             float4 _Pose;      // transform to map (origin, forward)
             float4 _Page;      // layout width, height, scaled metres, local
@@ -42,7 +38,7 @@ Shader "SimGT/Navigation" {
             half4 PS(Raster i):SV_Target{
                 float d=abs(i.st.x),size=i.st.z;
                 float aa=clamp(fwidth(i.st.x)*.63,.38,1.03);
-                float width=size+lerp(1.81,1.46,_Page.w);
+                float width=size+lerp(1.81*min(1.,.55+.45*_Focus.w),1.46,_Page.w);
                 float opacity=1.-smoothstep(width-aa,width+aa,d);
                 float centre=1.-smoothstep(size-aa,size+aa,d);
                 float rel=frac((i.st.y-_Focus.x)/_Focus.y)*_Focus.y;
@@ -60,6 +56,23 @@ Shader "SimGT/Navigation" {
                 float3 color=lerp(float3(.003,.005,.01),asphalt,centre);
                 return half4(color,opacity*(.78+.22*centre)*lerp(1.,.819,pit));
             }
+        ENDCG
+        Pass{
+            CGPROGRAM
+            #pragma vertex VS
+            #pragma fragment PS
+            #pragma target 3.5
+            ENDCG
+        }
+        // At compact scale the projected outside edge can fold across the
+        // racing line on a hairpin. Keep the core over its overlapping border.
+        Pass{
+            Blend One One
+            BlendOp Max
+            CGPROGRAM
+            #pragma vertex VS
+            #pragma fragment PS
+            #pragma target 3.5
             ENDCG
         }
     }

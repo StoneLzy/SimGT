@@ -8,24 +8,34 @@ namespace SimGT
         StockShelf showroomShelf=ShowroomCatalogue.all;
         int directoryMode,directoryRegion,returnShelf;
         float directoryStamp;
-        Texture2D marqueSheet;
+        Texture2D marqueSheet,ixBadge;
         // Photographed badges from our actual cars. Chevrolet and Ford use
         // the individual Corvette and Mustang fittings beside those cars.
         static int MarqueOf(string maker)=>maker switch{
             "HONDA"=>0,"LEXUS"=>1,"NISSAN"=>2,"SUZUKI"=>3,
             "TOYOTA"=>4,"AUDI"=>5,"MERCEDES-AMG"=>6,"LAMBORGHINI"=>7,
             "CHEVROLET"=>8,"FERRARI"=>9,"LOTUS"=>10,"ABARTH"=>11,
-            "BMW"=>12,"PORSCHE"=>13,"FORD"=>14,"MASERATI"=>15,_=>-1
+            "BMW"=>12,"PORSCHE"=>13,"FORD"=>14,"MASERATI"=>15,
+            "MITSUBISHI"=>16,_=>-1
         };
         void CarBadge(int cell,float x,float y,float size,Color tint){
             if(cell<0||tint.a*opacity<.001f)return;
-            if(!marqueSheet)marqueSheet=Motif("Marques");
-            if(!marqueSheet)return;
-            var original=GUI.color;
-            GUI.color=A(tint,opacity).linear;
-            GUI.DrawTextureWithTexCoords(Pixels(new Rect(x-.5f*size,y-.5f*size,size,size)),
-                marqueSheet,new Rect(cell%4*.25f,.75f-cell/4*.25f,.25f,.25f));
-            GUI.color=original;
+            Texture2D atlas;
+            Rect uv;
+            if(cell==16){
+                // The three diamonds occupy the upper left of the IX MR
+                // parts sheet. The mesh UVs reverse the vertical direction.
+                if(!ixBadge)ixBadge=Resources.Load<Texture2D>("CarMaps/Evo9_17");
+                atlas=ixBadge;
+                uv=new Rect(2/512f,1-5/512f,410/512f,-360/512f);
+            }else{
+                if(!marqueSheet)marqueSheet=Motif("Marques");
+                atlas=marqueSheet;
+                uv=new Rect(cell%4*.25f,.75f-cell/4*.25f,.25f,.25f);
+            }
+            if(!atlas)return;
+            float height=size*Mathf.Abs(uv.height/uv.width);
+            Photo(atlas,x-.5f*size,y-.5f*height,size,height,tint,uv:uv);
         }
         bool DirectoryOpen=>page==Page.Dealer&&directoryMode!=0;
         void DirectoryPage(int mode,int zone=-1,bool tiles=false){
@@ -135,7 +145,7 @@ namespace SimGT
             }
             Box(82,332,1756,1.26f,Snow(.22f));
             // Maximum three rows. The 13th European tile used to cover Back.
-            int cols=classMode||list.Length<=3?3:Mathf.Max(4,(list.Length+2)/3);
+            int cols=classMode||list.Length<=3||list.Length==9?3:Mathf.Max(4,(list.Length+2)/3);
             int rows=(list.Length+cols-1)/cols;
             float width=(1760f-18*(cols-1))/cols;
             float h=rows==1?362:rows==2?286:191;
@@ -179,6 +189,7 @@ namespace SimGT
                 if(tap){ApplyShelf(shelf);return;}
             }
             KeyHint(291,1013,controls.withPad?"LB RB":"Q  E",!classMode&&selected>=3&&selected<=5?"切换地区":"切换筛选",82);
+            KeyHint(530,1013,controls.withPad?"X":"R","返回展厅",52);
             Foot();
         }
     }

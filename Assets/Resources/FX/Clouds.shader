@@ -13,7 +13,7 @@ Shader "SimGT/Clouds"
 
             #include "CloudDensity.cginc"
             sampler2D _LuminousEarth;
-            float4 _RainState;
+            float4 _RainState,_CloudReturn;
             float _SkyTown;
             float3 urbanFlux(float2 at,float height){
                 float2 uv=at/25088.+.5;
@@ -96,6 +96,10 @@ Shader "SimGT/Clouds"
                     float low=cloudBase+depth*.178,high=cloudBase+depth*.489;
                     float3 upward=urbanFlux(ground+incline*low,low);
                     reflected=lerp(upward,urbanFlux(ground+incline*high,high),.34);
+                    // A lower rain ceiling catches a larger solid angle of
+                    // the city. Keep the visible pattern anchored to ground
+                    // lights rather than scrolling it with the cloud texture.
+                    reflected*=_CloudReturn.rgb;
                     reflected+=float3(.0024,.0032,.00564)*(.491+.509*up);
                 }
                 if(fade<.0001)return 0.;

@@ -17,7 +17,7 @@ namespace SimGT
             var origin=new Vector3(145.2f,22.8f,293.5f);
             float initial=weather.clock;
             for(int i=0;i<=64;i++){
-                weather.clock=initial+i*(quality>1?.018f:.0265f);
+                weather.clock=initial+i*(quality>1?.023f:.0315f);
                 field.Draw(origin,weather,quality);
             }
             var image=Shader.GetGlobalTexture("_CloudHigh") as RenderTexture;

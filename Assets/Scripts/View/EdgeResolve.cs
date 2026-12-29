@@ -37,6 +37,14 @@ namespace SimGT
         internal Vector2 Offset{get;private set;}
         internal System.Action<Camera> matchTrialLens;
         internal bool stopped,cabin;
+        internal bool guide;
+        bool guidePaused;
+        internal void Guide(bool visible,bool paused){
+            // Do not accumulate moving silhouettes in an exact hold. Reset
+            // just once on each pause/resume, never on proximity fades.
+            if(guidePaused!=paused)Cut();
+            guide=visible;guidePaused=paused;
+        }
         internal float bodyShift=-1,centralShift=float.MaxValue;
         internal int reference=-1; // independent 4 by 4 static grid for -simSuite aaframe
         int mode,age,quality,art,held,last=-1;
@@ -84,11 +92,18 @@ namespace SimGT
             pose=view.rotation;position=view.position;projectionY=raw.m11;
             previousLens=FacingForward(raw);
             if(reference>=0)Offset=new Vector2((reference&3)-1.5f,(reference>>2)-1.5f)*.25f;
-            else if(age>0){
+            else if(age>0&&!guidePaused){
                 // Orbiting a car already sweeps its highlights through
                 // subpixel positions. Keep a steadier lens in those shots.
                 float travel=outside?Mathf.SmoothStep(0,1,Mathf.InverseLerp(.14f,1.94f,bodyShift)):0;
                 float radius=frozen?.0625f:Mathf.Lerp(lens.allowMSAA?.036f:.056f,.005f,travel);
+                // In a long shot the nearest tracked car can be absent.
+                // Alternating wide and narrow phases then pulses the leaf
+                // gaps across a whole stand at one eighth of frame rate.
+                // Keep all eight phases close to the 4x MSAA sample grid.
+                // Paused photos and tracked cars keep their full pattern.
+                if(outside&&!frozen&&!cabin&&bodyShift<0&&quality>=2&&lens.allowMSAA)
+                    radius=.009f;
                 // The wet-surface resolve rejects stale glints aggressively.
                 // A subpixel oscillation on a camera-locked diffuser or lamp
                 // would then show each rejected sample as a separate flash.

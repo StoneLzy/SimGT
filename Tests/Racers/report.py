@@ -26,11 +26,22 @@ def summary(rows):
                 rubs=total("rubs"),peak=max(r.get("impact",0) for r in rows),
                 resets=total("resets"),outside=total("limits")*.1,eligible=total("free"))
 
-def check(rows):
+def check(rows,controls=False):
     venues={r['track'] for r in rows}
     def require(ok,label):
         if not ok:raise SystemExit("FAIL "+label)
-    require(len(venues)==13 and len(rows)==1170,"expected 13 venues and 1170 classified starts")
+    if controls:
+        base_tracks=set("TC LS SZ FJ BH MN SP RB IM YM TK PI DY".split())
+        require(base_tracks<=venues and len(rows)==90*len(venues),"expected complete 13+ venue matrix")
+        required={"cruiseShift","cruiseTC","cruiseOther"}
+        for r in rows:
+            require(required<=r.keys(),"vehicle torque-cut counters not recorded; rerun Racers")
+            require(0<=r["cruisePower"]<=r["cruisePedal"]<=r["cruise"],"invalid pedal counts")
+            require(all(r[k]>=0 for k in required) and
+                    r["cruisePedal"]-r["cruisePower"]==sum(r[k] for k in required),
+                    "inconsistent throttle-cut counters")
+    else:
+        require(len(venues)==13 and len(rows)==1170,"expected 13 venues and 1170 classified starts")
     whole=summary(rows)
     for key in ("contacts","walls","resets","dnf","outside"):
         require(whole[key]==0,"regression in "+key)
@@ -44,13 +55,25 @@ def check(rows):
                 for name in venues:
                     require({r['id'] for r in cells if r['track']==name}==expected,label+" "+name)
                 # Exclude B-Spec from opponent pace and pedal statistics.
-                s=summary([r for r in cells if r['id']!=0])
+                rivals=[r for r in cells if r['id']!=0]
+                s=summary(rivals)
                 require(s['time']<prior,label+" opponent pace")
                 require(s['settled']>1000,label+" cruise sample count")
-                require(s['delivered']>(96 if sky=="Day" else 92),label+" open straight power")
+                threshold=96 if sky=="Day" else 92
+                if controls:
+                    cuts=sum(r['cruiseShift'] for r in rivals)
+                    steady=s['settled']-cuts
+                    require(steady>1000,label+" in-gear sample count")
+                    engaged=100*sum(r['cruisePower'] for r in rivals)/steady
+                    print(f"controls {label} full pedal {s['cruise']:.2f}%  engine {s['delivered']:.2f}%  "
+                          f"engaged {engaged:.2f}%  shift {cuts:.0f}/{s['settled']:.0f}")
+                    require(s['cruise']>threshold,label+" full accelerator request")
+                    require(engaged>threshold,label+" open straight power in gear")
+                else:
+                    require(s['delivered']>threshold,label+" open straight power")
                 require(s['mae']<(1.3 if count==1 else 1.94),label+" line tracking")
                 prior=s['time']
-    print("PASS 13 venues x 5 levels x 2 conditions x 2 fields")
+    print(f"PASS {len(venues)} venues x 5 levels x 2 conditions x 2 fields")
 
 def report(args):
     sets=[read(s) for s in args.files]
@@ -81,6 +104,7 @@ def report(args):
                   f"C/W/R {s['contacts']:.0f}/{s['walls']:.0f}/{s['resets']:.0f}   out {s['outside']:.1f}s  DNF {s['dnf']}  {s['eligible']:.0f} samples"
                   +(f"  cruise {s['cruise']:.1f}/{s['delivered']:.1f}% ({s['settled']:.0f})" if s['settled'] else "")
                   +(f"  touches {s['rubs']:.0f} peak {s['peak']:.3f}m/s" if s["rubs"] else ""))
+    if args.check_controls:check(sets[-1],True)
     if args.check:check(sets[-1])
 
 if __name__=="__main__":
@@ -92,4 +116,6 @@ if __name__=="__main__":
     cli.add_argument("--ai",action="store_true",help="exclude player driver from throttle and path statistics")
     cli.add_argument("--only-issues",action="store_true")
     cli.add_argument("--check",action="store_true",help="check the complete final standard R34 matrix")
+    cli.add_argument("--check-controls",action="store_true",
+                     help="check full pedal and engine response excluding measured full-pedal shift cuts")
     report(cli.parse_args())

@@ -62,7 +62,7 @@ partial class Probe
             };
             for(int i=0;i<180;i++)s.Stage(1,1f/60);
             var prev=new float[8];var wall=new int[8];
-            while(!s.Classified&&s.time<390*laps+212){
+            while(!s.Classified&&s.time<Tracks.LapWindow(road.length)*laps+212){
                 if(s.Ended)s.Classify(1);else s.StepOnce(default);
                 if(s.ticks%24!=0)continue;
                 for(int a=0;a<s.field.Length;a++){

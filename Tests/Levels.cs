@@ -30,7 +30,7 @@ partial class Probe
                         var car=new Vehicle(road,setup.Copy(),new Assists{stability=3,tc=3},0);
                         grid[i]=m=new Entrant(i,m.name,car,Session.Ability(2,i)){followGrid=true};
                     }
-                    m.rank=slot+1;
+                    m.rank=m.startPosition=slot+1;
                     m.car.Reset(road.GridLine-7-road.GridPitch*slot,slot%2==0?-2.25f:2.25f,0);
                     m.started=m.car.s>=0;
                     if(m.level!=Session.DriverLevel(i)||m.car.spec.hp!=s.player.car.spec.hp)throw new Exception("mismatched field");
@@ -40,7 +40,7 @@ partial class Probe
                             throw new Exception("skill order");
                     }
                 }
-                s.BriefDrivers(1+r);
+                s.BriefDrivers(1+r,qualify:false);
                 for(int step=0;step<180;step++)s.Stage(.86f,1f/60);
                 int[] side=new int[64];
                 for(int t=0;t<240*1100*laps&&!s.Classified;t++){

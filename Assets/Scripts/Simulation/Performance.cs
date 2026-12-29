@@ -55,7 +55,7 @@ namespace SimGT
             float decel=axleForce*(.956f+.026f*Min(1,brakeCap/1.55f))*(1+downforce*Sq(85/3.6f));
             braking=Sq(100/3.6f)/(2*G*Max(.23f,decel));
             float driven=m.drive==Drive.FF?s.frontFraction/(1+transfer*grip):
-                m.drive==Drive.AWD?1-.33f*Abs(s.split-.37f):(1-s.frontFraction)/Max(.44f,1-transfer*grip);
+                m.drive==Drive.AWD&&!m.frontERS?1-.33f*Abs(s.split-.37f):(1-s.frontFraction)/Max(.44f,1-transfer*grip);
             if(m.lapHybrid)driven=.965f;
             driven=Clamp(driven,.29f,1);
             float traction=grip*G*mass*driven;
@@ -70,11 +70,14 @@ namespace SimGT
                     rpm=speed/m.radius*s.ratios[gear]*Rpm;
                 }
                 float motor=s.Torque(Clamp(m.Electric?rpm:Max(rpm,startRPM),0,s.limit))*s.ratios[gear]*s.transmissionEfficiency/m.radius;
+                if(m.eCVT)motor=PowerSplit.Preview(s,speed);
                 if(a.TurboFitted&&a.antiLag>0&&gear>1)motor*=1+.006f*a.antiLag;
                 if(m.hasKers&&speed>(m.lapHybrid?3.3f:Kers.Threshold))
                     motor+=Min(m.lapHybrid?8940:4710,(m.lapHybrid?224000:110000)/Max(speed,2));
                 float drag=.6125f*s.cdA*Sq(speed)+mass*G*(.0121f+.00000291f*Sq(speed));
-                float force=Min(traction*(1+downforce*Sq(speed)),motor)-drag;
+                float available=traction;
+                if(m.frontERS)available=Lerp(traction,mass*grip*G,Smooth((speed-Kers.FrontThreshold)/3.6f));
+                float force=Min(available*(1+downforce*Sq(speed)),motor)-drag;
                 float stepMetres=step<8?2:6.4f;
                 float v=Sqrt(Max(.1f,Sq(speed)+2*force*stepMetres/rollingMass));
                 v=Min(v,s.SpeedInGear(m.Gears,s.limit));
@@ -93,6 +96,7 @@ namespace SimGT
                 top=Max(top,Min(red,dragLimit*Pow(usage,.245f)));
             }
             if(m.Electric)top=Min(top,(145.4f+a.ecu*5+a.turbo*3)/3.6f);
+            if(m.eCVT)top=Min(PowerSplit.Top(s),dragLimit);
             terminal=top*3.6f;
             float sustained=1-.0029f*c.wear;
             float chassis=(68*corner+53*fastCorner+87*decel+13*wet)*sustained;

@@ -40,7 +40,8 @@ namespace SimGT
                     if(i>=0)customShelf.Add(i);
                 }
             }else for(int i=0;i<Model.All.Length;i++)
-                if(Coachbuilder.Collection(i)==Edition.Groups[tunerGroup])customShelf.Add(i);
+                if(Coachbuilder.Collection(i)==Edition.Groups[tunerGroup]||
+                   (Coachbuilder.HasAttack(i)&&Edition.Groups[tunerGroup]==Coachbuilder.AttackGroup))customShelf.Add(i);
             if(customShelf.Count==0){LeaveSalon();return;}
             if(!customShelf.Contains(id))id=customShelf[0];
             ShowEdition(id);
@@ -56,7 +57,7 @@ namespace SimGT
             Change(Page.Dealer,salonFocus);
         }
         void ShowEdition(int id,int direction=0){
-            var next=Edition.For(id,DriftShelf);
+            var next=Edition.InGroup(id,tunerGroup);
             if(next==null||!customShelf.Contains(id))return;
             Exchange(id,direction);
             offer=next;catalogueCar=offer.build.Copy();compareFactory=false;
@@ -84,7 +85,7 @@ namespace SimGT
             else message=(price==0?"已拥有，免付费。":message+"永久解锁本车型套件。")+
                 "将「"+item.title+"」装入 "+Current.code+serial+" 方案 "+Slots[pilot.KitSlot(target)]+" 的草稿，工坊保存后生效。";
             RequestConfirmation(whole?"购买改装整车":price==0?"重新装配":"购买改装套件",
-                message,whole?"确认交付":price==0?"进入工坊":"购买并试装",()=>DeliverEdition(item,whole,price));
+                message+(whole?DriveNote(Current):""),whole?"确认交付":price==0?"进入工坊":"购买并试装",()=>DeliverEdition(item,whole,price));
         }
         void DeliverEdition(Edition item,bool whole,int price){
             var backup=JsonUtility.ToJson(pilot);
@@ -120,7 +121,7 @@ namespace SimGT
                     if(tunerGroup!=i){EnterCollection(i);return;}
                 }
             }
-            if(Button(1671,104,205,63,showroomReturn==null?"返回首页":"返回展厅",false,true,21)){LeaveSalon();return;}
+            if(Button(1671,104,205,63,showroomReturn==null?"返回首页":"返回展厅",false,true,21,BackKey)){LeaveSalon();return;}
             var a=offer.build;
             int kit=pilot.Quote(offer,false),all=pilot.Quote(offer,true);
             int row=pilot.KitTarget(offer.car);
@@ -131,11 +132,11 @@ namespace SimGT
             float oldAlpha=opacity;opacity*=k;
             Letter(Current.make+"    /    "+Current.year,u+1,123,452,34,18,cloud);
             CourseName(Current.name,u-1,156,461,69,53,porcelain);
-            Letter(Current.code+"    ·    "+Current.drive+"    ·    "+Current.transmission,u+2,223,455,36,19,pearl);
+            Letter(Current.code+"    ·    "+DriveCaption(Current)+"    ·    "+Current.transmission,u+2,223,455,36,19,pearl);
             DisplayCN(offer.title,u,277,393,49,31,frost);
             Word(offer.detail,u+1,337,17.5f,porcelain,460);
             Box(u,382,454,1,Snow(.19f));
-            GalleryDatum(u,398,"最大功率",spec.hp.ToString("F0"),"PS",EaseOut((age-.03f)/.31f));
+            GalleryDatum(u,398,Current.eCVT||Current.PrototypeERS?"系统功率":"最大功率",spec.hp.ToString("F0"),"PS",EaseOut((age-.03f)/.31f));
             GalleryDatum(u+155,398,"车重",spec.mass.ToString("F0"),"kg",EaseOut((age-.05f)/.31f));
             GalleryDatum(u+311,398,"性能点数",spec.PP.ToString("F2"),"PP",EaseOut((age-.08f)/.31f));
             string wheels=WheelDesign.All[spec.setup.rims].name;

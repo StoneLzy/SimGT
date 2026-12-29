@@ -45,12 +45,12 @@ class Weekend(Circuit):
  def __init__(self,code):
     super().__init__(code)
     self.rng=Random(124321+(13 if self.tc else 0))
-    self.name={'TC':'Tsukuba','LS':'Laguna','SZ':'Suzuka','FJ':'Fuji','BH':'Brands','MN':'Monza','SP':'Spa','RB':'Spielberg','IM':'Imola','YM':'Marina','TK':'Shiodome','PI':'Island','DY':'Speedway'}[code]
-    self.europe=code in ('BH','MN','SP','RB','IM','YM','TK','PI','DY')
+    self.name={'TC':'Tsukuba','LS':'Laguna','SZ':'Suzuka','FJ':'Fuji','BH':'Brands','MN':'Monza','SP':'Spa','RB':'Spielberg','IM':'Imola','YM':'Marina','TK':'Shiodome','PI':'Island','DY':'Speedway','NN':'Eifel','NG':'Eifel','NE':'Eifel'}[code]
+    self.europe=code in ('BH','MN','SP','RB','IM','YM','TK','PI','DY','NN','NG','NE')
     self.east=self.europe or code in ('SZ','FJ')
     self.suzuka=code=='SZ'
-    self.gridLine={'SZ':300,'FJ':307,'MN':309,'SP':124,'RB':121,'IM':218,'YM':115,'TK':82,'PI':88}.get(code,0)
-    self.gridPitch={'SZ':8,'FJ':8.05,'MN':8,'SP':8,'RB':8,'IM':8,'YM':8,'TK':8,'PI':8,'DY':8.7}.get(code,8.7)
+    self.gridLine={'SZ':300,'FJ':307,'MN':309,'SP':124,'RB':121,'IM':218,'YM':115,'TK':82,'PI':88,'NN':104,'NG':260,'NE':260}.get(code,0)
+    self.gridPitch={'SZ':8,'FJ':8.05,'MN':8,'SP':8,'RB':8,'IM':8,'YM':8,'TK':8,'PI':8,'DY':8.7,'NN':8,'NG':8,'NE':8}.get(code,8.7)
     self.i=0
     from pitgates import GATES
     self.gaps=GATES[code]
@@ -58,7 +58,7 @@ class Weekend(Circuit):
     self.footprints=[]
     self.positions=[]
     self.maps=[]
-    if not self.tc and code not in ('YM','TK','PI','DY'):
+    if not self.tc and code not in ('YM','TK','PI','DY','NN','NG','NE'):
         for z in ([14,12] if self.europe else [15,13]):
             f=np.load(SRC/f'{code}{z}.npz')
             self.maps.append(RegularGridInterpolator((f['x'],f['x']),f['e'].T/(8 if self.europe else 1),bounds_error=False,fill_value=216))

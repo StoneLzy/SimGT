@@ -1,0 +1,4 @@
+site,eye_positions,rays,sky,canopy,terrain,ranges,bank,stand,city,other,water,near_trees,far_trees,near_all,open_horizon,water_low,sky_station_m,sky_peak_pct,canopy_station_m,canopy_peak_pct,ranges_station_m,ranges_peak_pct,stand_station_m,stand_peak_pct,city_station_m,city_peak_pct,other_station_m,other_peak_pct,water_station_m,water_peak_pct
+NG,515,201880,61.94,12.81,6.55,0.47,2.76,13.26,1.31,0.91,0.0,1.28,5.87,0.38,36.92,0.0,790,91.04,3620,42.14,1960,3.83,30,78.74,4940,30.92,5030,3.77,,0.0
+NN,2084,816928,29.58,57.02,9.53,0.21,2.32,0.16,0.63,0.55,0.0,36.93,5.77,19.87,9.85,0.0,20760,76.05,12720,77.53,6420,4.61,40,16.99,8040,14.09,15240,5.21,,0.0
+NE,2538,994896,35.12,49.15,9.06,0.26,2.42,2.6,0.77,0.62,0.0,30.52,5.82,16.42,14.45,0.0,2850,87.17,16960,77.36,10670,4.66,30,78.72,25160,26.72,19480,4.86,,0.0

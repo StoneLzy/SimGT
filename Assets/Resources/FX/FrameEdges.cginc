@@ -133,8 +133,10 @@ half4 resolveHistory(FrameUV i):SV_Target{
     // The paused replay and photo view have an exact geometry lock.
     // Integrate all sample positions directly once the lens also stops.
     [branch]if(_EdgeSample.w< -1.5){
-        float3 integrated=lerp(lastTap(uv).rgb,centreTap.rgb,-1./_EdgeSample.w);
-        return half4(integrated,z);
+        float3 history=lastTap(uv).rgb;
+        if(any((asuint(history)&0x7f800000u)==0x7f800000u))history=centreTap.rgb;
+        float3 integrated=lerp(history,centreTap.rgb,-1./_EdgeSample.w);
+        return half4(integrated,centreTap.a);
     }
     float2 dx=float2(stepUV.x,0.),dy=float2(0.,stepUV.y);
     // The same four film samples carry the depths used for dilation.
@@ -148,7 +150,11 @@ half4 resolveHistory(FrameUV i):SV_Target{
     float speed=length((sampleUV-uv)*_MainTex_TexelSize.zw);
     bool valid=last.w>.01&&all(abs(sampleUV-.5)<.5-.5*stepUV);
     float oldZ;
-    float3 old=edgeEncode(historyColour(saturate(sampleUV),stepUV,oldZ));
+    float3 history=historyColour(saturate(sampleUV),stepUV,oldZ);
+    // Invalid values can otherwise spread through the reconstruction
+    // filter, even at zero history weight (0 * NaN is not zero).
+    if(any((asuint(float4(history,oldZ))&0x7f800000u)==0x7f800000u))return centreTap;
+    float3 old=edgeEncode(history);
     float difference=abs(abs(oldZ)-last.w)/max(.27,last.w);
     float movement=smoothstep(.12,1.95,speed);
     float depthConfidence=1.-smoothstep(.016,.066,difference);
@@ -201,13 +207,13 @@ half4 resolveHistory(FrameUV i):SV_Target{
     stability*=1.-wet*nearFilm*.965*disappearing;
     stability*=1.-.85*wheel;
     stability*=1.-changing*lerp(.28,.92,movement);
-    // One bit in the existing depth channel identifies a fleeting
-    // transparent droplet. Retire its history as soon as the background
-    // becomes visible again. No global reduction of AA while it rains.
+    // A signed depth marks rain and the actual transparent guide
+    // fragments. Never borrow motion from the road through a guide.
+    // Retire the history where either has just uncovered the road.
     float waterNow=centreTap.a<0.?1.:0.;
     float justClear=oldZ<0.?1.:0.;
     float changingRain=max(waterNow*.845,justClear*lerp(.726,.38,smoothstep(.023,.085,sigma.x)));
-    stability*=1.-changingRain;
+    stability*=1.-max(changingRain,_GuideVisible*max(waterNow,justClear));
     float mixWeight=min(stability,_EdgeSample.z/(_EdgeSample.z+1.))*visibility;
     // A light sliding across metal does not share the velocity of
     // the panel. Average in linear light after rejecting its old position.

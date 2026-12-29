@@ -429,11 +429,31 @@ Shader "SimGT/Multi-layer enamel"
                             }else if(_Blades.y==43.){
                                 baseTone=smoothstep(.032,.16,min(tex.r,tex.g)-tex.b)*smoothstep(.22,.51,tex.r);
                                 donor=saturate(.155+.91*tex.g+.294*tex.r);
+                            }else if(_Blades.y==44.&&_CoatTuning.z>2.5){
+                                // #69 uses a navy base. Preserve the red
+                                // lattice, number plates and white sponsors.
+                                baseTone=smoothstep(.004,.017,blue)*(1.-smoothstep(.20,.46,tex.b));
+                                donor=saturate(.23+tex.b*5.7);
                             }else if(_Blades.y==44.){
                                 float grey=min(tex.r,min(tex.g,tex.b));
                                 float red=max(tex.r,max(tex.g,tex.b))-grey;
                                 baseTone=smoothstep(.136,.263,grey)*(1.-smoothstep(.62,.797,grey))*(1.-smoothstep(.07,.144,red));
                                 donor=saturate(.34+grey*1.42);
+                            }else if(_Blades.y==54.){
+                                // Orange lacquer under the green diamonds, cream
+                                // stitch marks and blue lettering of number 55.
+                                float orange=tex.g/max(.013,tex.r);
+                                baseTone=smoothstep(.045,.18,tex.r)*rangeMask(orange,.056,.28)
+                                    *(1.-smoothstep(.024,.084,tex.b));
+                                donor=saturate(.097+.93*tex.r);
+                            }else if(_Blades.y==55.||_Blades.y==56.){
+                                // Keep the printed number panels, dark burgundy
+                                // boards and secondary yellow/white layers intact.
+                                float primary=tex.r-max(tex.g,tex.b);
+                                baseTone=smoothstep(_Blades.y==55.?.095:.49,_Blades.y==55.?.365:.68,primary)
+                                    *(1.-smoothstep(.041,.153,max(tex.g,tex.b)));
+                                if(_Blades.y==55.)baseTone*=1.-rangeMask(i.uv.x,.741,.917)*rangeMask(i.uv.y,.517,.702);
+                                donor=saturate(.16+1.079*tex.r);
                             }
                             mask=baseTone;
                             paintC*=donor;
@@ -442,7 +462,7 @@ Shader "SimGT/Multi-layer enamel"
                     }
                     c=sgTransfers(p,panel,paintC);
                 }else if(k==3||k==8||k==19){ // Laminated glass, headlight lenses
-                    bool body=k==3&&!(p.z>1.4&&p.y<.819);
+                    bool body=k==3&&!(p.z>1.4&&p.y<.819&&_Blades.y!=56.);
                     float3 env=simReflect(i.world,R,max(.697,minLOD));
                     env=lerp(env,nearby.rgb,nearby.a);
                     // A neutral solar-control windscreen transmits the
@@ -463,7 +483,9 @@ Shader "SimGT/Multi-layer enamel"
                     }
                     float glassA=saturate(absorption+f*(1.-absorption));
                     float3 result=(absorption*tint+glare)/max(.01,glassA);
-                    if(k==19){
+                    // Only the R35 has stop emitters in the pane itself.
+                    // The later assemblies have live bulbs behind red resin.
+                    if(k==19&&_Model==5.){
                         glassA=lerp(.753,.974,f);
                         result=gtrRing(p,mul((float3x3)unity_WorldToObject,V),result)+.436*glare;
                     }

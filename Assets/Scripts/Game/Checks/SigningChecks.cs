@@ -11,7 +11,7 @@ namespace SimGT
         {
             yield return Expose("Map-Overview",35);
             int count=Stations.Length;
-            Verify(page==Page.Home&&count==(System.Array.IndexOf(Stations,"Online")>=0?11:10)&&old.Count>=count+3&&stationSheet&&Motif("SimGT"),
+            Verify(page==Page.Home&&count==(System.Array.IndexOf(Stations,"Online")>=0?12:11)&&old.Count>=count+3&&stationSheet&&Motif("SimGT"),
                 "live locations, account controls and wordmark loaded");
             if(old.Count<count+3||page!=Page.Home)yield break;
             bool clear=true;
@@ -38,7 +38,7 @@ namespace SimGT
                 link[i,j]|=link[i,k]&&link[k,j];
             for(int j=0;j<count+3;j++)
                 Verify(link[0,j]&&link[j,0],"directional path to and from map item "+j);
-            foreach(int i in new[]{8,9}){
+            foreach(int i in new[]{8,9,CareerPlace}){
                 Vector2 q=mapPositions[i];
                 TestPoint(q.x,q.y);
                 yield return Expose("Map-"+Stations[i],43);
@@ -47,10 +47,10 @@ namespace SimGT
                 TestPoint(q.x,q.y,true);
                 yield return null;yield return null;
                 TestPoint(20,304);
-                Page dest=i==8?Page.Academy:Page.Dealer;
+                Page dest=i==8?Page.Academy:i==CareerPlace?Page.Career:Page.Dealer;
                 yield return WaitPage(dest);
                 if(page!=dest)yield break;
-                Verify(i==8?academyFrom==Page.Home:
+                Verify(i==8?academyFrom==Page.Home:i==CareerPlace?!trainingOpen:
                     InSalon&&offer!=null&&showroomReturn==null&&catalogueFrom==Page.Home,
                     "direct map arrival "+Places[i]);
                 yield return Expose("Entry-"+Stations[i],37);

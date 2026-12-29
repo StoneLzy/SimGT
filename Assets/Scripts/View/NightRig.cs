@@ -27,7 +27,7 @@ namespace SimGT
             Shader.SetGlobalFloat("_VenuePower",0);
             if(!run||course!=venue)Dispose();
             if(!run||course==venue)return;
-            var data=Resources.Load<TextAsset>("Courses/"+Tracks.Code[venue]+"Night");
+            var data=Resources.Load<TextAsset>("Courses/"+Photometry.SiteCode(venue)+"Night");
             if(!data)return;
             using var s=new MemoryStream(data.bytes,false);
             using var reader=new BinaryReader(s);
@@ -53,6 +53,7 @@ namespace SimGT
                 "YM"=>new Vector4(.928f,.969f,1.026f,.789f),
                 "DY"=>new Vector4(.981f,.958f,.891f,.813f),
                 "FJ" or "SZ"=>new Vector4(.84f,.939f,1.092f,.693f),
+                "NG" or "NN" or "NE"=>new Vector4(.942f,.964f,1.01f,.748f),
                 _=>new Vector4(.976f,.927f,.881f,.69f)};
             for(int j=0;j<m;j++)lightTable[2*m+j]=spectral?Next():tone;
             fittings=new Texture2D(m,3,TextureFormat.RGBAFloat,false,true){

@@ -8,6 +8,7 @@ namespace SimGT
     // or managed allocations in the render loop. All gains ramp per sample.
     public sealed partial class MotorDSP
     {
+        public volatile float electrical,rotorSpeed;
         public volatile float rpm,throttle,speed,boost,wet,rain,level,cueLevel,cockpit;
         public volatile float engineMix=1,roadMix=1,tyreMix=1,trafficMix=1,alertMix=1;
         public volatile float listening=1,travelRate=1,stereo=1;
@@ -22,7 +23,9 @@ namespace SimGT
         readonly ServiceAudio crew=new ServiceAudio();
         public volatile uint fl,fr,rl,rr,surface,driven;
         public volatile int car,exhaust,intake,shiftId,impactId,beepId;
-        public volatile bool turbo;
+        public volatile bool turbo,built3S;
+        public volatile int turboStage,antiLag;
+        public volatile float doppler=1,redline,micAxis;
         public volatile float force,impactPan;
         public const int Rivals=7;
         public readonly TrafficVoice[] voices=new TrafficVoice[Rivals];
@@ -70,11 +73,11 @@ namespace SimGT
             uint floor=surface;
             float curb=ContactSound.Part(floor,0),grassTarget=ContactSound.Part(floor,8);
             float sandTarget=ContactSound.Part(floor,16),rockTarget=ContactSound.Part(floor,24);
-            bool ev=model.Electric;
+            bool ev=model.Direct;
             uint slip=driven;
             a.Set(fl,dt,1.014f,ContactSound.Part(slip,0));b.Set(fr,dt,.967f,ContactSound.Part(slip,8));
             c.Set(rl,dt,1.039f,ContactSound.Part(slip,16));d.Set(rr,dt,.986f,ContactSound.Part(slip,24));
-            engine.Set(model,id,rpm,throttle,boost,dt,exhaust,intake,turbo);
+            engine.Set(model,id,dt,this);
             if(changes!=shiftId){changes=shiftId;clunk=ev?0:model.dualClutch?.42f:model.sequential?.94f:.67f;}
             if(hits!=impactId){hits=impactId;hit=Sat(force*.079f);impactSide=Clamp(impactPan,-.55f,.55f);}
             ReceiveCues();

@@ -18,6 +18,7 @@ namespace SimGT
         static readonly string[] Centres={"动态分配","固定比例"};
         static readonly string[] PaintFinishes={"亮光","金属","哑光","双色珠光","电镀"};
         static readonly string[] RimFinishes={"自动","金属","缎光","哑光","抛光"};
+        static readonly string[] TeamWraps={"原车涂装","69   Verstappen.com Racing"};
         static readonly string[] Graphics={"纯色","双中线","肩线","偏心条纹","斜切竞速","三重折线","复古耐力"};
         static readonly string[] Wheels=Array.ConvertAll(WheelDesign.All,w=>w.name);
         static readonly string[] Presets={"原厂","抓地","极速","湿地"};
@@ -128,6 +129,7 @@ namespace SimGT
                 return false;
             }
             if(!bench.Store()){
+                if(page==Page.Confirm)Change(Page.Parts);
                 Notice("保存失败，车库中的原方案已保留",4);
                 return false;
             }
@@ -178,7 +180,7 @@ namespace SimGT
         }
         void CardIcon(string part,float x,float y,float size,float alpha=1){
             Image(pool,x-size*.55f,y+.237f*size,size*1.1f,size*.367f,Shade(.956f*alpha));
-            Stamp("Part"+part,x,y,size,Snow(alpha));
+            Stamp("Part"+part,x,y,size,Snow(alpha),artwork:true);
         }
         bool PartTile(int j,string title,string part,float x,float y,float w,float h,bool chosen,out bool hot,int level=-1,string detail=null){
             bool ok=Hit(new Rect(x,y,w,h),out hot);
@@ -238,7 +240,8 @@ namespace SimGT
             Letter("0"+(motorItem+1)+"   /   08",Bed+5,527+12*(1-entrance),110,33,15,honey);
             Type("已选中    ·    选择下方等级试装",Bed+110,527,355,32,17,cloud);
             Type(labels[motorItem],Bed+5,560,389,39,26,porcelain,Face.Medium);
-            Word(Current.Electric&&motorItem<ElectricNotes.Length?ElectricNotes[motorItem]:Engineering[motorItem],Bed+5,608,18.5f,mistGrey);
+            Word(Current.eCVT&&motorItem==4?"降低旋转惯量，加快发动机对油门变化的响应。":
+                Current.Electric&&motorItem<ElectricNotes.Length?ElectricNotes[motorItem]:Engineering[motorItem],Bed+5,608,18.5f,mistGrey);
             CardIcon(Hardware[motorItem],600-21*(1-entrance),576,116);
             opacity=keep;
             if(jump)selected=elements.Count+selectedLevel;
@@ -253,6 +256,7 @@ namespace SimGT
                 1 when Current.Electric=>"回收上限    "+(46+5.8f*phase).ToString("F1")+" kW",
                 2 when Current.Electric=>"电驱效率    "+(90.2f+1.1f*phase).ToString("F1")+" %",
                 4 when Current.Electric=>"扭矩响应    "+(1000/(4.25f+1.4f*phase)).ToString("F0")+" ms",
+                4 when Current.eCVT=>"发动机升转速率    "+(5160+430*phase)+" rpm/s",
                 4=>"换挡时间    "+(result.shiftTime*1000).ToString("F0")+" ms",
                 5=>"重心高度    "+(result.cg*1000).ToString("F0")+" mm",
                 6=>"制动力矩    "+result.braking.ToString("F0")+" N·m",
@@ -357,7 +361,7 @@ namespace SimGT
                 int min=80,max=120;
                 if(j<Current.Gears)min=Mathf.Max(min,Mathf.CeilToInt(Current.ratios[j]*t.Gear(j+1)/(.942f*mult)));
                 if(j>1)max=Mathf.Min(max,Mathf.FloorToInt(Current.ratios[j-2]*t.Gear(j-1)*.942f/mult));
-                if(Dial(ref value,Current.Electric?"单速减速齿比":j+" 挡齿比",y,min,max,"",(mult*value*.01f).ToString("0.000"),true,h))t.SetGear(j,value);
+                if(Dial(ref value,Current.eCVT?"驱动电机减速比":Current.Electric?"单速减速齿比":j+" 挡齿比",y,min,max,"",(mult*value*.01f).ToString("0.000"),true,h))t.SetGear(j,value);
                 y+=h;
             }
             Dial(ref t.lsd,"限滑差速器",y,0,100,"%",null,true,h);y+=h;
@@ -365,15 +369,19 @@ namespace SimGT
                 Dial(ref t.response,"松电门回收力度",y,0,100,"%",null,true,h);
                 Word("电池接近满电时会减小回收力度，制动踏板仍可正常制动。",Bed+2,y+h+25,17.5f,mistGrey);
             }
+            if(Current.eCVT){
+                Dial(ref t.response,"松油回收力度",y,0,100,"%",null,true,h);
+                Word("发动机转速随负荷连续调节。电量接近上限时，回收会减弱。",Bed+2,y+h+25,17.5f,mistGrey);
+            }
             if(t.CanAngleKit){
                 Select(Bed-9,y,SpaceWork+17,h,"差速器离合片",ref t.clutchLsd,LockPlates);y+=h;
                 Select(Bed-9,y,SpaceWork+17,h,"转向套件",ref t.rack,SteeringRacks);y+=h;
                 Toggle(Bed-9,y,SpaceWork+17,h,"独立漂移驾驶辅助",ref t.driftControls);
             }
             if(four){
-                Select(Bed-9,y,SpaceWork+17,h,Current.hasKers?"混动前轴":"四驱控制",ref t.centre,Current.hasKers?Deployment:Centres);y+=h;
+                Select(Bed-9,y,SpaceWork+17,h,Current.ElectricFront?"混动前轴":"四驱控制",ref t.centre,Current.ElectricFront?Deployment:Centres);y+=h;
                 if(t.centre==0)Dial(ref t.response,"前轴介入强度",y,0,100,"%",null,true,h);
-                else Dial(ref t.driveSplit,Current.hasKers?"电驱扭矩占比上限":"前轴扭矩分配",y,5,75,"%",null,true,h);
+                else Dial(ref t.driveSplit,Current.ElectricFront?"电驱扭矩占比上限":"前轴扭矩分配",y,5,75,"%",null,true,h);
             }
         }
         void AeroPanel(Setup edit){
@@ -460,7 +468,7 @@ namespace SimGT
                 float k=Held(i==edit.stripes),f=Hover(on,pick);
                 Panel(x+2,306,w-4,84,16,Color.Lerp(smoke,smokeBlue,.679f));
                 if(k+f>0)Rounded(fadeUp,x+2,306,w-4,84,16,Snow(.074f*f+.079f*k));
-                Rounded(Motif("Stripes"+i),x+w*.5f-35,312-f*3,70,70,13,Snow(.846f+.154f*f));
+                Photo(Motif("Stripes"+i),x+w*.5f-35,312-f*3,70,70,Snow(.846f+.154f*f),13);
                 Rim(x+2,306,w-4,84,16,Snow(.139f+.83f*k),1.6f);
                 if(pick)edit.stripes=i;
                 else if(on&&edit.stripes!=i){suggestion=edit.Copy();suggestion.stripes=i;}
@@ -468,14 +476,36 @@ namespace SimGT
             Word(Graphics[(suggestion??edit).stripes],Bed+2,402,18,pearl);
             Dial(ref edit.number,"赛车号码",431,0,99,"",edit.number.ToString("D2"),edit.stripes>=4,52);
             FinishingPanel(edit,501,2);
-            Word("斜切竞速、三重折线和复古耐力包含车门号码。",Bed+2,762,18,cloud);
+            if(edit.SupportsTeam69){
+                int pick=Choices(Bed-3,750,SpaceWork+6,44,TeamWraps,edit.Team69?1:0,out int over);
+                if(pick>=0)edit.SelectTeamWrap(pick==1);
+                else if(over>=0&&edit.Team69!=(over==1)){
+                    suggestion=edit.Copy();suggestion.SelectTeamWrap(over==1);
+                }
+            }else Word("斜切竞速、三重折线和复古耐力包含车门号码。",Bed+2,762,18,cloud);
         }
 
         void Plot(bool transmission,float x,float y,float w,float h){
             float progress=EaseOut((interfaceClock-workClock-.067f)/.514f);
             var prior=beforePart??spec;
             for(int k=0;k<4;k++)Box(x,y+h*k/3,w,1,Snow(.153f));
-            if(transmission){
+            if(transmission&&Current.eCVT){
+                float top=PowerSplit.Top(spec),span=Mathf.Max(top,PowerSplit.Top(prior));
+                void DrawSplit(Spec s,bool saved){
+                    float end=PowerSplit.Top(s)/span;
+                    float lastY=0,lastX=0;
+                    for(int i=0;i<=32;i++){
+                        float u=Mathf.Min(progress,end)*i/32f;
+                        float rpm=PowerSplit.EngineTarget(s,u*span/s.model.radiusF,1,true);
+                        float py=y+h*(1-rpm/Mathf.Max(prior.limit,spec.limit));
+                        if(i>0)Line(lastX,lastY,x+w*u,py,saved?1.86f:2.32f,saved?Snow(.312f):frost);
+                        lastX=x+w*u;lastY=py;
+                    }
+                }
+                DrawSplit(prior,true);DrawSplit(spec,false);
+                Word("全油门目标转速",x,y+h+8,15,slate);
+                Letter((top*3.6f).ToString("F0")+" km/h    ·    e-CVT",x,y+h+8,w,22,15,pearl,Align.R);
+            }else if(transmission){
                 float top=spec.SpeedInGear(Current.Gears,spec.limit)*3.6f;
                 float vmax=Mathf.Max(top,prior.SpeedInGear(Current.Gears,prior.limit)*3.6f);
                 void DrawBox(Spec s,bool saved){
@@ -569,7 +599,7 @@ namespace SimGT
                     1=>Tyres[spec.setup.tyre],2=>"车身高度  "+spec.setup.ride.ToString("+0;-0;0")+" mm",
                     4=>Valances[spec.setup.diffuser]+"  /  "+Wings[spec.setup.wing],5=>Wheels[spec.setup.rims]+"  ·  "+RimFinishes[spec.setup.rimFinish],
                     6=>PaintFinishes[spec.setup.finish]+"   "+(spec.setup.enamel!=0?"#"+Finishes.RGB(spec.setup,0).ToString("X6"):Colours[spec.setup.paint]),
-                    7=>Graphics[spec.setup.stripes]+"   /   "+spec.setup.Layers+" 层",
+                    7=>spec.setup.Team69?TeamWraps[1]:Graphics[spec.setup.stripes]+"   /   "+spec.setup.Layers+" 层",
                     10=>BodyStages[spec.setup.arches]+"   /   "+RideStages[spec.setup.strut],_=>Graphics[spec.setup.stripes]};
                 Letter(TabHead[partTab],779,825,397,33,15.7f,honey);
                 Type(snippet,778,865,404,54,25,porcelain);
@@ -582,9 +612,9 @@ namespace SimGT
                     Dot(1188,901,11,VFX.Hex(Finishes.RGB(t,1)));
                 }
                 else if(plate!=null)CardIcon(plate,1137,875,117);
-                else Stamp("Stripes"+spec.setup.stripes,1137,875,89,pearl);
+                else if(partTab!=7||!spec.setup.Team69)Stamp("Stripes"+spec.setup.stripes,1137,875,89,pearl,artwork:true);
             }
-            PartMetric(1296,"最大功率",prior.hp,spec.hp,dispHP,"PS");
+            PartMetric(1296,Current.eCVT||Current.PrototypeERS?"系统功率":"最大功率",prior.hp,spec.hp,dispHP,"PS");
             PartMetric(1480,"车重",prior.mass,spec.mass,dispMass,"kg",true);
             PartMetric(1672,"性能点数",prior.PP,spec.PP,dispIndex,"PP");
             GUI.matrix=m;
@@ -651,17 +681,17 @@ namespace SimGT
                 suggestion=null;valuesTime=interfaceClock;
             }
             lastPreview=paintReturning?null:suggestion;
-            if(Button(71,899,153,59,"撤销",false,bench.CanUndo,20)||controls.recover&&bench.CanUndo){
+            if(Button(71,899,153,59,"撤销",false,bench.CanUndo,20,controls.withPad?"X":"R")||controls.recover&&bench.CanUndo){
                 bench.Undo();lastPreview=null;workSlot=-1;
             }
             bool active=bench.Dirty;
-            if(Button(238,899,162,59,"返回",false,true,20)){if(desk==Desk.None)LeaveWorkshop();else BackDesk();}
+            if(Button(238,899,162,59,"返回",false,true,20,BackKey)){Back();return;}
             if(page!=Page.Parts)return;
             if(Button(414,899,258,59,active?bench.Price>0?"保存    "+bench.Price.ToString("N0")+" Cr.":"保存方案":"已保存",true,active,21))OfferWork();
             PartReadout();
             KeyHint(268,1013,controls.withPad?"LB RB":"Q  E","切换分类",77);
             KeyHint(487,1013,controls.withPad?"L3":"TAB","按住对比",63);
-            KeyHint(725,1013,controls.withPad?"X":"R","撤销",56);
+            if(bench.CanUndo)KeyHint(725,1013,controls.withPad?"X":"R","撤销",56);
             Foot(true);
         }
     }

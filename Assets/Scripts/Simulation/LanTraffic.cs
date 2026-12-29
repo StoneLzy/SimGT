@@ -52,13 +52,16 @@ namespace SimGT
             internal bool ready;
             internal Pose display;
             internal float proximity;
+            internal double stamp;
             internal void Follow(Pose target,float dt){
                 if(!ready){display=target;ready=true;return;}
                 var pos=display.position+(display.velocity+target.velocity)*(.5f*dt);
                 float angle=display.yaw+(display.omega+target.omega)*(.5f*dt);
                 var delta=target.position-pos;
                 float turn=WrapAngle(target.yaw-angle);
-                if(delta.Sq>100||Math.Abs(turn)>1.4f||dt>.2f){
+                // A recovery puts a stopped car back on the driving line.
+                // Never ease it sideways through approaching traffic.
+                if(delta.Sq>100||(delta.Sq>9&&target.velocity.Sq<.25f)||Math.Abs(turn)>1.4f||dt>.2f){
                     display=target;return;
                 }
                 float follow=1-MathF.Exp(-dt*10);
@@ -74,18 +77,18 @@ namespace SimGT
         readonly Car[] cars=new Car[LanRoom.Seats+LanRoom.MaxBots];
         int lastSerial;
         double lastArrival;
-        float nearTime,farTime,spacing,noise,previousTime;
+        float nearTime,buffer,wanted,spacing,noise,previousTime;
         internal void Reset(){
             Array.Clear(cars,0,cars.Length);
             lastSerial=0;lastArrival=0;
-            spacing=.0333f;noise=farTime=nearTime=previousTime=0;
+            spacing=.0333f;noise=buffer=wanted=nearTime=previousTime=0;
         }
         static float Clock(float previous,float target,float dt,bool reset){
             float next=previous+dt;
             if(reset||MathF.Abs(next-target)>.30f)return target;
             return next+Clamp((target-next)*dt*3,-dt*.04f,dt*.04f);
         }
-        void Advance(LanSnapshot current,float lead,float dt){
+        float Advance(LanSnapshot current,float lead,float dt,bool finished){
             bool first=lastSerial==0;
             if(lastSerial!=current.serial){
                 if(!first){
@@ -97,15 +100,21 @@ namespace SimGT
                     }
                 }
                 previousTime=current.time;lastArrival=current.arrived;lastSerial=current.serial;
-                farTime=Clock(farTime,current.time-Clamp(1.65f*spacing+noise*2,.035f,.135f),
-                    dt,first);
-            }else farTime+=dt;
-            nearTime=Clock(nearTime,current.time+lead,dt,first);
+                wanted=Clamp(lead+1.65f*spacing+noise*2,.045f,.215f);
+            }
+            // Distant cars run on the same clock, with an interpolation
+            // buffer that changes gradually as delivery conditions change.
+            float gain=current.time<.6f?8:.35f;
+            buffer=first?wanted:Lerp(buffer,wanted,1-MathF.Exp(-gain*dt));
+            nearTime=finished?Clock(nearTime,current.time,dt,first):current.time+lead;
+            return finished?nearTime-current.time:lead;
         }
 
         internal void Draw(Session race,LanRoom room,LanSnapshot current,float dt,float lead,V2 offset,float heading){
             if(current.countdown>0||race.Classified)return;
-            Advance(current,lead,dt);
+            lead=Advance(current,lead,dt,race.player.done);
+            // Keep the frame interval precise even an hour into a session.
+            double tickTime=Math.Round(current.time/Step)*Step;
             var own=race.player.car;
             V2 anchor=own.Mid+offset;
             for(int i=1;i<race.field.Length;i++){
@@ -113,12 +122,19 @@ namespace SimGT
                 ref Car state=ref cars[i];
                 if(room.Gone(k)){state=default;continue;}
                 var car=race.field[i].car;
-                float distance=(car.Mid-anchor).Length;
+                // The just-decoded snapshot is behind the camera and can
+                // hop by a packet. Blend using continuous display positions.
+                V2 at=state.ready?state.display.position+state.display.velocity*dt+
+                    V2.Heading(state.display.yaw)*car.bodyCenter:car.Mid;
+                float distance=(at-anchor).Length;
                 float weight=1-Smooth((distance-30)/105);
                 state.proximity=state.ready?Approach(state.proximity,weight,dt*1.2f):weight;
-                float sample=Lerp(farTime,nearTime,state.proximity);
+                float sample=lead-buffer*(1-state.proximity);
                 Pose target=room.MotionAt(k,sample);
-                state.Follow(target,dt);
+                double stamp=tickTime+sample;
+                float gap=state.ready?(float)(stamp-state.stamp):dt;
+                state.stamp=stamp;
+                state.Follow(target,Clamp(gap,dt*.55f,dt*1.45f));
                 float old=car.current.Elevation(car.d);
                 car.position=state.display.position;
                 car.yaw=state.display.yaw;
@@ -127,14 +143,14 @@ namespace SimGT
                 car.vf=car.velocity.Dot(car.Forward);car.vr=car.velocity.Dot(car.Right);
                 // A confirmed collision can be one round trip behind the
                 // local driver's pose. Never report a speculative impact.
-                if(!race.player.done&&!race.field[i].done&&distance<18){
+                if(!race.noContact&&!race.player.done&&!race.field[i].done&&(car.Mid-anchor).Sq<18*18){
                     V2 move=Contacts.DisplaySeparation(own,anchor,heading,car);
                     car.position+=move;state.display.position+=move;
                 }
                 car.s=race.road.Project(car.position,car.s,out car.d,out car.current);
                 float rise=car.current.Elevation(car.d)-old;
                 car.height+=rise;
-                float phase=Clamp(sample-race.time,-.15f,.23f);
+                float phase=Clamp(current.time-race.time+sample,-.15f,.23f);
                 foreach(var wheel in car.wheels){
                     wheel.y+=rise;wheel.angle=WrapAngle(wheel.angle+wheel.omega*phase);
                 }

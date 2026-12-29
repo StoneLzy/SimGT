@@ -1,6 +1,8 @@
 """One set of stations for both authored barrier gaps and driving physics."""
 from pathlib import Path
 GATES={
+    'NN':((-167,-117),(194,251)), 'NG':((-511,-371),(395,521)),
+    'NE':((-399,-264),(395,520)),
     'DY':((-498,-300),(301,527)),
     'PI':((-769,-686),(26,164)),
     'TK':((-341,-194),(207,378)),

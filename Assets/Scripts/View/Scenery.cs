@@ -9,7 +9,11 @@ namespace SimGT
     public static class VFX
     {
         public const int Buildings=8, Cars=9, Floor=10, Effects=11, Own=12, Glass=13, Auxiliary=14;
-        public const int SceneryMask=(1<<Buildings)|(1<<Floor);
+        // Only the paint probe limits these layers. All scenery remains in
+        // the primary view, its shadows, mirror cameras and the wet road.
+        public const int Fine=16,Compact=17,Bark=18;
+        public const int BuildingMask=(1<<Buildings)|(1<<Fine)|(1<<Compact)|(1<<Bark);
+        public const int SceneryMask=BuildingMask|(1<<Floor);
         public const int CarMask=(1<<Cars)|(1<<Own)|(1<<Glass);
         public const int AllMask=SceneryMask|CarMask|(1<<Effects)|(1<<Auxiliary);
         public static Color Hex(int rgb)=>new Color32((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb,255);
@@ -109,14 +113,16 @@ namespace SimGT
         internal const int TunerBay=-3;
         public bool Studio=>venue<0;
         internal static string Setting(int course){
-            return course<0?null:Tracks.Code[course]+"Surrounds";
+            return course<0?null:Tracks.Eifel(course)?"EifelSurrounds":Tracks.Code[course]+"Surrounds";
         }
-        public Scenery(Transform parent,int course,bool stream=false)
+        internal readonly GroundSight ground;
+        public Scenery(Transform parent,int course,bool stream=false,Camera lens=null)
         {
             venue=course;
             if(!Studio)Shader.SetGlobalTexture("_Mortar",Resources.Load<Texture2D>("Radiance/Mortar"));
             string title=venue==TunerBay?"TunerBay":venue==-2?"Pavilion":Studio?"Atelier":Tracks.Asset[venue];
             root=VFX.Group(title,parent);
+            if(lens&&!Studio)ground=new GroundSight(root.transform,lens);
             if(!stream){
                 Attach(VFX.Package(title),0,double.PositiveInfinity);
                 if(Setting(venue) is string additional)Attach(VFX.Package(additional),0,double.PositiveInfinity);
@@ -127,6 +133,8 @@ namespace SimGT
         internal int Attach(ModelAsset pack,int first,double deadline){
             for(int i=first;i<pack.parts.Length;i++){
                 var p=pack.parts[i];
+                if(Tracks.Eifel(venue)&&p.name.Length>2&&p.name[0]=='@'&&
+                    ((p.name[1]-'0')&(1<<(venue-13)))==0)continue;
                 string surface=p.surface;
                 if(surface=="Grove"){
                     if(p.name.StartsWith("Mountain forest",StringComparison.Ordinal))surface="Alpine";
@@ -151,9 +159,21 @@ namespace SimGT
                         layer=VFX.Floor;cast=false;break;
                     case "Ranges":case "CanopyAO":case "Mesh":case "Light":case "Crowd":case "StudioLight":case "SoftBox":case "Panorama":case "Tube":cast=false;break;
                 }
+                if(!Studio&&layer==VFX.Buildings){
+                    if(surface=="Wood")layer=VFX.Bark;
+                    else if(surface is "Uniform" or "Mesh" or "Light" or "LampGlass"||
+                        p.name.EndsWith("Paddock cars",StringComparison.Ordinal)||
+                        p.name.EndsWith("Race parking",StringComparison.Ordinal)||
+                        p.name.EndsWith("Tyre service",StringComparison.Ordinal)||
+                        p.name.EndsWith("Solar field • supports",StringComparison.Ordinal))layer=VFX.Fine;
+                    else if(surface is "Safety" or "Flag" or "Crowd"||
+                        p.name.EndsWith("Service bays",StringComparison.Ordinal)||
+                        p.name.EndsWith("Marshal posts",StringComparison.Ordinal))layer=VFX.Compact;
+                }
+                ground?.Read(pack,p);
                 var mesh=p.mesh;
                 if(p.surface=="Grove"){
-                    var crowns=Canopy.Orient(mesh);
+                    var crowns=Canopy.Orient(mesh,Tracks.Eifel(venue));
                     if(crowns){mesh=crowns;trunks.Add(crowns);}
                 }else if(surface=="Paddock"&&p.name.EndsWith("Access roads",StringComparison.Ordinal)){
                     var fitted=AccessRoads.Fit(mesh);
@@ -165,6 +185,7 @@ namespace SimGT
                     mesh.UploadMeshData(true);
                 var r=VFX.Draw(root.transform,p.name,mesh,mat,layer,cast);
                 r.transform.localPosition=p.pivot;
+                ground?.Add(p,r);
                 if(p.name=="Park • rotating wheel")wheel=r.transform;
                 if(p.name.StartsWith("Park • cabin ",StringComparison.Ordinal))gondolas.Add((r.transform,p.pivot));
                 if(p.surface=="Uniform"){
@@ -249,6 +270,7 @@ namespace SimGT
             return m;
         }
         public void Dispose(){
+            ground?.Dispose();
             root.SetActive(false);VFX.Drop(root);
             foreach(var m in palette.Values)VFX.Drop(m);
             palette.Clear();

@@ -6,7 +6,7 @@ namespace SimGT
 {
     // A radio call changes the driver's risk budget. Grip, engine output,
     // pit speed, brake torque and the collision solver never depend on it.
-    public enum DriverOrder { Balance, Push, Attack, Defend, Save }
+    public enum DriverOrder { Balance, Push, Attack, Defend, Save, Hard }
     public enum RaceConstraint { Clear, Braking, Following, Alongside, Grip, Pit, Recovery, Saving }
     public enum Intention
     {
@@ -53,7 +53,7 @@ namespace SimGT
             Constraint=RaceConstraint.Clear;arcWeight=0;
         }
         public void FinishRun(){
-            Order=DriverOrder.Balance;
+            Order=DriverOrder.Balance;live=default;
             Intent=Intention.Finish;
             ClearChoices();passing=-1;avoidance=edgeReserve=0;
         }
@@ -76,7 +76,7 @@ namespace SimGT
             float width=widthBias*aim.line*.183f;
             float phase=road.At(station+apexPhase*Clamp(3.7f+speed*.081f,4,7.7f)).line-aim.line;
             float side=preference*(.61f+car.rain*.62f)*(1-.72f*turn);
-            float shift=phase*.69f+width+side+notesOffset;
+            float shift=(phase*.69f+width+side+notesOffset)*(1-.69f*attack);
             float clearance=Max(.1f,aim.width-1.54f-Abs(aim.line));
             shift*=1-.41f*Smooth((turn-.34f)/.54f)-.21f*car.flood;
             if(shift*aim.line>0)shift*=Sat(clearance/.9f);
@@ -88,13 +88,16 @@ namespace SimGT
         {
             float risk=Smooth((demand-.53f)/.36f);
             bool save=Order==DriverOrder.Save;
-            float aggression=Order==DriverOrder.Push?.029f:Order==DriverOrder.Attack?.016f:
+            // Hard deliberately consumes braking and lateral margin, especially
+            // on a less experienced driver. Grip and engine output stay physical.
+            bool hard=Order==DriverOrder.Hard;
+            float aggression=hard?.052f:Order==DriverOrder.Push?.029f:RequestPass?.016f:
                 Order==DriverOrder.Defend?.009f:0;
-            if(save)return .898f+.043f*turn;
+            if(save&&!live.overtake)return .898f+.043f*turn;
             if(launch)return 1;
             float reserve=car.flood*Smooth((car.spec.hp/car.Mass-.259f)/.212f)*Smooth((speed-18)/19);
             float wetMargin=reserve*Smooth((demand-.134f)/.262f);
-            return 1+aggression*(1-.79f*risk)*(1-.66f*car.rain)-.008f*(1-boldness)*turn-.076f*wetMargin;
+            return 1+aggression*(1-(hard?.48f+.10f*experience:.79f)*risk)*(1-.66f*car.rain)-.008f*(1-boldness)*turn-.076f*wetMargin;
         }
 
         // Reserve a way off the chosen line. A driver moving three metres
@@ -224,6 +227,7 @@ namespace SimGT
             }
             if(lookClock>0)return;
             float sample=.093f+.083f*(1-experience)+(1-confidence)*.091f;
+            sample*=1-.21f*attack;
             lookClock=sample;
             int front=-1,behind=-1;
             float dist=58,back=46;
@@ -234,9 +238,9 @@ namespace SimGT
                 if(gap<0&&-gap<back){back=-gap;behind=q.id;}
             }
             Target=front;Gap=dist;
-            bool overtake=Order==DriverOrder.Attack;
-            bool defend=Order==DriverOrder.Defend;
-            bool saving=Order==DriverOrder.Save;
+            bool overtake=RequestPass;
+            bool defend=Order==DriverOrder.Defend&&!live.slipstream&&!live.overtake;
+            bool saving=Order==DriverOrder.Save&&!live.overtake||live.slipstream;
             if(overlap){Intent=Intention.LeaveRoom;guardTime=0;return;}
             float horizon=Clamp(speed*(1.67f+.313f*v.rain),26,122);
             float side=0,bend=0;
@@ -248,16 +252,21 @@ namespace SimGT
             // Ignore survey noise when the two lanes are effectively
             // straight. A tiny centreline kink is not an inside corner.
             if(bend<.00172f)side=0;
+            // At the Nordschleife, choosing a second lane from a distant
+            // tow can consume the entire run-up to a blind, narrow bend.
+            bool narrowApproach=(r.code=="NN"||r.code=="NE")&&v.current.width<5.75f&&
+                speed>20f&&bend*speed*speed>G*v.Grip*.21f;
             if(guardTime<=0)tail=-1;
             if(guardTime>0&&(behind!=tail||back>39||saving||overtake))guardTime=0;
-            if(behind>=0&&!saving&&!overtake&&guardLock<=0&&turn<.36f&&demand<.62f
-                &&back>12.45f&&back<Min(32,14+speed*.39f)&&dist>back*.74f){
+            if(!narrowApproach&&behind>=0&&!saving&&!overtake&&guardLock<=0&&turn<.36f&&demand<.62f
+                &&back>12.45f&&back<Min(32,14+speed*(.39f+.067f*battleTraining))&&dist>back*.74f){
                 var rival=field[behind].car;
                 float gaining=rival.GroundSpeed-speed;
                 float sideShift=Abs(rival.d-v.d);
                 // Recognise a closing rival sooner. No second move, no
                 // cover alongside, and never shrink the passing corridor.
                 bool threat=gaining>.50f+(1-boldness)*.95f+(1-experience)*1.93f||defend&&gaining>-.73f;
+                threat|=gaining>1.47f-.86f*attack&&attack>.61f&&side!=0;
                 if(threat&&sideShift<1.97f&&gaining<Min(8,back*.43f)){
                     guardSide=side!=0?side:Sign(rival.d-v.d);
                     if(guardSide==0)guardSide=1;
@@ -276,19 +285,20 @@ namespace SimGT
             var leaderCar=field[front].car;
             float delta=speed-leaderCar.GroundSpeed;
             float push=overtake?1:Sat(.34f*boldness+.15f*confidence+.51f*experience+
-                (Order==DriverOrder.Push?.21f:0));
+                (Order==DriverOrder.Hard?.33f:Order==DriverOrder.Push?.21f:0));
+            push+=attack*(1-push)*.58f;
             if(defend)push*=.61f;
             // A real closure needs room for the whole lateral movement.
             // A distant equal-speed car is still a tow, not a free pass.
             float closing=Smooth((delta-.15f)/2.4f);
-            float arrival=Max(0,delta)*(2.09f+.46f*push);
+            float arrival=Max(0,delta)*(2.09f+.46f*push+.36f*battleTraining+.68f*attack);
             float proximity=Clamp(10+speed*(.316f+.113f*push+.216f*closing)+arrival,16,49);
             if(dist>proximity+4){closeTime=0;return;}
             if(dist<proximity)closeTime+=sample;
             float gain=pace.At(v.s+dist+speed*.52f)-field[front].ai.pace.At(leaderCar.s+speed*.52f);
             // Higher-rated drivers recognise a traction advantage before
             // it shows up as closing speed. Safety checks below remain binding.
-            bool viable=delta>1.59f-1.36f*push||gain>1.36f-experience&&delta>-.75f||
+            bool viable=delta>1.59f-1.36f*push||gain>1.36f-experience-.16f*battleTraining&&delta>-.75f||
                 closeTime>2.4f-1.93f*push&&delta>-.94f||overtake&&delta>-1.65f;
             Intent=dist<31?Intention.Tow:Intention.Prepare;
             if(!viable||dist>proximity)return;
@@ -297,13 +307,18 @@ namespace SimGT
             float launch=Clamp((v.longitudinalG-leaderCar.longitudinalG)*G,-1.25f,1.36f);
             float closingSoon=delta+.58f*launch+Clamp(gain,-.5f,2.4f)*.24f;
             float moveTime=Max(0,2.85f-Abs(v.d-leaderCar.d))*(.596f+.197f*v.rain);
+            // Faster opponents can recognise the closing speed before the
+            // following controller catches them. Only borrow room for an
+            // earlier move on a straight; keep both collision guards.
+            moveTime+=attack*straight*Smooth((delta-.31f)/1.65f)*.58f;
             float approach=dist-Max(0,closingSoon)*moveTime;
             if(!overtake&&approach>13.65f&&closingSoon<.11f*(approach-13.65f)-.32f*push)return;
             if(speed<11.5f&&demand>.34f){Intent=Intention.BrakeZone;return;}
             bool wet=v.rain>.54f||v.flood>.33f;
             float findGap=Smooth((closingSoon-.68f)/2.79f)*Smooth((24-approach)/8);
             float loadLimit=.543f+.203f*push-(wet?.127f:0)+findGap*(wet?.042f:.085f);
-            if(turn>loadLimit||demand>loadLimit+.13f||straight<.42f&&approach>18||
+            if(narrowApproach&&approach>10f||
+                turn>loadLimit||demand>loadLimit+.13f||straight<.42f&&approach>18||
                 wet&&demand>.31f&&Abs(v.d-v.current.line)>1.73f&&speed>31||
                 wet&&dist>18.3f&&demand>.235f&&closingSoon<(dist-9)*.214f){
                 Intent=wet?Intention.Wet:Intention.BrakeZone;return;

@@ -60,7 +60,7 @@ namespace SimGT
             Shader.SetGlobalBuffer("_RayNodes",nodes);Shader.SetGlobalBuffer("_RayFacets",triangles);
         }
         void Instance(RoadCar car){
-            if(count>=8||car==null||!car.root||!car.root.activeInHierarchy)return;
+            if(count>=8||car==null||!car.root||!car.root.activeInHierarchy||car.passage>.38f)return;
             var s=car.setup;
             Matrix4x4 matrix=car.hull.worldToLocalMatrix;
             if(!rt.Ready&&count>0&&(car.pose.center-last.pose.center).sqrMagnitude>29*29)return;

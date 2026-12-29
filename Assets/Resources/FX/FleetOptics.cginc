@@ -22,7 +22,100 @@ void fleetOptic(float k,float3 p,float3 v,float4 tex,inout float3 c,inout float3
     float3 signal=float3(1.,.0069,.0019);
     float3 white=_Blades.x<.5?float3(1.164,.965,.651):float3(.962,1.,1.127);
     float cells=reflector(float2(plane.x+.221*p.z,plane.y)*float2(134.,155.));
+    // These donors have distinct sockets, red emitters, and clear reverse
+    // bulbs. Keep the silver carrier and its front reflector off the stop
+    // and reverse circuits. 499P and 963 use Cluster as the lamp itself.
+    bool separate=layout>=50.&&layout<=60.&&layout!=55.&&layout!=56.;
+    if(k==34.&&separate){
+        float prism=.865+.135*mould(plane.y*91.+plane.x*12.);
+        c=lerp(c,min(c,.51),.7)*(.69+.31*cells)*prism;
+        e=0.;
+        if(layout==50.&&p.z>1.62&&plane.x<.637){
+            float2 loc=(plane-float2(.544,.632))/float2(.098,.064);
+            c+=float3(.15,.153,.16)*prism*exp2(-1.41*dot(loc,loc));
+            e=white*_Head*prism*exp2(-2.21*dot(loc,loc))*(.074+onAxis(v)*.315);
+        }
+        return;
+    }
+    if(k==35.&&separate){
+        // Individual pressed reflector cups, with the centre feed separate
+        // from the running filament. No fictitious white centre on braking.
+        float2 bowl=(plane-_Lens.xy)/float2(.0515,.0515);
+        float relief=.92+.108*mould(plane.y*128.)+.077*mould((plane.x-.36*p.z)*142.);
+        float feed=1.;
+        if(layout==50.){
+            float dx=abs(plane.x-.615)-.070;
+            bowl=float2(dx/.075,(plane.y-.790)/.067);
+            feed=smoothstep(.432,.469,plane.x)*(1.-smoothstep(.729,.797,plane.x));
+        }else if(layout==51.){
+            bool outer=plane.x>.651;
+            bowl=(plane-(outer?float2(.707,.792):float2(.596,.799)))/float2(.0525,.051);
+        }else if(layout==52.){
+            bool outer=plane.x>.691;
+            float2 axis=outer?float2(.742,.972):plane.x<.565?float2(.506,.961):float2(.625,.975);
+            bowl=(plane-axis)/float2(outer?.032:.049,.049);
+            if(outer)feed=.42;
+        }else if(layout==53.){
+            // Aftermarket twin guides on the wide-body, plus the high stop.
+            bool centre=plane.x<.22;
+            float groove=.83+.17*mould(plane.x*83.+p.z*21.);
+            c=float3(.143,.002,.001)*groove;
+            e=signal*(centre?_Brake*1.52:.331*_Head+1.72*_Brake)*groove;
+            return;
+        }else if(layout==54.){
+            bowl=(plane-_Lens.xy)/float2(.057,.022);
+        }else if(layout==57.||layout==58.){
+            float h=layout==57.?.074:.082;
+            bowl=float2((abs(plane.x-_Lens.x)-h)/h,(plane.y-_Lens.y)/.037);
+            relief*=.90+.10*mould(plane.x*89.);
+        }else if(layout==60.){
+            // Three independent rows of hybrid rear LEDs. The bottom, low
+            // red reflector is on a different carrier below the indicator.
+            bool band=plane.y<.914;
+            float2 o=plane.x<.637?float2(.620,1.054):plane.x<.673?
+                     float2(.655,1.041):float2(.701,1.025);
+            float u=(plane.x-o.x)*59.;
+            float y=(plane.y-o.y)*37.;
+            float diode=.5+.5*mould(y);
+            float vertical=exp2(-1.92*u*u);
+            float chips=vertical*(.38+diode*diode);
+            if(band)chips=(.65+.22*mould(plane.x*97.))*
+                             exp2(-.88*(plane.y-.826)*(plane.y-.826)*1820.);
+            c=float3(.167,.003,.002)*relief*(.71+.35*cells);
+            e=signal*(.12+chips)*relief*(.301*_Head+1.83*_Brake);
+            return;
+        }
+        float2 offset=bowl-v.xy*float2(.088,.12);
+        float r=length(offset);
+        float centre=exp2(-4.5*r*r);
+        float ring=exp2(-47.*(r-.718)*(r-.718));
+        float prism=.83+.17*mould(r*7.1);
+        float rim=1.-smoothstep(.82,1.094,r);
+        float glass=(.76+.24*cells)*relief;
+        c=float3(.217,.0034,.0017)*glass*(.63+.328*prism+.193*rim);
+        float returnLight=.115+.413*rim*prism+.413*ring+.72*centre;
+        e=signal*glass*feed*returnLight*(.267*_Head+1.76*_Brake);
+        return;
+    }
     if(k==38){
+        if(layout>=50.&&layout<=53.||layout==60.){
+            // Only the filament and its return are bright. In particular
+            // the Evo X projects its holder and lead on the same material.
+            float2 socket=layout==50.?float2(.464,.633):layout==51.?float2(.696,.606):
+                          layout==52.?float2(.575,.648):float2(.658,.518);
+            float radius=layout==50.?.013:layout==52.?.017:.038;
+            float2 offset=(plane-socket)/radius-.108*v.xy;
+            float r=length(offset);
+            float rim=exp2(-72.*(r-.747)*(r-.747));
+            float bulb=exp2(-24.*dot(offset,offset));
+            float core=exp2(-4.38*dot(offset,offset));
+            float prism=.85+.15*mould(r*6.5);
+            c=(c*.31+(.049+.096*rim)*prism)*cells;
+            float current=(.013+.24*core+.72*bulb+.057*rim)*prism;
+            if(layout==60.)current=(.058+.029*mould(plane.y*95.+p.z*26.))*cells;
+            e=white*_Head*(.381+.76*onAxis(v))*current;
+            return;
+        }
         c*=.143*cells;
         float pitch=layout==5.?129.:layout==15.?109.:layout==23.?168.:144.;
         float along=(plane.x-.31*p.z+.64*plane.y)*pitch;
@@ -264,7 +357,8 @@ void fleetOptic(float k,float3 p,float3 v,float4 tex,inout float3 c,inout float3
             bright=1.-smoothstep(.68,1.055,length(internal));
             inv=0.;
         }
-        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=49.)){
+        bool prototypeRail=layout==55.||layout==56.;
+        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=49.)||prototypeRail){
             // Real guide meshes separate the two Yaris bars, the GT R
             // strip and the LC's stepped reflectors. The clear reverse
             // inserts have their own k==36 surface on each of these cars.
@@ -304,6 +398,7 @@ void fleetOptic(float k,float3 p,float3 v,float4 tex,inout float3 c,inout float3
         if(k==35){
             bright=1.;inv=0.;
             internal=layout==9.?x/float2(.048,.044):float2((plane.x-.51)*4.67,(plane.y-.845)*17.2);
+            if(layout==54.)internal=x/float2(.064,.023);
         }
         if(layout!=1.)bright*=1.-inv;
         float3 filterColour=lerp(min(c,.23),float3(.338,.0028,.0011),bright);
@@ -318,10 +413,10 @@ void fleetOptic(float k,float3 p,float3 v,float4 tex,inout float3 c,inout float3
         // running circuit its own current, especially for fine LED rings.
         float running=layout==17.?.585:layout==27.?.448:layout==24.?.376:layout==10.?.265:.196;
         float rated=layout==17.?2.861:layout==27.?2.481:1.843;
-        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=49.)){
+        if(layout==32.||layout==35.||layout==36.||layout==37.||layout==38.||(layout>=40.&&layout<=49.)||prototypeRail){
             running=layout==35.?.441:.332;
             rated=layout==35.?2.396:2.097;
-            if(layout==45.){
+            if(layout==45.||prototypeRail){
                 // Keep the full-width central light pipe a running light.
                 // Only the two outer chambers brighten under braking.
                 float shoulder=smoothstep(.413,.499,plane.x);

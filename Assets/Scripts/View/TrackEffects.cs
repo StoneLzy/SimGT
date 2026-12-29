@@ -5,8 +5,12 @@ namespace SimGT
 {
     // The same contact patches that produce slip forces leave paired marks.
     // Capture them in simulation time so they survive camera cuts and rewinds.
-    public sealed class TrackEffects : IDisposable
+    public sealed partial class TrackEffects : IDisposable
     {
+        // The shaders place some vertices in world space. Keep the same
+        // sort centre across all views and include the Nordschleife's
+        // northern edge (z = 4971 m) plus room for trackside cameras.
+        internal static readonly Bounds DynamicBounds=new Bounds(Vector3.zero,new Vector3(12288,6000,12288));
         sealed class Strip : IDisposable
         {
             public Mesh m;
@@ -28,7 +32,7 @@ namespace SimGT
                 }
                 renderer=VFX.Draw(root,title,m,shader,VFX.Effects,false,false);
                 renderer.enabled=false;
-                m.bounds=new Bounds(Vector3.zero,Vector3.one*5200);
+                m.bounds=TrackEffects.DynamicBounds;
             }
             public void Add(Vector3 x,Vector3 y,Vector3 z,Vector3 w,Color a,Color b,float v=0,float u=1){
                 int j=count*4;
@@ -47,7 +51,7 @@ namespace SimGT
                 m.SetUVs(0,uv,0,count*4);
                 m.SetColors(colours,0,count*4);
                 m.SetIndices(indices,0,count*6,MeshTopology.Triangles,0,false);
-                m.bounds=new Bounds(Vector3.zero,Vector3.one*5200);
+                m.bounds=TrackEffects.DynamicBounds;
                 count=0;
             }
             public void Dispose(){VFX.Drop(m);VFX.Drop(shader);}
@@ -70,6 +74,7 @@ namespace SimGT
             drainage.Apply(false,false);
         }
         readonly Strip rubber,line,brakeStrips;
+        readonly PitLimitMarkers pitLimits;
         public readonly WheelSpray spray;
         public readonly TyreHaze haze;
         public readonly VergeDetail verge;
@@ -91,9 +96,12 @@ namespace SimGT
                 Shader.SetGlobalFloat("_PathBias",.5f/race.paths.rows);
             }else Shader.SetGlobalFloat("_PathBias",0f);
             root=VFX.Group("Trackside effects",parent,VFX.Effects);
+            pitLimits=new PitLimitMarkers(root.transform,session);
             rubber=new Strip(root.transform,"Rubber deposits",3,maxRubber,2460);
             line=new Strip(root.transform,"Driving line",4,152,2463);
             braking=new BrakePreview(race);
+            references=CornerMap.Build(session.road);
+            pins=new Strip(root.transform,"Corner references",-1,4,2985,"CornerCue");
             brakeStrips=new Strip(root.transform,"Braking area",-1,248,2462,"BrakeGuide");
             edges=new Edge[4*race.field.Length];
             haze=new TyreHaze(root.transform,session);
@@ -263,7 +271,7 @@ namespace SimGT
         }
         public void Dispose(){
             Shader.SetGlobalFloat("_PathBias",0);VFX.Drop(drainage);
-            root.SetActive(false);rain?.Dispose();spray.Dispose();rubber.Dispose();line.Dispose();brakeStrips.Dispose();haze.Dispose();verge.Dispose();VFX.Drop(root);
+            root.SetActive(false);pitLimits.Dispose();rain?.Dispose();spray.Dispose();rubber.Dispose();line.Dispose();brakeStrips.Dispose();pins.Dispose();haze.Dispose();verge.Dispose();VFX.Drop(root);
         }
     }
 }

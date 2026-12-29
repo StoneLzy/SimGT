@@ -2,17 +2,19 @@
 
 ## 恢复运行资源
 
+可直接克隆 v3.0.0 标签，也可从[发布页](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0)下载 `SimGT-v3.0.0-Source.zip`，解压后在工程根目录按下方步骤恢复资源。
+
 仓库包含游戏代码、Unity 场景、着色器、音效与资源处理脚本。较大的模型、贴图、字体和赛道环境资源随对应的 GitHub Release 发布。**首次打开 Unity 前先恢复资源**，避免导入不完整的项目。
 
 ```sh
-git clone --branch v2.2.0-beta https://github.com/StoneLzy/SimGT.git
+git clone --branch v3.0.0 https://github.com/StoneLzy/SimGT.git
 cd SimGT
 python3 Tools/restore.py
 ```
 
 Windows 上可用 `py -3` 替代 `python3`。脚本调用系统的 curl，按 [资源包清单](../Tools/UnityPacks.sha256)下载两个归档，并按[逐文件清单](../Tools/UnityResources.sha256)检查内容。它只补入缺失文件。遇到已改动的文件时会停下并提示路径，可以先将本地改动另存。
 
-离线环境可从 [v2.1.0 附件](https://github.com/StoneLzy/SimGT/releases/tag/v2.1.0) 取得 `SimGT-v2.1.0-Unity-Environment.tar.gz` 和 `SimGT-v2.1.0-Unity-Models.tar.gz`，保留原名放到同一目录。
+离线环境可从 [v3.0.0 附件](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0) 取得 `SimGT-v3.0.0-Unity-Environment.tar.gz` 和 `SimGT-v3.0.0-Unity-Models.tar.gz`，保留原名放到同一目录。
 
 ```sh
 python3 Tools/restore.py --from-dir /path/to/packs
@@ -22,7 +24,7 @@ python3 Tools/restore.py --from-dir /path/to/packs
 
 ## 构建玩家端
 
-合并版使用 **SimGT → Build Combined → macOS 或 Windows x64**。命令行入口为 `SimGT.Editor.ClubBuild.Combined` 和 `SimGT.Editor.ClubBuild.CombinedWindows`，输出在 `Builds/Beta`。构建环境可通过 `SIMGT_RELAY_PROJECT` 传入公开的 Unity Cloud 项目标识。不要将密钥打包进客户端。素材未变，仍从 v2.1.0 恢复。玩法见[联机指南](Combined.md)。
+合并版使用 **SimGT → Build Combined → macOS 或 Windows x64**。命令行入口为 `SimGT.Editor.ClubBuild.Combined` 和 `SimGT.Editor.ClubBuild.CombinedWindows`，输出在 `Builds/Beta`。构建环境可通过 `SIMGT_RELAY_PROJECT` 传入公开的 Unity Cloud 项目标识。不要将密钥打包进客户端。复现这一版的独立测试存档时，设置环境变量 `SIMGT_EVOLUTION_PREVIEW=1`。玩法见[联机指南](Combined.md)。
 
 以下命令保留单机版构建方式。
 

@@ -16,6 +16,10 @@ namespace SimGT
         public float CallStamp{get;private set;}
         public bool Tactical=>CallRemaining>0;
         public int CleanPasses=>learning?.results[0].passes??0;
+        public int SuccessfulCalls{get;private set;}
+        int pushTicks,saveTicks;
+        public int PushingSeconds=>(int)(pushTicks*SMath.Step);
+        public int SavingSeconds=>(int)(saveTicks*SMath.Step);
         int callTicks,firstPasses,clearTicks;
         bool inBattle;
         public bool PreferSide(int side){
@@ -49,10 +53,17 @@ namespace SimGT
             player.ai.Radio(order);
         }
         void EndCall(CallOutcome outcome){
+            if(outcome==CallOutcome.Passed||outcome==CallOutcome.Clear)SuccessfulCalls++;
             LastCall=outcome;CallStamp=time;MarkedDriver=-1;CallRemaining=0;
             player.ai.Radio(PaceOrder);
         }
         void ReadBattle(){
+            // Count time actually driving to an order. Waiting on the grid,
+            // pit service, a rescue or a victory lap never fulfils a task.
+            if(CanCall&&player.started&&!Forming&&player.car.GroundSpeed>6){
+                if(player.ai.Order==DriverOrder.Push||player.ai.Order==DriverOrder.Hard)pushTicks+=20;
+                if(player.ai.Order==DriverOrder.Save)saveTicks+=20;
+            }
             if(!Tactical||Ended)return;
             if(player.Guided||player.rescueWait>0){EndCall(CallOutcome.Pit);return;}
             if(Forming)return;

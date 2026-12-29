@@ -58,7 +58,6 @@ namespace SimGT
             var v=Machine;var road=race.road;
             if(age<1.64f){
                 float k=Smooth01((1.64f-age)*3.62f);
-                Pill(1578,652,275,43,Shade(.733f*k));
                 Type((controls.withPad?"L3  +  方向键右":"N")+"     "+MapViews[mode],1578,652,275,43,18,Snow(k),Face.Medium,Align.C);
             }
             if(mode==3)return;
@@ -73,11 +72,30 @@ namespace SimGT
             const float right=1867;
             float top=242+(Player.penalty>0||race.TimeTrial?33:0);
             if(follow){w=394;h=389;px=Mathf.Lerp(2.82f,1.41f,Mathf.InverseLerp(30,77,v.Speed));}
-            else w=Mathf.Clamp(Mathf.Min(w,h*map.aspect)+23,324,w);
+            else{
+                w=Mathf.Clamp(Mathf.Min(w,h*map.aspect)+23,324,w);
+                // Compact the two wide Eifel outlines. Keep the GP loop readable
+                // on the combined map and preserve the full-size zoom endpoint.
+                if(road.code=="NN" || road.code=="NE"){
+                    float scale=Mathf.Lerp(road.code=="NN"?.84f:.90f,1f,bigMap);
+                    w*=scale;h*=scale;px*=scale;
+                }
+            }
             float x=right-w,y=top-36*bigMap;
+            if(mirrorSpace.xMax>x){
+                float clear=ClearMirror(x,y,w,h,776-h);
+                // Leave space for the best-lap rows when the mirror sits
+                // immediately below the main clock.
+                if(mirrorSpace.yMin<230)clear=Mathf.Max(clear,Mathf.Min(776-h,mirrorSpace.yMax+130));
+                y=clear;
+            }
             float cx=x+w*.5f,cy=y+h*.5f;
             var origin=map.origin;var axis=map.axis;
             float z=1+.147f*bigMap;
+            // At this scale the wide stroke closes the small switchbacks.
+            // Scale only the ink on the two Eifel overviews, never the icons.
+            bool longLoop=!follow&&(road.code=="NN"||road.code=="NE");
+            float inkWidth=longLoop?Mathf.Lerp(Mathf.Clamp(.43f/unit,.59f,.85f),1f,bigMap):1f;
             if(follow){
                 float target=road.At(v.s+Mathf.Max(1.2f,v.Speed*.12f)).t.Angle;
                 if(Player.wrongWay)target+=Mathf.PI;
@@ -90,14 +108,19 @@ namespace SimGT
             if(!chart)chart=VFX.Target(resolution,(int)(resolution*.854f),0,"Race navigation",false);
             navigator.SetVector("_Pose",new Vector4(origin.x,origin.z,axis.x,axis.z));
             navigator.SetVector("_Page",new Vector4(w,h,px,follow?1:0));
-            navigator.SetVector("_Focus",new Vector4(road.Wrap(v.s),road.length,follow?113:Mathf.Min(460,road.length*.127f),z));
+            navigator.SetVector("_Focus",new Vector4(road.Wrap(v.s),road.length,follow?113:Mathf.Min(460,road.length*.127f),z*inkWidth));
             var prev=RenderTexture.active;
             RenderTexture.active=chart;
             GL.Clear(false,true,Color.clear);
-            navigator.SetPass(0);
+            navigator.SetPass(inkWidth<1?1:0);
             UnityEngine.Graphics.DrawMeshNow(roadRibbon,Matrix4x4.identity);
             RenderTexture.active=prev;
-            Image(pool,cx-w*.814f,cy-h*.728f,1.628f*w,h*1.456f,Shade(follow?.595f:.454f));
+            // Back the route itself instead of filling the map rectangle.
+            // Keep at least a physical pixel of ink on low-resolution views.
+            float stroke=Mathf.Max(1.4f*inkWidth,1.1f/unit);
+            Color backing=Shade(.57f);
+            Image(chart,x-stroke,y,w,h,backing);Image(chart,x+stroke,y,w,h,backing);
+            Image(chart,x,y-stroke,w,h,backing);Image(chart,x,y+stroke,w,h,backing);
             Image(chart,x,y,w,h,Color.white);
             Vector2 Pixel(V2 p){
                 var d=p-origin;
@@ -138,8 +161,9 @@ namespace SimGT
             if(follow){
                 float length=px*20;
                 float u=x+w-51-length,b=y+h-42;
+                Box(u-1,b-1,length+2,4,Shade(.84f));
                 Box(u,b,length,2,pearl);Box(u,b-3,1.7f,6,pearl);Box(u+length,b-3,1.7f,6,pearl);
-                DropType("20 m",u-15,b-28,length+30,27,15,pearl,Face.Inter,Align.C);
+                Type("20 m",u-15,b-28,length+30,27,15,pearl,Face.Inter,Align.C);
             }
         }
     }

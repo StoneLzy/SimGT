@@ -1,0 +1,8 @@
+SimGT • Additional model credits
+Toyota GR Supra by thelightning
+https://sketchfab.com/3d-models/toyota-gr-supra-9231f2d5e71a43dd87603dc0b339d99d
+Creative Commons Attribution 4.0 — https://creativecommons.org/licenses/by/4.0/
+The source file also credits noTTo3Ds in a model node.
+Adapted for the Japanese Supra RZ with right-hand drive, SimGT lights and gauges,
+rotating wheels, brakes, exterior fitment, aero kits, wipers and four levels of detail.
+Full vehicle credits are available in the game's StreamingAssets/Notices folder.

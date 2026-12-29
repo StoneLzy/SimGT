@@ -19,7 +19,8 @@ namespace SimGT
             1795,1952,2056,2120,1766,2005,1947,1711,1901,1914,1971,1900,1456,
             1812,1995,1619,1846,2069,1776,1955,1856,1798,1678,1842,1882,1776,
             1858,1997,1936,2165,1989,2069,1986,2362,1864,1770,1871,1662,1952,
-            2043,1879,1876,1955,1868,2031,2082,1976,1934,2040,1957,2020,1783,1922,1939,1879,1821
+            2043,1879,1876,1955,1868,2031,2082,1976,1934,2040,1957,2020,1783,1922,1939,1879,1821,
+            1926,1968,2006,1995,2038,2177,2512,1851,1638,1551,1996
         };
         internal static Vector3 Projector(int id){
             int j=id-MotorPool.First;
@@ -57,6 +58,10 @@ namespace SimGT
                 49=>new(-.053f,.033f,.026f,.008f),
                 52=>new(-.106f,.024f,-.073f,-.011f),
                 55=>new(-.0483f,.0305f,-.0009f,.0013f),
+                60=>new(-.173f,.078f,.093f,0),
+                61=>new(-.094f,.087f,-.014f,-.005f),
+                62=>new(-.194f,.046f,.014f,-.014f),
+                66=>new(-.059f,.033f,.032f,.006f),
                 _=>new(MotorPool.Raise[j]>0&&id!=7||id==14||id==20?-w:w,h,0,0)
             };
         }
@@ -207,6 +212,7 @@ namespace SimGT
             float far=Mathf.Lerp(quality>=2?65:34,149,(throwDistance-33)/73);
             if(!broadcast&&range>=far*far)return;
             float power=broadcast?1:Mathf.Clamp01((far-Mathf.Sqrt(range))*.108f);
+            power*=1-car.passage;
             int id=car.setup.car;
             int j=id-MotorPool.First;
             var head=Projector(id);
@@ -252,7 +258,7 @@ namespace SimGT
                 Vector3 axis=heading[i],right=side[i],up=Vector3.Cross(axis,right);
                 float first=1e4f,second=first;
                 foreach(var car in field){
-                    if(car==null||car==owners[i]||!car.root||car.ghost)continue;
+                    if(car==null||car==owners[i]||!car.root||car.ghost||car.passage>.38f)continue;
                     var pose=car.pose;var size=car.model;
                     Vector3 centre=pose.center+pose.Forward*size.BumperBias+Vector3.up*(size.height*.45f);
                     Vector3 ray=centre-(Vector3)front[i];

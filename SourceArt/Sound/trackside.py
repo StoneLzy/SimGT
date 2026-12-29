@@ -2,12 +2,15 @@
 
 Run from the project root. The local source directory is not bundled.
 See Assets/StreamingAssets/Notices/Trackside.txt for credits and licences.
-There is no speech, music or game audio in these tracks.
+Only the listed engine intervals are processed, not the entire source files.
 """
 import argparse
+import hashlib
+import json
 from pathlib import Path
 from subprocess import check_output
 import struct
+from fieldwork import BANKS, TAKES
 import numpy as np
 from scipy.signal import butter, sosfiltfilt, resample_poly
 from scipy.interpolate import PchipInterpolator
@@ -15,7 +18,7 @@ from scipy.ndimage import gaussian_filter1d as blur
 
 
 ROOT=Path(__file__).resolve().parents[2]
-RATE, SIZE = 48000,16384
+RATE, SIZE = 48000,8192
 # name, source ID, beats per 720°, output grains, channel, (seconds, firing Hz)
 # For engines with separate banks the track follows the frequency of the
 # stronger bank. The other bank's harmonics remain in the recording.
@@ -42,7 +45,7 @@ SOURCES=[
 ('Compression','669623',4,9,'L',[(45.68,151),(46,150),(47.1,140),(48,132),(49,124),(50,116),(50.8,110)])]
 
 def audio(folder,ident,channel,t):
-    source=folder/(ident+('.ogg' if ident=='F20C' else '.mp3'))
+    source,=[p for p in folder.glob(ident+'.*') if p.suffix in ('.ogg','.mp3','.opus','.wav','.flac')]
     a=check_output(['ffmpeg','-v','error','-ss',str(t[0]),'-t',str(t[-1]-t[0]),'-i',str(source),
                     '-ac','2','-ar',str(RATE),'-f','f32le','-'])
     a=np.frombuffer(a,'<f4').astype(float).reshape(-1,2)
@@ -52,12 +55,12 @@ def follow(y,t,hz,cyl):
     # Residual frequency from a bank of demodulated orders. Weight by
     # local line power. Reject bins between harmonics and unvoiced wind.
     f=PchipInterpolator(t,hz)(t[0]+np.arange(len(y))/RATE)
-    slide=12
+    slide=3 if hz.max()>900 else 12
     for band in [11.,6.8,4.6]:
         turns=np.cumsum(f)/RATE
-        # Phase reference at 4 kHz. The fit uses both main firing and
+        # Phase reference at 4 kHz or 16 kHz. The fit uses both main firing and
         # shaft harmonics so that a deep notch in one line cannot derail it.
-        a=y[::slide]
+        a=resample_poly(y,1,slide)
         u=turns[::slide]
         filt=butter(3,band,fs=RATE/slide,output='sos')
         delta=weight=0.
@@ -76,15 +79,24 @@ def follow(y,t,hz,cyl):
     return f
 
 def make(folder,record,inspect):
-    name,ident,n,rows,channel,track=record
+    name,ident,n,rows,channel,track,loops=record
     t,freq=np.array(track).T
     y=audio(folder,ident,channel,t)
-    speed=follow(y,t,freq,n)
+    if name=='Coil':
+        # Demodulate just the selected rising electric order and its
+        # sidebands. Do not pitch tyre and cabin noise with the rotor.
+        ref=PchipInterpolator(t,freq)(t[0]+np.arange(len(y))/RATE)
+        carrier=np.exp(2j*np.pi*np.cumsum(ref)/RATE)
+        y=2*np.real(carrier*sosfiltfilt(butter(3,64,fs=RATE,output='sos'),y*carrier.conj()))
+        speed=follow(y,t,freq,1)
+    else:
+        speed=follow(y,t,freq,n)
     cycle=np.cumsum(speed)/(RATE*n)
-    # Twelve complete 720° cycles with two more for a phase-matched
-    # overlap. Consecutive rows share the same fitted crank reference.
-    loops=12
-    assert cycle[-1]>loops+3
+    # Short, clean idle and lift recordings can support fewer cycles than
+    # an extended pull. Allow two extra cycles for the overlap and verify
+    # that rows never extend beyond the approved range in the recording.
+    if speed.min()<=0 or cycle[-1]<loops+4:
+        raise ValueError(f"{name}: {cycle[-1]:.2f} cycles available, need {loops+4}")
     y=sosfiltfilt(butter(3,(27,min(13100,freq.min()/n*SIZE/loops*.43)),fs=RATE,output='sos',btype='bandpass'),y)
     lo=1
     hi=int(cycle[-1])-loops-2
@@ -96,14 +108,19 @@ def make(folder,record,inspect):
     if freq[-1]<freq[0]:origins=origins[::-1]
     # Uneven acceleration should not make half the pack a single pitch.
     exact=np.interp(np.arange(lo,hi+1)+loops/2,cycle,speed)
-    if abs(freq[-1]-freq[0])>4:
+    if abs(freq[-1]-freq[0])>max(4,.05*freq.mean()):
         targets=np.linspace(exact.min(),exact.max(),rows)
         origins=lo+np.argmin(np.abs(exact[:,None]-targets),axis=0)
+    # A close pair of targets can hit the same cycle on a rapid rev.
+    # Keep each unique row once. Do not repeat a grain at a band boundary.
+    origins=list(dict.fromkeys(np.rint(origins).astype(int)))
+    if len(origins)<2: raise ValueError(name+' has no distinct rows')
+    rows=len(origins)
     full=[]
     for origin in np.rint(origins):
         x=np.interp(origin+sr,cycle,y)
-        strength=blur(x[::16]**2,26)
-        x/=np.sqrt(np.interp(np.arange(len(x))/16,np.arange(len(strength)),strength)+1e-11)
+        strength=blur(x*x,SIZE/(loops*1.8))
+        x/=np.sqrt(np.maximum(strength,.2*strength.mean())+1e-11)
         x[:overlap]=x[:overlap]*mix+x[SIZE:]*(1-mix)
         h=np.fft.rfft(x[:SIZE])
         # Taper subsonics, attenuate wind off the engine orders, keep
@@ -113,6 +130,10 @@ def make(folder,record,inspect):
         weight=1-np.exp(-.5*(order/.95)**4)
         coherence=np.exp(-.5*(np.sin(order*np.pi)/.46)**2)
         noise={'Circuit':.46,'Lift':.52,'Classic':.49,'Idle':.58,'Ford':.52,'Cabin':.53}.get(name,.74)
+        # Distance recordings contain much more wind and other sources.
+        # Attenuate energy which does not move with the selected engine.
+        if name in ('Rotor','RotorOff','Hachi','Rally','Detroit','SwiftRev','LexusV8','Five','Panda','Crx','Fiesta','S2000','LexusLow'):
+            noise=.23
         weight*=noise+(1-noise)*coherence
         weight*=np.exp(-.5*(relative/(31 if name!='Idle' else 48))**4)
         # Uneven or paired pulses, including odd orders, should survive.
@@ -126,9 +147,26 @@ def make(folder,record,inspect):
             weight*=np.exp(-.5*(relative/17)**3)
         if name in ['Opposed','BoxIdle']:weight*=1+.35*np.clip(relative-1.4,0,1.4)
         if name=='Circuit':weight*=1-.48*np.exp(-.5*((relative-1)/.072)**2)
-        if name in ('Lift','Compression','Back'):
+        if name in ('Lift','Compression','Back','DiamondBack') or name.endswith('Off'):
             weight*=np.exp(-.5*(relative/12.)**2)*(coherence*.5+.5)
+        # Trim the upper orders of notes later played at very high pitch.
+        # This also removes the sharp whine on small speakers. Rebuild the
+        # fundamental from the actual mic, controlling narrow resonances
+        # where the recorder was directly in the tailpipe.
+        if name not in ('Idle','BoxIdle') and not name.endswith('Idle'):
+            weight*=np.exp(-.5*(relative/(22 if n<=5 else 16))**4)
+        if name in ('LexusV8','Rotor','RotorOff','Five','Circuit'):
+            weight*=1/(1+(relative/(7 if name=='LexusV8' else 13))**2)
+        if name in ('Ford','Crx','Five','LexusLow'):
+            weight*=1-.43*np.exp(-.5*(relative/.59)**4)
         h*=weight
+        # Some recordings are dominated by a single pipe or roller
+        # resonance. Preserve its phase but make room for other orders.
+        if name!='Coil':
+            peak=np.argmax(np.abs(h))
+            power=abs(h[peak])**2
+            rest=np.sum(np.abs(h)**2)-power
+            if power>1.05*rest:h[peak]*=np.sqrt(1.05*rest/power)
         # Align adjacent rows by correlation, not a zero crossing. This
         # avoids a disappearing bass note in a long slow acceleration.
         if full:
@@ -159,19 +197,63 @@ def valve(folder):
     wave=np.tanh(wave*(.14/wave.std()))
     return np.rint(wave*32767).astype('<i2').tobytes()
 
+LICENSES={
+    'CC0 1.0':'https://creativecommons.org/publicdomain/zero/1.0/',
+    'CC BY 3.0':'https://creativecommons.org/licenses/by/3.0/',
+    'CC BY 4.0':'https://creativecommons.org/licenses/by/4.0/',
+}
+
+def check_credits(folder,records):
+    """Check approved local masters before reading any excerpts."""
+    manifest=json.loads(Path(__file__).with_name('recordings.json').read_text(encoding='utf8'))
+    selected={r[1] for r in records}|{'659544'}
+    if selected!=manifest.keys() or len({r[0] for r in records})!=len(records):
+        raise ValueError('Engine source index or recording name mismatch')
+    credits=['SimGT  /  Engine recordings · 赛道录音','',
+        'SimGT excerpted, filtered, order-tracked and phase-aligned these',
+        'recordings and mixed them with a real-time powertrain model.',
+        'The cars may use related engines, other trims or recordings of',
+        'modified exhausts. The creators do not endorse SimGT.',
+        '以下录音经 SimGT 节选、滤波、转速跟踪和相位校正后与实时动力模型混合。',
+        '部分车辆采用同系列、其他型号或改装排气的录音。录音作者未为游戏代言。','']
+    for key,data in manifest.items():
+        path=folder/data['file']
+        license=data['license']
+        if (path.stem!=key or license not in LICENSES or
+            not all(data.get(k) for k in ('title','author','source')) or
+            hashlib.sha256(path.read_bytes()).hexdigest()!=data['sha256']):
+            raise ValueError(f'Unverified engine recording: {key}')
+        names=[row[0] for row in records if row[1]==key]
+        credits.extend(['['+', '.join(names or ['Valve'])+'] '+data['title']+' — '+data['author'],data['source']])
+        for label in ('profile','revision'):
+            if label in data:credits.append(data[label])
+        credits.extend([license+'    '+LICENSES[license],''])
+    return '\n'.join(credits)
+
+
 def assemble():
     parser=argparse.ArgumentParser()
     parser.add_argument('directory',nargs='?',type=Path,default=ROOT/'SourceArt/Sound/Microphones')
     parser.add_argument('--inspect',action='store_true')
     parser.add_argument('--output',type=Path,default=ROOT/'Assets/Resources/Audio/Trackside.bytes')
+    parser.add_argument('--notices',action='store_true',help='Also refresh both Trackside credit files')
     args=parser.parse_args()
-    chunks=[struct.pack('<4sIII',b'TRS3',SIZE,len(SOURCES),12)]
-    for record in SOURCES:
+    records=[(*row,12) for row in SOURCES]+TAKES
+    credits=check_credits(args.directory,records)
+    chunks=[struct.pack('<4sII',b'TRS4',SIZE,len(records))]
+    for record in records:
         samples=make(args.directory,record,args.inspect)
-        chunks.append(struct.pack('<II',record[2],record[3]))
+        name=record[0].encode('ascii')
+        # Store the actual phase period, including the opposite bank where
+        # the recording was tracked at half the firing frequency.
+        events=record[2]*(2 if record[0] in BANKS else 1)
+        chunks.append(struct.pack('<4B',events,len(samples),record[-1],len(name))+name)
         chunks.append(np.rint(samples*32767).astype('<i2').tobytes())
     impulse=valve(args.directory)
     chunks.append(struct.pack('<I',len(impulse)//2)+impulse)
     args.output.write_bytes(b''.join(chunks))
+    if args.notices:
+        for folder in ('Docs/Legal','Assets/StreamingAssets/Notices'):
+            (ROOT/folder/'Trackside.txt').write_text(credits,encoding='utf8')
     print('Wrote',args.output)
 if __name__=='__main__':assemble()

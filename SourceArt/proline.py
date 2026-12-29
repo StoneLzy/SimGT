@@ -16,7 +16,7 @@ from scipy.ndimage import gaussian_filter1d as smooth
 
 ROOT=Path(__file__).resolve().parent.parent
 RES=ROOT/'Assets/Resources'
-CODES="TC LS SZ FJ BH MN SP RB IM YM TK PI DY".split()
+CODES="TC LS SZ FJ BH MN SP RB IM YM TK PI DY NN NG NE".split()
 
 def road(c):
     with (RES/'Courses'/(c+'.bytes')).open('rb') as f:
@@ -27,6 +27,15 @@ def road(c):
 # Early approach, last straight braking position, direction of the apex.
 # In a complex the transition between these anchors is chosen jointly.
 approaches={
+    "NN":[(165,194,-1),(823,895,-1),(2190,2268,1),(3760,3802,1),
+          (6049,6158,-1),(8795,8890,1),(11879,11937,-1),(12477,12533,-1),
+          (14409,14444,1),(16920,16964,-1),(17244,17304,1),(20123,20240,-1)],
+    "NG":[(355,522,1),(979,1017,-1),(1517,1599,-1),(2110,2305,1),
+          (3210,3305,-1),(4277,4449,-1),(4713,4783,1)],
+    "NE":[(355,522,1),(1003,1079,-1),(1587,1779,1),(2683,2778,-1),
+          (3801,3926,-1),(5079,5151,-1),(6446,6521,1),(8012,8054,1),
+          (10300,10409,-1),(13042,13137,1),(16122,16180,-1),(16719,16775,-1),
+          (18650,18685,1),(21157,21201,-1),(21480,21540,1),(24355,24472,-1)],
     "TC":[(93,153,1),(1518,1628,1)],
     "LS":[(288,361,-1),(681,717,1),(948,967,1),(1355,1439,-1),(1812,1862,-1),(2326,2364,-1),(2913,2924,1),(3165,3219,-1)],
     "SZ":[(367,525,1),(2170,2209,1),(3631,3664,-1),(4719,4806,-1),(5191,5295,1)],
@@ -54,6 +63,8 @@ def path(code,d):
     # On the straight let the car drift to its next turn-in position without
     # a spring towards the centre. Keep clearance for four wheel contact.
     margin=np.minimum(d[:,6]*.2, (.74 if code!='TK' else 1.16)+np.clip((K-.024)*-30,0,.25))
+    if code in ('NN','NG','NE'):
+        margin=np.maximum(margin,1.12+.5*np.clip((K-.019)/.022,0,1))
     # Preserve line clearance on the crest above Eau Rouge.
     if code=='SP':margin[1020:1218]+=1.1*np.sin(np.linspace(0,np.pi,198))**2
     lo=np.maximum(-d[:,6]+margin,-d[:,9]+1.66)

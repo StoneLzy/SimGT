@@ -11,6 +11,7 @@ import struct
 from pathlib import Path
 import sys
 import zlib
+from uuid import uuid4
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy.ndimage import gaussian_filter
@@ -59,6 +60,10 @@ def fixtures(code):
             q=cells.mean(axis=1)
             q[:,1]-=.017 if code=='TK' else .18
             strength=(35. if twin else 42.) if code=='TK' else (73. if twin else 176.)
+            # The pit straight has lamps at 31 m, rather than the much
+            # longer spacing on the other outdoor circuits. Keep the
+            # platform lit, without matching the daylight of a lit oval.
+            if code in sky.eifel_codes:strength=61. if twin else 113.
             flood.extend(np.c_[q,np.full(len(q),strength)])
         elif code=='TK' and material=='Light' and 'Guide markers' in name:
             # Individual roadway arms between the large three-cell banks.
@@ -83,7 +88,9 @@ def fixtures(code):
                 axis=stride/pitch
                 bars.append([*(row[0]-.5*stride),pitch,*axis,len(row)*pitch*(1 if deck else -1)])
             q[:,1]-=.136
-            strips.extend(np.c_[q,np.full(len(q),5.1 if 'Workbench' in name else 8.3)])
+            strength=8.3 if deck else 5.1
+            if code in sky.eifel_codes:strength=6.2 if deck else 4.6
+            strips.extend(np.c_[q,np.full(len(q),strength)])
     if code=='TK':
         # Orient every visor into the road, including right-hand poles.
         stations=np.fromfile(sky.root/'Assets/Resources/Courses/TK.bytes','<f4',
@@ -96,7 +103,9 @@ def fixtures(code):
     return (np.float32(flood).reshape(-1,4),np.float32(strips).reshape(-1,4),
             np.float32(axes).reshape(-1,4),np.float32(bars).reshape(-1,8))
 
-def bake(code,destination=None):
+def bake(code,destination=None,*,include_surrounds=True):
+    code=sky.physical_course(code)
+    eifel=code in sky.eifel_codes
     name,corner,span,res,bounds=sky.sites[code]
     flood,pit,axes,bars=fixtures(code)
     if not len(flood): raise ValueError('Circuit has no lamp banks: '+code)
@@ -110,7 +119,7 @@ def bake(code,destination=None):
     tint=np.array([.836,.973,1.161],np.float32)+(np.array([1.516,.782,.255],np.float32)-np.array([.836,.973,1.161],np.float32))*amber[:,None]
     spectra=np.c_[tint,amber].astype('<f4')
     print(code,len(flood),'poles',len(pit),'garage and hospitality lamps',flush=True)
-    sky.initialise(code)
+    sky.initialise(code,include_surrounds=include_surrounds)
     aimed=None
     if code in ('YM','DY'):
         from floodaim import Banks
@@ -118,7 +127,9 @@ def bake(code,destination=None):
     reach=aimed.radius if aimed else 61.
     sources=aimed.banks if aimed else 3
     n=res//2
-    k=512 if code=='TK' else 192
+    # Preserve the garage and neighbouring banks across the 6.9-km map.
+    # The 512-square table only indexes lights; it adds no shader samples.
+    k=512 if code=='TK' or eifel else 192
     field=np.zeros((n,n,2),np.float32)
     halo=np.zeros((n,n),np.float32)
     if aimed:moment=np.zeros_like(field)
@@ -161,6 +172,9 @@ def bake(code,destination=None):
         up=np.zeros_like(origin);up[:,1]=-1
         alt=sky.base.run(origin,up,np.full(len(origin),700,np.float32),query='DISTANCE')
         origin[:,1]=512.106-alt
+        if eifel:
+            missed=~np.isfinite(alt)|(alt<230)|(alt>656)
+            if np.any(missed):origin[missed,1]=sky.eifel_ground(c[missed])+.106
         pixels=field[z:z+64].reshape(-1,2)
         for ch,(points,tree,count,radius) in enumerate(zip((flood,pit),trees,(sources,6),(reach,18.))):
             if not len(points):continue
@@ -204,7 +218,10 @@ def bake(code,destination=None):
                 if code=='TK' and ch==0:
                     halo[z:z+64].reshape(-1)[inside[mark]]+=energy*amber[idx[mark,j]]
     for j in range(2):
-        field[:,:,j]=gaussian_filter(field[:,:,j],sigma=.73 if j==0 else 1.31)
+        # At Eifel scale a service stall spans just over two flux texels.
+        # Limit filtering across its wall and the apron, in physical metres.
+        radius=(.51 if j==0 else .56) if eifel else (.73 if j==0 else 1.31)
+        field[:,:,j]=gaussian_filter(field[:,:,j],sigma=radius)
     flux=np.uint8(np.clip(np.sqrt(field/1.82)*255.+.5,0,255))
     if code=='TK':
         # Artificial light inside Shiba Park remains on at noon. The roof
@@ -231,7 +248,8 @@ def bake(code,destination=None):
     compressor=zlib.compressobj(8,zlib.DEFLATED,-15)
     blob=compressor.compress(flux.tobytes())+compressor.flush()
     out=(Path(destination) if destination else sky.root/'Assets/Resources/Courses')/(code+'Night.bytes')
-    with out.open('wb') as f:
+    tmp=out.with_suffix('.partial')
+    with tmp.open('wb') as f:
         f.write(struct.pack('<4s3i3f',b'SGN4' if code=='TK' else b'SGN5' if aimed else b'SGN2',n,k,len(flood),*corner,1/span))
         f.write(flood.astype('<f4').tobytes())
         f.write(axes.astype('<f4').tobytes())
@@ -240,7 +258,11 @@ def bake(code,destination=None):
         f.write(bars.astype('<f4').tobytes())
         f.write(near.astype('u1').tobytes())
         f.write(blob)
+    tmp.replace(out)
+    meta=out.with_suffix('.bytes.meta')
+    if destination is None and not meta.exists():
+        meta.write_text('fileFormatVersion: 2\nguid: '+uuid4().hex+'\n')
     print(' ',name,rays,'shadow rays',out.stat().st_size//1024,'KiB',np.round(np.max(field,axis=(0,1)),2),flush=True)
 if __name__=='__main__':
-    for code in sys.argv[1:] or sky.sites:
+    for code in sky.light_sites(sys.argv[1:] or sky.sites):
         bake(code)

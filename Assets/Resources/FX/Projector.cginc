@@ -3,7 +3,7 @@
 // Project through the existing lamp mesh onto the optical carrier, in metres.
 // The moulding and the projector are separate layers. Angle-dependent depth
 // and a shutter give a different appearance head-on and above the cutoff.
-float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 ambient,float3 key,float lod){
+float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 ambient,float3 key,float lod,float2 chipUV){
     float id=_Model;
     float3 up=normalize(mul((float3x3)unity_ObjectToWorld,float3(0.,1.,0.)));
     float3 ahead=normalize(mul((float3x3)unity_ObjectToWorld,float3(0.,0.,1.)));
@@ -117,14 +117,74 @@ float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 am
         aim=outer?float2(.640,.672):float2(.492,.650);
         size=float2(outer?.033:.031,.012);power=outer?.995:.759;extrusion=.006;
     }
+    if(id==66.){
+        // ZVW30: only the pair of outboard convex lenses are energised.
+        // The larger inboard, capped reflector belongs to the main beam.
+        bool mainBeam=uv.x<.621;
+        bool outer=uv.x>.690;
+        aim=mainBeam?float2(.559,.720):outer?float2(.723,.734):float2(.657,.721);
+        size=mainBeam?float2(.056,.055):outer?float2(.023,.023):float2(.026,.026);
+        power=mainBeam?0.:outer?.93:1.;
+        extrusion=mainBeam?.011:.0016;
+    }
+    if(id==57.){aim=float2(.575,.587);size=float2(.048,.048);}
+    if(id==58.){aim=float2(.695,.659);size=float2(.036,.036);enclosed=true;}
+    if(id==59.){aim=float2(.544,.500);size=float2(.046,.048);}
+    if(_Blades.y==54.){
+        // The 787B carries two separate recessed bowls per side.
+        bool outer=uv.x>.738;
+        aim=float2(outer?.831:.645,.355);
+        size=float2(.079,.078);
+        power=outer?.77:.91;
+        extrusion=.015;
+    }
     float3 directOptic=0.;
-    if(id==29.||_Blades.y==44.){
+    if(id==29.){
         // These are small real diode surfaces. Let their own silhouette
         // determine coverage rather than projecting a second circular mask.
         float facets=.84+.12*mould(uv.x*252.)+.061*mould(uv.y*321.);
         float mask=smoothstep(.06,.57,v.z);
         float falloff=exp2(-12.*v.x*v.x-78.*v.y*v.y);
         directOptic=casing+env*.127+float3(.814,.934,1.12)*(_Head*facets*(.782+falloff*3.15)*mask);
+    }
+    UNITY_BRANCH if(id==50.||id==61.||id==62.){
+        // Real package boundaries on 296 and 499P. The 963 has two pairs
+        // of nine emitter guides behind a swept clear screen on each side.
+        float2 cell=id==50.?(frac(chipUV)-float2(.8172,.1822))*20.:chipUV*2.-1.;
+        float plate=1.;
+        float scale=1.;
+        if(id==62.){
+            bool outer=uv.x>.651;
+            bool upper=uv.y>.305;
+            float2 centre=outer?float2(.754,.281):float2(.548,.275);
+            if(upper)centre+=float2(.0076,.055);
+            float2 plane=uv-centre;
+            float col=clamp(floor(plane.x/.0194+.5),-4.,4.);
+            cell=float2((plane.x-col*.0194)/.0095,(plane.y-plane.x*.021)/.0119);
+            plate=1.-smoothstep(.0117,.0158,abs(plane.y-plane.x*.021));
+            scale=upper?.76:1.;
+        }
+        float2 chip=cell-.167*reach;
+        float radius=length(cell);
+        float inner=length(chip);
+        float pitch=clamp(max(fwidth(cell.x),fwidth(cell.y)),.003,1.);
+        float roll=lensBand(radius-.87,.047,.029+pitch*.5);
+        float socket=lensBand(inner-.548,.047,.026+pitch*.4);
+        float facet=.84+.16*mould(atan2(cell.y,cell.x+.00001)*2.54648);
+        float2 die=abs(chip*float2(.9,1.32));
+        float area=1.-smoothstep(.183,.333+pitch*.17,max(die.x,die.y));
+        float cup=1.-smoothstep(.63,.98,radius);
+        float3 glint=simReflect(world,reflect(-V,normalize(ahead+right*cell.x*.66+up*cell.y*.77)),
+                                clamp(.41+lod,.61,5.8));
+        float3 drum=env*(.038+.113*facet*cup+.175*roll)+glint*(.041+.36*roll+.125*cup+.16*socket);
+        float fire=plate*(area*2.71+socket*.247+cup*(.16*facet+.27*exp2(-6.*inner*inner))+.025);
+        float filterWeight=smoothstep(.24,.80,pitch);
+        // Preserve integrated luminous output below pixel size without
+        // continually flashing the entire backing plate at close range.
+        fire=lerp(fire,id==62.?.302:.42,filterWeight);
+        float incidence=exp2(-12.*v.x*v.x-77.*v.y*v.y);
+        float3 glow=float3(.814,.934,1.12)*_Head*(.854+incidence*3.47)*smoothstep(.07,.53,v.z);
+        directOptic=casing+drum+glow*(fire*scale);
     }
     if(id==23.){
         // The Honda's source geometry contains a luminous annulus and a
@@ -161,6 +221,13 @@ float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 am
     float focus=1.-smoothstep(.36-aa*.33,.543+aa,iris);
     float arc=lensBand(inner.y+.123-.075*inner.x,.061,.032+.48*aa)*
               lensBand(inner.x,.286,.041+aa);
+    // The projector sees the image of the arc through a cut-off
+    // shield. Filter both axes of this tiny ellipse as the view recedes.
+    if(id>=56.){
+        float2 hot=float2(inner.x,inner.y+.076-.049*inner.x);
+        float2 variance=1.+aa*aa*float2(13.,41.);
+        arc=exp2(-dot(hot,hot*float2(19.,91.)/variance))*rsqrt(variance.x*variance.y);
+    }
     float glint=lensBand(iris-.422,.02,aa)*saturate(-inner.y*2.);
     float group=.0;
     // The return from the front coating slides across the stationary
@@ -186,7 +253,7 @@ float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 am
         float barrel=lensBand(iris-.35,.021,aa);
         relief+=micro*(env*(.145*shield+.078*barrel)+silver*barrel*.124);
         group=focus*(.19+.833*hood+.288*stepRing)+arc*4.92+.493*glint+.108*ring+.068;
-        if(id==18.||id==22.){
+        if(id==18.||id==22.||id==66.&&power==0.){
             // Segmented reflector behind a curved clear road-car cover.
             float hy=inner.y+.134*inner.x*inner.x;
             float row=floor((hy+.05)*6.8);
@@ -226,6 +293,16 @@ float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 am
         energy*=1.-band;
     }
     if(id==30.){mount+=.135*env*(1.+rim);energy*=2.46;}
+    if(id==56.){
+        // The CE9A source has a physical bulb cap and a steel support
+        // instead of a round optical carrier. The fluted cover lights
+        // separately over this protected socket.
+        float2 tube=(uv-float2(.546,.631))/float2(.020,.019);
+        float collar=lensBand(length(tube)-.89,.083,.043+aa);
+        mount=env*(.072+.215*collar)+reflection*(.203+.35*collar);
+        meniscus=0.;
+        energy=bulb*_Head*(.029+.139*collar)*factor;
+    }
     if(id==33.||id==17.){
         float guide=id==33.?uv.x-.683-.051*(uv.y-.493):uv.x-.664-.075*(uv.y-.47);
         float bridge=lensBand(guide,.005,.002)*lensBand(uv.y-.49,.136,.01);
@@ -256,6 +333,6 @@ float3 projectorUnit(float3 pt,float3 world,float3 N,float3 V,float3 L,float3 am
     }
     float clear=enclosed?1.:.37;
     float3 hoodLight=mount+edge*(meniscus+energy)+casing*clear;
-    return max(0.,id==23.||id==29.||_Blades.y==44.?directOptic:hoodLight);
+    return max(0.,id==23.||id==29.||_Blades.y==44.||_Blades.y==55.||_Blades.y==56.?directOptic:hoodLight);
 }
 #endif

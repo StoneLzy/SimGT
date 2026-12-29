@@ -9,7 +9,7 @@ namespace SimGT
     public static class GTClasses
     {
         public static string Name(string key)=>key switch {
-            "LeMans" or "LMP" or "Hybrid"=>"PROTO",
+            "LeMans" or "LMP" or "Hybrid" or "Mazda787B" or "Ferrari499P" or "Porsche963"=>"PROTO",
             "GT1"=>"GT1", "EcoGT"=>"GTE",
             "LMS" or "MustangGT3" or "M4GT3" or "AMGGT3" or "FerrariGT3"=>"GT3",
             "MaseratiGT3"=>"GT2", "SupraGT300"=>"GT300", "CorvetteGT3"=>"GTD PRO",
@@ -30,7 +30,7 @@ namespace SimGT
 
     public sealed partial class Championship
     {
-        public const int ToyotaClub=13,RoadGT=14,InternationalGT=15;
+        public const int ToyotaClub=13,RoadGT=14,InternationalGT=15,Prototypes=16,ClubLight=17;
         public bool Invitation=>invitation;
         bool invitation;
 
@@ -70,6 +70,16 @@ namespace SimGT
                 new[]{5,2,6,9},new[]{3,2,2,3},
                 new[]{Sky.Day,Sky.Cloudy,Sky.Dynamic,Sky.Day},
                 new[]{DayPart.Morning,DayPart.Noon,DayPart.Dusk,DayPart.Cycle});
+            Invite(Prototypes,"原型车挑战赛","PROTOTYPE CHALLENGE",852,
+                new[]{"LeMans","LMP","Hybrid","Mazda787B","Ferrari499P","Porsche963"},
+                new[]{14,5,6,15},new[]{3,3,2,1},
+                new[]{Sky.Day,Sky.Cloudy,Sky.Showers,Sky.Day},
+                new[]{DayPart.Morning,DayPart.Dusk,DayPart.Noon,DayPart.Cycle});
+            Invite(ClubLight,"小排量与经典车杯","CLUB LIGHT",427,
+                new[]{"AZ1","Prius","Z432","Z240","Trueno","Hako","Roadster","Swift"},
+                new[]{0,4,7,13},new[]{3,2,2,1},
+                new[]{Sky.Day,Sky.Cloudy,Sky.Day,Sky.Day},
+                new[]{DayPart.Dawn,DayPart.Noon,DayPart.Dusk,DayPart.Morning});
             return all.ToArray();
         }
     }

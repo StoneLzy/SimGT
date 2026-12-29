@@ -21,6 +21,9 @@ namespace SimGT
             "YM"=>-461,   // hotel exit and T16
             "TK"=>-568,   // uphill approach before the last bends
             "PI"=>-828,   // last left onto Gardner Straight
+            "NN"=>-948,  // Tiergarten to T13
+            "NG"=>-833,  // GP chicane and final right
+            "NE"=>-1175, // straight to the GP connecting road
             "DY"=>-1146,  // exit from the banking through the tri-oval
             _=>-63
         };
@@ -29,7 +32,7 @@ namespace SimGT
         {
             int speed=venue switch{
                 "TC"=>105,"LS"=>94,"SZ"=>121,"FJ"=>84,"BH"=>108,"MN"=>142,"SP"=>126,
-                "RB"=>108,"IM"=>114,"YM"=>84,"TK"=>93,"PI"=>115,"DY"=>151,_=>94
+                "RB"=>108,"IM"=>114,"YM"=>84,"TK"=>93,"PI"=>115,"DY"=>151,"NN"=>175,"NG"=>135,"NE"=>175,_=>94
             };
             return (int)Round(speed*(sky==Sky.Storm?.77f:sky==Sky.Rain||sky==Sky.Clearing?.85f:1));
         }
@@ -81,7 +84,7 @@ namespace SimGT
             float angle=Atan(v.spec.model.wheelbase*curvature);
             float beta=Atan2(v.velocity.Dot(v.Right),Max(5,v.GroundSpeed));
             float turn=Clamp((angle-beta*.315f)/(34*Rad),-1,1);
-            float target=FormationStart(e.rank-1)+convoySpeed*(time-Step);
+            float target=FormationStart((e.startPosition>0?e.startPosition:e.rank)-1)+convoySpeed*(time-Step);
             float aim=convoySpeed+Clamp((target-v.s)*.76f,-2.7f,2.7f);
             float error=aim-v.GroundSpeed;
             float grade=v.current.Longitudinal(v.d);

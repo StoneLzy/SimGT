@@ -13,6 +13,16 @@ namespace SimGT
             FramePacer.Set(60);rotate=false;pilot.credits=9000000;
             TestPoint(936,336);yield return WaitFrames(45);
             var baseline=bench.Edit.Copy();
+            ChangePart(7);
+            OpenMarks(bench.Edit);
+            Verify(desk==Desk.Add,"empty design starts with add");
+            DeskChange(Desk.Library);Back();
+            Verify(desk==Desk.Add&&flatSheet,"library back restores the sticker view");
+            Back();yield return WaitFrames(3);
+            Verify(desk==Desk.None&&!flatSheet&&page==Page.Parts,"back out of add without a layer");
+            DeskChange(Desk.Library);Back();
+            Verify(desk==Desk.None&&page==Page.Parts,"library from tuning returns to the main desk");
+            ChangePart(1);
             foreach(int j in Compound.Order){
                 var draft=baseline.Copy();draft.tyre=j;bench.Set(draft);
                 yield return Expose("Rubber-"+Compound.All[j].code,11);

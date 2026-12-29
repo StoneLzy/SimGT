@@ -19,7 +19,7 @@ from scipy.stats import qmc
 from scipy.spatial import cKDTree
 from embreex import rtcore_scene
 from embreex.mesh_construction import TriangleMesh
-from circuitlight import sites, root, chunks, dst
+from circuitlight import sites, root, light_chunks, dst, light_sites, physical_course, eifel_codes, eifel_paths, eifel_ground
 from broadcast import Director, folder, norm
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -118,6 +118,7 @@ def night_map(code):
 
 class Bounce(Director):
     def __init__(self,code):
+        code=physical_course(code)
         self.code=code
         path=folder/(code+'.bytes')
         h=np.fromfile(path,'<i4',count=8)
@@ -129,11 +130,13 @@ class Bounce(Director):
             if num>0:self.branch=np.fromfile(path,'<f4',count=4*num,offset=40+60*self.n).reshape(-1,4)
         name,self.corner,self.span,size,_=sites[code]
         self.sun=environment(code)
-        self.width=math.ceil((self.span/3.91)/16)*16
+        # One sparse payload for the 3 layouts. Stay inside the existing
+        # 1024^2 GPU allocation, edge fade is still measured in metres.
+        self.width=1024 if code in eifel_codes else math.ceil((self.span/3.91)/16)*16
         self.step=self.span/self.width
         self.lighting=night_map(code)
         tris=[];albedo=[];emit=[];permanent=[];ground=[]
-        for label,kind,p,f,rgb,uv in chunks(name,with_colours=True,with_uv=True):
+        for label,kind,p,f,rgb,uv in light_chunks(code,with_colours=True,with_uv=True):
             if kind in ('Uniform','Flag','CanopyAO','Ranges','Mark','Mesh','LampGlass'):continue
             if kind=='Light' and ('Guide markers' in label or 'Edge studs' in label):continue
             patch=p[f]
@@ -193,7 +196,7 @@ class Bounce(Director):
         road=self.data[:,[0,1]]
         s=np.arange(self.entry,self.exit+1)
         pit=self.service(s,self.lane(s),0.)[:,[0,2]]
-        path=np.concatenate((road,pit))
+        path=eifel_paths() if self.code in eifel_codes else np.concatenate((road,pit))
         j,i=np.mgrid[:self.width,:self.width]
         world=np.stack([i.ravel(),j.ravel()],axis=-1)
         planar=(world+.5)*self.step+self.corner
@@ -217,6 +220,13 @@ class Bounce(Director):
                               np.full(len(p),600,'f'),query='DISTANCE')
         height=y-depth
         valid=(height> -90)&(height<194.)
+        if self.code in eifel_codes:
+            # Breidscheid sits below the old -90 m cutoff. DGM1 also
+            # covers gaps in the verge meshes beyond the safety barriers.
+            valid=np.isfinite(height)&(height> -144)&(height<272.)
+            if not valid.all():
+                height[~valid]=eifel_ground(p[~valid])
+                valid=np.isfinite(height)&(height> -144)&(height<272.)
         w=np.clip((36.-dist[active])/10.,0,1)
         w=w*w*(3-2*w)
         start[:,1]=height+1.233
@@ -395,7 +405,7 @@ if __name__=='__main__':
     args.add_argument('--out',type=Path,default=dst)
     args.add_argument('--depth',type=int,choices=range(1,max_depth+1),default=max_depth)
     options=args.parse_args()
-    for venue in options.venues or sites:
+    for venue in light_sites(options.venues or sites):
         start=time.time()
         Bounce(venue).bake(options.out,options.depth)
         print(f"{venue} {time.time()-start:.1f} s",flush=True)

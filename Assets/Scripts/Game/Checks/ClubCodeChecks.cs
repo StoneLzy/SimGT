@@ -64,7 +64,7 @@ namespace SimGT
                 yield return null;yield return null;
             }
             try{
-                Verify(Application.version==Version&&(Version==OnlineVersion||Version==CombinedVersion&&ReleaseVersion=="2.2.0 Beta"||Version=="4.2.0"&&ReleaseVersion=="2.1.0"),"internal version in player and code");
+                Verify(Application.version==Version&&(Version==OnlineVersion||Version==CombinedVersion&&ReleaseVersion=="3.0.0"||Version=="4.2.0"&&ReleaseVersion=="2.1.0"),"internal version in player and code");
                 VerifyBetaCollection(root);
                 var balance=pilot.credits;
                 yield return TypeCode("c32jc32");

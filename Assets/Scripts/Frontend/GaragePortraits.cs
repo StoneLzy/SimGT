@@ -21,9 +21,9 @@ namespace SimGT
             var t=pilot.garage[3*row+slot];
             int rights=pilot.tunerRights[id];
             if(rights!=0){
-                for(int kind=1;kind>=0;kind--){
+                for(int kind=2;kind>=0;kind--){
                     if((rights&(1<<kind))==0)continue;
-                    var order=Edition.For(id,kind==1);
+                    var order=Edition.For(id,kind==1,kind==2);
                     if(order!=null&&StillWears(t,order.build)){
                         var portrait=Motif(order.portrait);
                         if(portrait)return portrait;

@@ -6,11 +6,18 @@ Calibration,paper 0.4,40.0,107.0,40.14,0.083
 Calibration,paper 0.75,75.0,122.0,74.19,0.272
 Calibration,paper 1,100.0,130.0,101.73,0.44
 Calibration,instruments,110.0,132.0,109.97,0.007
-Calibration,highlights 0.25,180.0,145.0,180.82,0.12
-Calibration,highlights 0.5,360.0,164.0,366.25,0.47
-Calibration,highlights 0.75,540.0,175.0,546.94,0.352
-Calibration,highlights 0.9,648.0,180.0,655.49,0.318
-Calibration,highlights 1,720.0,183.0,730.52,0.402
+Calibration,track 0.025,5.88,66.0,5.83,0.148
+Calibration,track 0.055,12.93,82.0,13.13,0.323
+Calibration,track 0.11,25.85,97.0,26.11,0.223
+Calibration,track 0.18,42.3,108.0,41.86,0.249
+Calibration,track 0.38,89.3,127.0,90.45,0.325
+Calibration,track 0.68,159.8,142.0,161.41,0.264
+Calibration,track 1,235.0,152.0,235.09,0.01
+Calibration,highlights 0.25,225.0,151.0,226.48,0.175
+Calibration,highlights 0.5,450.0,170.0,456.04,0.366
+Calibration,highlights 0.75,675.0,181.0,679.62,0.189
+Calibration,highlights 0.9,810.0,186.0,813.99,0.136
+Calibration,highlights 1,900.0,189.0,906.89,0.212
 Custom,paper 0.02,1.6,44.0,1.53,0.688
 Custom,paper 0.09,7.2,70.0,7.21,0.023
 Custom,paper 0.18,14.4,84.0,14.44,0.055
@@ -18,19 +25,26 @@ Custom,paper 0.4,32.0,102.0,32.45,0.323
 Custom,paper 0.75,60.0,117.0,60.67,0.273
 Custom,paper 1,80,124.0,80.34,0.107
 Custom,instruments,150,140.0,149.59,0.072
+Custom,track 0.025,5.25,64.0,5.23,0.084
+Custom,track 0.055,11.55,79.0,11.35,0.351
+Custom,track 0.11,23.1,94.0,22.85,0.24
+Custom,track 0.18,37.8,106.0,38.48,0.422
+Custom,track 0.38,79.8,124.0,80.34,0.17
+Custom,track 0.68,142.8,139.0,143.99,0.217
+Custom,track 1,210,149.0,210.16,0.02
 Custom,highlights 0.25,100.0,130.0,101.73,0.44
 Custom,highlights 0.5,200.0,148.0,202.42,0.321
 Custom,highlights 0.75,300.0,159.0,304.74,0.425
 Custom,highlights 0.9,360.0,164.0,366.25,0.47
 Custom,highlights 1,400,167.0,408.76,0.592
 HUD80,paper,80,124.0,80.34,0.107
-HUD80,scene 0.18,28.8,99.0,28.5,0.244
-HUD80,scene 1.0,160.0,142.0,161.41,0.231
-HUD80,scene 2.0,320.0,160.0,316.19,0.326
-HUD80,scene 4.0,640.0,179.0,632.21,0.338
+HUD80,scene 0.18,42.3,108.0,41.86,0.248
+HUD80,scene 1.0,235.0,152.0,235.09,0.01
+HUD80,scene 2.0,470.0,171.0,472.95,0.172
+HUD80,scene 4.0,940.0,190.0,940.12,0.004
 HUD180,paper,180,145.0,180.82,0.12
-HUD180,scene 0.18,28.8,99.0,28.5,0.244
-HUD180,scene 1.0,160.0,142.0,161.41,0.231
-HUD180,scene 2.0,320.0,160.0,316.19,0.326
-HUD180,scene 4.0,640.0,179.0,632.21,0.338
+HUD180,scene 0.18,42.3,108.0,41.86,0.248
+HUD180,scene 1.0,235.0,152.0,235.09,0.01
+HUD180,scene 2.0,470.0,171.0,472.95,0.172
+HUD180,scene 4.0,940.0,190.0,940.12,0.004
 BrightHome,menu,100.0,130.0,101.73,0.44

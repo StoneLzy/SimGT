@@ -11,6 +11,7 @@ import os, struct, sys
 import numpy as np
 from pathlib import Path
 import time, concurrent.futures, multiprocessing
+from uuid import uuid4
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 from embreex import rtcore_scene
@@ -33,6 +34,54 @@ sites={'TC':('Tsukuba',(-172,-274),655.36,2048,(-8,50)),
        'TK':('Shiodome',(-1360,-1296),2560.,3072,(-12,80)),
        'YM':('Marina',(-858,-1150),2192.,3072,(-14,88)),
        'SP':('Spa',(-1270,-1090),2460.,4096,(-38,198))}
+# One surveyed coordinate frame and one transfer atlas for the GP, the
+# Nordschleife and the endurance link. Keep per-route keys for camera and
+# acoustic bakes, canonicalise only the physical illumination packages.
+eifel_codes=('NG','NN','NE')
+for _route in eifel_codes:
+    sites[_route]=('Eifel',(-2208,-1664),6912.,4096,(-144,272))
+
+def site_meshes(code):
+    return sites[code][0], ('Eifel' if code in eifel_codes else code)+'Surrounds'
+
+def physical_course(code):
+    return 'NG' if code in eifel_codes else code
+
+def light_sites(codes):
+    return tuple(dict.fromkeys(physical_course(c) for c in codes))
+
+def eifel_paths():
+    """Survey all layouts and both service roads without instantiating cameras."""
+    paths=[]
+    for key in eifel_codes:
+        path=root/'Assets/Resources/Courses'/(key+'.bytes')
+        fmt,n,_,entry,exit,*_=np.fromfile(path,'<i4',count=8)
+        course=np.fromfile(path,dtype='<f4',offset=32,count=n*15).reshape(n,15)
+        paths.append(course[:,:2])
+        lane=course[np.arange(entry,exit+1)%n]
+        paths.append(lane[:,:2]+lane[:,[4,3]]*lane[:,11:12]*np.float32([1,-1]))
+        if fmt==0x33544753:
+            _,num=np.fromfile(path,'<i4',count=2,offset=32+60*n)
+            if num:paths.append(np.fromfile(path,'<f4',count=4*num,offset=40+60*n).reshape(-1,4)[:,:2])
+    return np.concatenate(paths)
+
+def light_chunks(code,with_colours=False,with_uv=False,*,include_surrounds=True):
+    """One static lighting scene for the physical survey, including its infield."""
+    primary,surrounds=site_meshes(code)
+    yield from chunks(primary,with_colours,with_uv)
+    if code in eifel_codes and include_surrounds:
+        for part in chunks(surrounds,with_colours,with_uv):
+            if part[1] not in ('Ranges','CanopyAO','Mark','Crowd','Mesh','Flag','Uniform'):
+                yield part
+
+def eifel_ground(xz):
+    # DGM1 also covers empty atlas corners and the shoulders between mesh
+    # tiles. Never encode an Embree miss as a skyscraper or black crater.
+    art=str(root/'SourceArt')
+    if art not in sys.path:sys.path.insert(0,art)
+    from eifel import dem
+    return dem(xz)
+
 def chunks(obj,with_colours=False,with_uv=False):
     with open(root/'Assets/Resources/Models'/(obj+'.sgmesh'),'rb') as f:
         def take(fmt):return struct.unpack('<'+fmt,f.read(struct.calcsize('<'+fmt)))
@@ -51,12 +100,12 @@ def chunks(obj,with_colours=False,with_uv=False):
                 else:yield label,surf,p,face,rgb
             else:yield label,surf,p,face
 
-def initialise(code):
+def initialise(code,include_surrounds=True):
     global base,scene,triangles,canopy,mm
     base=rtcore_scene.EmbreeScene()
     scene=rtcore_scene.EmbreeScene()
     ground=[];architecture=[];leaves=[]
-    for name,kind,p,face in chunks(sites[code][0]):
+    for name,kind,p,face in light_chunks(code,include_surrounds=include_surrounds):
         if kind in ('Uniform','Mesh','Ranges','Strait','Crowd','Mark','CanopyAO','Flag','Light','LampGlass'):continue
         tris=p[face]
         if kind in ('Paddock','Gravel','Field','Asphalt','Kerb','Water'):ground.append(tris)
@@ -116,8 +165,12 @@ def tile(args):
     j,i=np.mgrid[k:k+m,0:n]
     w=span/n
     pos=np.column_stack((corner[0]+(i.ravel()+.5)*w,np.full(i.size,512.),corner[1]+(j.ravel()+.5)*w)).astype(np.float32)
-    dist=base.run(pos,np.broadcast_to(np.float32([0,-1,0]),pos.shape).copy(),np.full(len(pos),600,np.float32),query='DISTANCE')
+    eifel=code in eifel_codes
+    dist=base.run(pos,np.broadcast_to(np.float32([0,-1,0]),pos.shape).copy(),np.full(len(pos),768 if eifel else 600,np.float32),query='DISTANCE')
     pos[:,1]-=dist
+    if eifel:
+        missing=~np.isfinite(dist)|(dist<230)|(dist>656)
+        if np.any(missing):pos[missing,1]=eifel_ground(pos[missing][:,[0,2]])
     y=(pos[:,1]-heights[0])/(heights[1]-heights[0])
     low=integrate(pos,.094,48,.319)
     mid=integrate(pos,1.4,32,1.304)
@@ -151,6 +204,7 @@ def lower_deck(grid):
     grid[start:start+160,start:start+160]=np.uint8(np.clip(block*255+.5,0,255))
 
 def build(code,workers=4,preview=False):
+    code=physical_course(code)
     t=time.time()
     name,corner,span,n,heights=sites[code]
     if preview:n=256
@@ -174,8 +228,16 @@ def build(code,workers=4,preview=False):
     for off,title in [(0,'Vault'),(4,'Horizon')]:
         file=work/(code+title+'.png')
         Image.fromarray(grid[::-1,:,off:off+4]).save(file,compress_level=5)
-        if not preview:file.replace(dest/file.name)
+        if not preview:
+            path=dest/file.name
+            meta=path.with_suffix('.png.meta')
+            if code in eifel_codes and not meta.exists():
+                # Use the existing 4096-square linear HDR-transfer import
+                # profile. Assign a fresh Unity asset id on the first bake.
+                profile=(dst/('SP'+title+'.png.meta')).read_text().splitlines()
+                meta.write_text('\n'.join('guid: '+uuid4().hex if line.startswith('guid: ') else line for line in profile)+'\n')
+            file.replace(path)
     print('Integrated',name,'%.2f s'%(time.time()-t),'range',grid.mean((0,1)).round(2),flush=True)
 if __name__=='__main__':
-    for code in [a for a in sys.argv[1:] if a in sites] or sites:
+    for code in light_sites([a for a in sys.argv[1:] if a in sites] or sites):
         build(code,4,'--preview' in sys.argv)

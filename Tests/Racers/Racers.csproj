@@ -8,6 +8,7 @@
     <SimSource Condition="'$(SimSource)' == ''">../../Assets/Scripts/Simulation</SimSource>
     <DefineConstants Condition="'$(RaceInteractions)' == 'RACE_INTERACTIONS'">$(DefineConstants);RACE_INTERACTIONS</DefineConstants>
     <DefineConstants Condition="Exists('$(SimSource)/BrakePreview.cs')">$(DefineConstants);BRAKE_PREVIEW</DefineConstants>
+    <DefineConstants Condition="Exists('$(SimSource)/RaceArc.cs')">$(DefineConstants);RACE_GRADE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(SimSource)/**/*.cs" />

@@ -86,6 +86,7 @@ static partial class Racers
     {
         public int samples,straight,pedal,power,free,freePedal,freePower,corner,wide,passed,exceeded;
         public int cruise,cruisePedal,cruisePower;
+        int shifts,traction,otherCut;
         public int rubs;
         public float impact;
         public float off,loss,peakUse,meanUse,top,fastest;
@@ -123,6 +124,14 @@ static partial class Racers
                         cruise++;
                         if(v.requestedThrottle>=.999f)cruisePedal++;
                         if(v.throttle>=.999f)cruisePower++;
+                        else if(v.requestedThrottle>=.999f){
+                            // Separate a lift by the driver from commanded
+                            // torque cuts by the driveline. Keep all samples
+                            // in the reference measurement above.
+                            if(v.shift>0||v.clutch<.847f)shifts++;
+                            else if(v.tcActive)traction++;
+                            else otherCut++;
+                        }
                     }
                 }
             }
@@ -139,7 +148,7 @@ static partial class Racers
         {
             var v=e.car;var ai=e.ai;
             if(!(clock>0&&float.IsFinite(clock)&&samples>0))failures++;
-            table.WriteLine($"{v.road.code},{level},{sky},{(pack?8:1)},{seed},{e.id},{v.spec.model.file},{clock:F3},{rank},{samples},{straight},{pedal},{power},{free},{freePedal},{freePower},{top:F2},{fastest:F2},{meanUse:F3},{peakUse:F3},{corner},{wide},{loss:F3},{n[1]},{sum[1]:F3},{n[2]},{sum[2]:F3},{n[3]},{sum[3]:F3},{passed},{ai.Attempts},{ai.Yields},{ai.Covers},{e.contacts},{v.wallHits},{e.resets},{off:F3},{exceeded},{cruise},{cruisePedal},{cruisePower},{rubs},{impact:F3}");
+            table.WriteLine($"{v.road.code},{level},{sky},{(pack?8:1)},{seed},{e.id},{v.spec.model.file},{clock:F3},{rank},{samples},{straight},{pedal},{power},{free},{freePedal},{freePower},{top:F2},{fastest:F2},{meanUse:F3},{peakUse:F3},{corner},{wide},{loss:F3},{n[1]},{sum[1]:F3},{n[2]},{sum[2]:F3},{n[3]},{sum[3]:F3},{passed},{ai.Attempts},{ai.Yields},{ai.Covers},{e.contacts},{v.wallHits},{e.resets},{off:F3},{exceeded},{cruise},{cruisePedal},{cruisePower},{rubs},{impact:F3},{shifts},{traction},{otherCut}");
         }
     }
     static Setup WeatherCar(int model,Sky sky)
@@ -156,7 +165,11 @@ static partial class Racers
         var v=staging.player.car;
         v.Reset(road.TrialEntry,start.line*.77f,road.TrialSpeed(v,sky));
         var e=new Entrant(identity,"Solo",v,Session.Ability(level,identity));
+#if RACE_GRADE
+        e.ai.Weekend(identity,seed,road.length,level);
+#else
         e.ai.Weekend(identity,seed,road.length);
+#endif
         var field=new[]{e};var m=new Meter();
         float t=0,origin=0;
         Command cmd=default;
@@ -220,7 +233,7 @@ static partial class Racers
             detail.WriteLine("time,id,s,d,line,pro,width,kmh,desired,pedal,throttle,brake,lat,side,wet,lane,intent,gap,straight,open,attempts,passing,outside");
         }
         table=new StreamWriter(args[0]){AutoFlush=true};
-        table.WriteLine("track,difficulty,sky,field,seed,id,model,time,rank,n,straight,pedal,power,free,freePedal,freePower,top,fastest,travel,peak,bends,wide,error,inN,inSum,apexN,apexSum,outN,outSum,passes,attempts,yields,covers,contacts,walls,resets,off,limits,cruise,cruisePedal,cruisePower,rubs,impact");
+        table.WriteLine("track,difficulty,sky,field,seed,id,model,time,rank,n,straight,pedal,power,free,freePedal,freePower,top,fastest,travel,peak,bends,wide,error,inN,inSum,apexN,apexSum,outN,outSum,passes,attempts,yields,covers,contacts,walls,resets,off,limits,cruise,cruisePedal,cruisePower,rubs,impact,cruiseShift,cruiseTC,cruiseOther");
         foreach(string type in new[]{"solo","pack"}){
             if(mode!="both"&&mode!=type)continue;
             for(int i=0;i<Tracks.Count;i++){

@@ -9,7 +9,7 @@ import struct,sys,math
 from pathlib import Path
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
-from circuitlight import chunks,sites,root
+from circuitlight import chunks,sites,root,eifel_codes
 from embreex import rtcore_scene
 from embreex.mesh_construction import TriangleMesh
 
@@ -22,6 +22,10 @@ paceNotes={'YM':{13:4193,14:4389},'IM':{16:4900},'MN':{1:907,2:1073},"SZ":{3:134
 def norm(x):return np.linalg.norm(x,axis=-1)
 def xyz(x,y,z):return np.stack(np.broadcast_arrays(x,y,z),axis=-1)
 def make_scene(code):
+    if code in eifel_codes:
+        # The three layouts share one map, including their outfield.
+        from eifellens import shared_scene
+        return shared_scene(code)
     scene=rtcore_scene.EmbreeScene()
     tris=[]
     for label,kind,p,f in chunks(sites[code][0]):
@@ -33,9 +37,9 @@ def make_scene(code):
     return scene,surface,geometry
 
 class Director:
-    def __init__(self,code):
+    def __init__(self,code,*,source=None,scene=None):
         self.code=code
-        path=folder/(code+'.bytes')
+        path=(source or folder)/(code+'.bytes')
         h=np.fromfile(path,'<i4',count=8)
         self.n,self.side,self.entry,self.exit=h[1:5]
         self.data=np.fromfile(path,'<f4',offset=32,count=int(self.n)*15).reshape(-1,15).astype(np.float64)
@@ -44,7 +48,7 @@ class Director:
             self.start,num=np.fromfile(path,'<i4',count=2,offset=32+60*int(self.n))
             if num>0:
                 self.branch=np.fromfile(path,'<f4',count=4*num,offset=40+60*int(self.n)).reshape(-1,4)
-        self.scene,self.mesh,self.geometry=make_scene(code)
+        self.scene,self.mesh,self.geometry=make_scene(code) if scene is None else scene
         self.angle=np.zeros((3,self.n,4),dtype='<f4')
         self.table=[]
         lateral=gaussian_filter1d(abs(self.data[:,14]),8,mode='wrap')
@@ -73,7 +77,15 @@ class Director:
             x=d+a[...,6]
             toe=np.clip(1+x/1.24,0,1)
             level+=a[...,7]*(np.minimum(x,0)+.62*(1-toe**2))
+        elif self.code in ('NN','NE') and np.any(a[...,7]<-.134):
+            # Match the lowered concrete shelf, including on the 24 h link.
+            level+=self.carousel(a[...,7],np.asarray(d))
         return xyz(a[...,0]+a[...,4]*d,level+h,a[...,1]-a[...,3]*d)
+    @staticmethod
+    def carousel(bank,offset):
+        if str(root/'SourceArt') not in sys.path:sys.path.insert(0,str(root/'SourceArt'))
+        from eifel import carousel
+        return carousel(bank,offset)
     def service(self,s,d,h):
         pos=self.point(s,d,h)
         if self.branch is None:return pos
@@ -283,6 +295,9 @@ class Director:
     def running(self,a,b):
         return np.sum(1/self.speed[np.arange(a,b)%self.n])
     def plan(self):
+        if self.code in eifel_codes:
+            from eifellens import cuts_for
+            return cuts_for(self)
         start=handoff[self.code]
         seconds=np.r_[0,np.cumsum(1./np.roll(self.speed,-start))]
         # Target a complete braking / apex / exit sequence. Speed is
@@ -293,6 +308,10 @@ class Director:
         targets=seconds[-1]*np.cumsum(weights)/weights.sum()
         return np.r_[start,start+np.searchsorted(seconds,targets[:-1]),start+self.n]
     def run(self):
+        if self.code in eifel_codes:
+            from eifellens import generate
+            generate(self,folder,main_only=True)
+            return
         cuts=self.plan()
         fixes=paceNotes.get(self.code,{})
         cuts=[fixes.get(i,v) for i,v in enumerate(cuts)]

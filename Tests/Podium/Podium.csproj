@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <SimSource Condition="'$(SimSource)' == ''">../../Assets/Scripts/Simulation</SimSource>
+    <DefineConstants Condition="'$(CheckLayout)'=='yes'">$(DefineConstants);CHECK_LAYOUT</DefineConstants>
+    <DefineConstants Condition="'$(OpenGrid)'=='yes'">$(DefineConstants);OPEN_GRID</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SimSource)/**/*.cs" />
+    <Compile Include="Measure.cs;Cost.cs" />
+    <Compile Include="Layout.cs;Series.cs;$(SeriesSource)" Condition="'$(CheckLayout)'=='yes'" />
+  </ItemGroup>
+</Project>

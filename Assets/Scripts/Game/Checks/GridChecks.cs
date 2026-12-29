@@ -12,6 +12,11 @@ namespace SimGT
             Change(Page.Races);OpenGrid();gridEnergy=75;
             yield return Expose("Start-Electric",48);Back();
             Verify(page==Page.Races&&Tune.tyre==(int)Tyre.Sport,"return to race configuration");
+            ChangeCar(5);pilot.plan=new WeekendPlan{course=3,sky=Sky.Dynamic,laps=5,mode=Discipline.Endurance,directing=true};
+            OpenGrid();gridEnergy=7;
+            yield return Expose("Start-Stint",48);
+            gridEnergy=1;
+            yield return Expose("Start-Low",33);Back();
             Change(Page.Cup);FocusCup(8);SetCupEntry(33);
             OpenGrid();gridEnergy=17;gridTyre=2;
             yield return Expose("Start-Cup",49);Back();
@@ -55,7 +60,13 @@ namespace SimGT
             PickGridTyre(8);if(page==Page.Confirm)agreement?.Invoke();
             gridEnergy=19;EnterGrid();yield return WaitPage(Page.Run,1200);
             Verify(race.mode==Discipline.Cup&&series.cup==1&&Machine.tyre==Tyre.SportSoft&&Machine.fuel==19&&race.field.Length==6,"cup grid choice");
-            Change(Page.Pause);yield return ReturnToClub();
+            Change(Page.Pause);yield return Expose("Pause-Return",42);
+            AskReconfigure();Back();
+            Verify(page==Page.Pause&&race!=null,"cancel reconfiguration keeps the session");
+            AskReconfigure();agreement?.Invoke();yield return WaitPage(Page.Grid,1200);
+            Verify(page==Page.Grid&&race==null&&gridCar.car==21&&gridEnergy==19&&gridTyre==8&&gridSeries.round==0,"return to cup starting setup with supplies and entry");
+            Back();
+            Verify(page==Page.Cup&&cupCar==21&&pilot.tour.round==0,"leave returned grid for the same cup");
         }
     }
 }

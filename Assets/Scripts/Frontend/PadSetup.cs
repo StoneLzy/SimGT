@@ -27,7 +27,7 @@ namespace SimGT
         }
         void PadSetup(){
             var tune=pilot.pad;
-            const float x=89,w=850,h=70;
+            const float x=89,w=850,h=62;
             float y=264;
             StudioPane(70,246,889,679,33,-1,.714f);
             StudioPane(993,246,857,679,33,-1,.634f);
@@ -37,13 +37,19 @@ namespace SimGT
             void Channel(string name,ref int level){
                 Range(x,y,w,h,name,ref level,0,100," %",5,null,pilot.feedback);y+=h;
             }
-            Channel("总强度",ref pilot.padStrength);
+            string strength=pilot.padStrength switch{
+                PadTuning.Light=>"轻柔    30 %",PadTuning.Standard=>"标准    60 %",
+                PadTuning.Strong=>"强劲    85 %",_=>"自定义"
+            };
+            int step=Cycle(x,y,w,h,"振动档位",strength,pilot.feedback);y+=h;
+            if(step!=0)pilot.padStrength=PadTuning.StepStrength(pilot.padStrength,step);
+            Range(x,y,w,h,"总强度微调",ref pilot.padStrength,0,100," %",5,null,pilot.feedback,true);y+=h;
             Channel("路肩和路面",ref tune.surface);
             Channel("轮胎抓地力",ref tune.grip);
             Channel("换挡和冲击",ref tune.shock);
             Channel("扳机反馈",ref tune.triggers);
             if(Button(106,y+13,805,63,"恢复手柄默认设置",false,true,20)){
-                pilot.pad=new PadTuning();pilot.feedback=true;pilot.padStrength=60;
+                pilot.pad=new PadTuning();pilot.feedback=true;pilot.padStrength=PadTuning.Standard;
                 Notice("已恢复手柄默认设置");
             }
             bool live=controls.padDevice!=null;
@@ -75,8 +81,8 @@ namespace SimGT
             Meter(562,"RT    油门",controls.gas,controls.rawGas,mint);
             Box(1045,660,752,1,Snow(.133f));
             Word(live?"细线表示硬件行程，圆点表示输入。":"连接后按任意手柄键，在这里检查实际行程。",1049,692,20,sand);
-            Word("方向键微调。按住左摇杆再按 LB 或 RB 可逐项选择。",1049,739,20,sand);
-            Word("制动防抱死由 LT 反馈，驱动轮打滑由 RT 反馈。",1049,786,20,sand);
+            Word("档位只调总强度，方向键可微调，分项设置会保留。",1049,739,20,sand);
+            Word("LT 提示防抱死制动，RT 提示驱动轮打滑。",1049,786,20,sand);
             Word(controls.channels==4?"已识别左右握把和两个独立扳机。":
                 "独立扳机需要设备支持，兼容模式会将反馈合入握把。",1049,833,20,active,748);
         }

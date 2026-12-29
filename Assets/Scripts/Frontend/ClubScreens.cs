@@ -10,7 +10,7 @@ namespace SimGT
         }
         void Chrome(string title=null,string section=null,bool close=true){
             bool shop=page==Page.World||page==Page.Region||page==Page.Profile||page==Page.Grid||page==Page.Dealer||page==Page.Garage||page==Page.Parts||page==Page.Races||page==Page.Archive||page==Page.Cup||page==Page.Setup||page==Page.Credits;
-            shop|=page==Page.Academy||page==Page.Guides;
+            shop|=page==Page.Career||page==Page.Academy||page==Page.Guides;
             float left=-edgeX,top=-edgeY,width=1920+edgeX*2;
             Image(fadeDown,left,top,width,shop?153+edgeY:174+edgeY,A(carbon,shop?.89f:.76f));
             Image(fadeUp,left,938,width,142+edgeY,A(carbon,.805f));
@@ -100,9 +100,9 @@ namespace SimGT
             Chrome("全景赏车",Current.make+"     "+Current.name.ToUpperInvariant()+"    /    "+Current.year);
             KeyHint(295,1013,controls.withPad?"↓":"H","隐藏界面",50);
             KeyHint(508,1013,controls.withPad?"X":"R","展厅照明",49);
-            KeyHint(726,1013,controls.withPad?"LS + Y":"L","近光灯",controls.withPad?88:49);
-            if(Button(1024,893,198,58,darkRoom?"恢复展厅灯":"关灯赏车",darkRoom))SetDarkRoom(!darkRoom);
-            if(Button(1242,893,198,58,display.LowBeam?"关闭近光灯":"开启近光灯"))ToggleDisplayLamps();
+            KeyHint(726,1013,controls.withPad?"L3 + Y":"L","近光灯",controls.withPad?88:49);
+            if(Button(1024,893,198,58,darkRoom?"恢复展厅灯":"关灯赏车",darkRoom,shortcut:controls.withPad?"X":"R"))SetDarkRoom(!darkRoom);
+            if(Button(1242,893,198,58,display.LowBeam?"关闭近光灯":"开启近光灯",shortcut:controls.withPad?"L3 + Y":"L"))ToggleDisplayLamps();
             if(Button(1460,893,173,58,"前方视角")){
                 director.azimuth=37;director.elevation=9.5f;director.radius=7.46f;rotate=false;
             }
@@ -122,7 +122,7 @@ namespace SimGT
             Type(question,x+58,y+44,w-116,62,FitLabel(question,34,w-118,Face.Medium),frost,Face.Medium);
             Type(details,x+58,y+115,w-116,54,FitLabel(details,22,w-118,Face.CN),mistGrey);
             Box(x+58,y+199,(w-116)*Reveal(.024f,.287f),1,Snow(.15f));
-            if(Button(x+58,y+234,359,66,"取消")){Back();return;}
+            if(Button(x+58,y+234,359,66,"取消",shortcut:BackKey)){Back();return;}
             if(Button(x+442,y+234,362,66,yesText,true))agreement?.Invoke();
         }
     }

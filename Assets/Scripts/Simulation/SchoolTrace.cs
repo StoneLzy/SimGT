@@ -45,6 +45,7 @@ namespace SimGT
         float origin,oldS,oldTime;
         int next;
         bool launched;
+        internal LessonRun Witness {get;private set;}
         public float duration {get;private set;}
         public int Count=>keys.Count;
         public float firstBrake {get;private set;}=-1;
@@ -69,7 +70,7 @@ namespace SimGT
             first=job==null||job.Lap?0:job.start;
             int last=job==null?road.length:job.finish+job.box;
             next=first;gates=new float[last-first+1];
-            int seconds=job!=null&&!job.Lap?72:Math.Min(420,road.length/27+48);
+            int seconds=job!=null&&!job.Lap?72:road.length/27+48;
             keys=new List<TraceFrame>(seconds*(240/Interval));
         }
         void Capture(Session race)
@@ -101,12 +102,32 @@ namespace SimGT
         // Offset acts on visual playback only. Timing always uses the original
         // station clock. Keep samples on both sides of the sub-tick start line.
         public bool Pair(float seconds,out TraceFrame a,out TraceFrame b,out float blend)
+            =>Pair(seconds,out a,out b,out blend,out _,out _);
+
+        // A linear chord cuts inside every corner between the 30 Hz poses.
+        // Add the Catmull-Rom correction to the visual centre only. It is
+        // exactly zero at both keys, with no history or change of timing.
+        internal static float Arc(float p,float a,float b,float n,float t)
+            =>.5f*t*(1-t)*Lerp((a-p)-(b-a),(b-a)-(n-b),t);
+        internal bool Pair(float seconds,out TraceFrame a,out TraceFrame b,out float blend,
+            out V2 offset,out float rise)
         {
-            a=b=default;blend=0;
+            a=b=default;blend=rise=0;offset=default;
             if(!(seconds>=0&&seconds<duration)||keys.Count<2)return false;
             float t=origin+seconds;
             int i=Limit((int)(t*(240/Interval)),0,keys.Count-2);
+            if(i>0&&keys[i].clock>t)i--;
+            else if(i+2<keys.Count&&keys[i+1].clock<t)i++;
             a=keys[i];b=keys[i+1];blend=Inverse(a.clock,b.clock,t);
+            if(i>0&&i+2<keys.Count){
+                var p=keys[i-1];var n=keys[i+2];
+                // Finish may append a fractional final sample.
+                if(n.clock-b.clock>=Interval*Step-.0001f){
+                    offset=new V2(Arc(p.centre.x,a.centre.x,b.centre.x,n.centre.x,blend),
+                                  Arc(p.centre.z,a.centre.z,b.centre.z,n.centre.z,blend));
+                    rise=Arc(p.y,a.y,b.y,n.y,blend);
+                }
+            }
             return true;
         }
         public static GuideTrace Benchmark(Road road,Setup tune,Sky sky,DayPart period,int fuel,int level,
@@ -115,9 +136,9 @@ namespace SimGT
             var tape=new GuideTrace(road);
             Session last=null;
             void Record(Session s){last=s;tape.Capture(s);}
-            float ahead=0,target=0;
+            float ahead=0,target=0,previousAt=0,previousSpeed=0;
             for(int pass=0;pass<3;pass++){
-                var race=DrivingSchool.Reference(road,tune,sky,period,fuel,level,Record,token,ahead,target);
+                var race=DrivingSchool.Reference(road,tune,sky,period,fuel,level,Record,token,ahead,target,previousAt,previousSpeed);
                 if(race!=null){
                     tape.Finish(race,race.player.last);
                     return tape;
@@ -126,6 +147,9 @@ namespace SimGT
                 if(pass==2||failure!=Verdict.Limits&&failure!=Verdict.Wall)return null;
                 token.ThrowIfCancellationRequested();
                 var car=last.player.car;
+                // Keep a successful correction from the first retry. A different
+                // corner can become the limiting one much later in the lap.
+                previousAt=ahead;previousSpeed=target;
                 ahead=car.s;target=Math.Max(7,car.Speed*(pass==0?.765f:.635f));
                 // Drop every sample from the failed run. Never splice a
                 // favourable sector from it into the new lap.
@@ -151,6 +175,7 @@ namespace SimGT
                 run.Sample(race,station,goal.Timeout);tape.Capture(race);
             }
             if(!run.Valid)return null;
+            tape.Witness=run;
             tape.Finish(race,run.seconds);
             return tape;
         }

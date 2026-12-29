@@ -8,7 +8,7 @@ namespace SimGT
         public bool CanCall=>directing&&!Ended&&!player.Guided&&player.rescueWait<=0;
         public bool BoxAvailable=>CanCall&&player.completed+1<laps;
         public bool Order(DriverOrder instruction){
-            if(!CanCall||(uint)instruction>(uint)DriverOrder.Save)return false;
+            if(!CanCall||(uint)instruction>(uint)DriverOrder.Hard)return false;
             BeginCall(instruction);
             return true;
         }
@@ -31,14 +31,45 @@ namespace SimGT
             float gate=road.Wrap(road.entry-v.s);
             float toFinish=laps*road.length-v.s;
             bool urgent=e.Range<Min(gate+road.length*1.13f,toFinish*1.09f);
-            bool warn=v.Remaining<.054f&&gate<Min(.68f*road.length,1670);
-            if(!(urgent||warn))return;
-            if(directing&&e==player&&manualStrategy)return;
+            // Do not wait for the first distance sample when the driver
+            // starts a multi-lap race on a critically low tank.
+            bool warn=v.Remaining<.054f&&gate<Min(.68f*road.length,1670)||
+                directing&&e.energyPerMetre<=0&&v.Remaining<.035f;
+            bool coach=directing&&e==player;
+            if(coach&&manualStrategy&&cancelledStop==e.completed)return;
+            PitReason reason=urgent||warn?PitReason.Energy:PitReason.Manual;
+            if(directing&&e.InspectionSeconds>0)reason=PitReason.Impact;
+            else if(directing&&!e.keepSet&&gate>210&&gate<775){
+                // Check every entrant in a directed race, including sprints.
+                // A single locked wheel can be unsafe with low average wear.
+                bool spent=v.Wear>.79f;
+                if(!spent)foreach(var w in v.wheels)if(w.wear>.898f){spent=true;break;}
+                if(spent)reason=PitReason.Tyres;
+                else if(!e.manualTyres&&Weather.WetWeekend(sky)&&SwitchForWater(e))
+                    reason=PitReason.Surface;
+            }
+            if(reason==PitReason.Manual)return;
+            e.booking=reason;
             e.service=Service.Booked;e.energyOrder=v.Capacity;
             e.skipSupply=false;
             if(!e.manualTyres&&!e.keepSet&&Weather.WetWeekend(sky))e.order=Suggested(e);
         }
+        bool SwitchForWater(Entrant e){
+            Tyre current=e.car.tyre,next=Suggested(e);
+            if(next==current)return false;
+            var p=road.At(road.exit).p;
+            float exit=PitOutTime(e);
+            float mid=Weather.Film(sky,exit+27,p.x,p.z);
+            bool dry=!Compound.All[(int)next].rain;
+            if(dry)return Compound.All[(int)current].rain&&mid<.222f;
+            if(!Compound.All[(int)current].rain)return mid>.436f;
+            // Only cross between IM and W for a persistent difference. A
+            // short storm often passes while the field is in the pit lane.
+            float late=Weather.Film(sky,exit+65,p.x,p.z);
+            return next==Tyre.Rain?Min(mid,late)>.815f:Max(mid,late)<.495f;
+        }
         bool manualStrategy;
+        int cancelledStop=-1;
         public int NextFinisher()
         {
             int who=-1;float at=-float.MaxValue;

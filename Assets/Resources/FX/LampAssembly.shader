@@ -28,11 +28,13 @@ Shader "SimGT/Headlamp glass and optics"
             #pragma multi_compile __ SG_PLANE_VIEW
             #include "SimLight.cginc"
             #include "CoachPanel.cginc"
+            sampler2D _MainTex;
             float _Head,_Model,_Alpha,_Socket;
             float4 _Mat,_Blades,_Reflector;
             struct app{
                 float4 vertex:POSITION;
                 float3 normal:NORMAL;
+                float2 uv:TEXCOORD0;
             };
             struct data{
                 float4 pos:SV_POSITION;
@@ -40,6 +42,7 @@ Shader "SimGT/Headlamp glass and optics"
                 float3 n:TEXCOORD1;
                 float3 local:TEXCOORD2;
                 SHADOW_COORDS(3)
+                float2 uv:TEXCOORD4;
             };
             data vert(app v){
                 data o;
@@ -48,7 +51,7 @@ Shader "SimGT/Headlamp glass and optics"
                 o.pos=UnityObjectToClipPos(v.vertex);
                 o.world=mul(unity_ObjectToWorld,v.vertex).xyz;
                 o.n=UnityObjectToWorldNormal(v.normal);
-                o.local=reference;
+                o.local=reference;o.uv=v.uv;
                 TRANSFER_SHADOW(o)
                 return o;
             }
@@ -75,10 +78,17 @@ Shader "SimGT/Headlamp glass and optics"
                 float3 key=_SunEnergy.rgb*field.shade;
                 float id=_Model;
                 bool glass=_Mat.x==27.||_Blades.w>.1||id==9.||id==10.||
-                           (id>=12.&&id<=16.)||id==19.||id==20.||id==24.||id==26.||id==27.||id==37.;
+                           (id>=12.&&id<=16.)||id==19.||id==20.||id==24.||id==26.||id==27.||id==37.||
+                           id==60.||id==63.||id==64.||id==65.;
                 float3 colour;
                 UNITY_BRANCH if(glass)colour=sealedBeam(i.local,i.world,V,_SunDir.xyz,light,key,lod,_Mat.x==27.);
-                else colour=projectorUnit(i.local,i.world,N,V,_SunDir.xyz,light,key,lod);
+                else colour=projectorUnit(i.local,i.world,N,V,_SunDir.xyz,light,key,lod,i.uv);
+                UNITY_BRANCH if(id==63.||id==64.){
+                    // Retain the S30 donors' different embossed lens patterns
+                    // over the depth-aware reflector and bulb.
+                    float rib=sqrt(saturate(tex2D(_MainTex,i.uv).g));
+                    colour*=lerp(1.,.683+.617*rib,1.-smoothstep(5.,12.,dis));
+                }
                 return half4(fogged(max(0.,colour),V,dis),_Alpha);
             }
             ENDCG

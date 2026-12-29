@@ -9,6 +9,8 @@ import sys
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from broadcast import Director, norm, xyz, sites, chunks, folder, rtcore_scene, TriangleMesh
+from circuitlight import site_meshes,eifel_codes
+from itertools import chain
 
 # Keep mesh fences acoustically transparent, including the mesh extension
 # above a short concrete barrier. Grass and distant hills are not mirrors.
@@ -28,7 +30,12 @@ class Impulse(Director):
             self.start,num=np.fromfile(path,'<i4',count=2,offset=32+60*self.n)
             if num>0:self.branch=np.fromfile(path,'<f4',count=4*num,offset=40+60*self.n).reshape(-1,4)
         tris=[]; material=[]
-        for label,kind,p,f in chunks(sites[code][0]):
+        # The shared Eifel supplement contains hard-sided buildings (T13,
+        # overbridges and villages), not just the forest and rolling terrain.
+        names=site_meshes(code) if code in eifel_codes else (sites[code][0],)
+        for label,kind,p,f in chain.from_iterable(map(chunks,names)):
+            if code in eifel_codes and label.startswith('@'):
+                if not int(label[1]) & {'NN':1,'NG':2,'NE':4}[code]:continue
             if kind not in surfaces or label.startswith('Park • cabin '):continue
             tris.append(p[f])
             material.append(np.full(len(f),surfaces[kind],np.float32))

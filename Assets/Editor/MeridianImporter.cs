@@ -108,12 +108,16 @@ namespace SimGT.Editor
                 "AMGGT3_1" or "AMGGT3_5" or "AMGGT3_6" or
                 "SupraGT300_2" or "SupraGT300_3" or "SupraGT300_4" or
                 "CorvetteGT3_15" or "CorvetteGT3_18" or "FerrariGT3_1" or "FerrariGT3_7" or
-                "FerrariGT3_5" or "FerrariGT3_14" or "FerrariGT3_16" or "GRSupra_3" or "GRSupra_6")
+                "FerrariGT3_5" or "FerrariGT3_14" or "FerrariGT3_16" or "FerrariGT3_69" or "GRSupra_3" or "GRSupra_6" or
+                "Evo3_9" or "Evo3_13" or "Evo3_15" or "Evo3_17" or "Evo9_16" or "Evo9_17" or
+                "Evo9Wide_0" or "EvoX_15" or "EvoX_21" or "EvoX_27" or "Prius_0" or "Prius_1" or
+                "Z432_5" or "Z432_6" or "Z240_0" or "Z240_5" or "Ferrari499P_39" or "Ferrari499P_45" or
+                "Mazda787B_4" or "Mazda787B_9" or "Porsche963_26" or "Porsche963_27" or "Porsche963_29")
                 tex.mipmapFilter=TextureImporterMipFilter.KaiserFilter;
             // Full printed liveries or the A90 cockpit control and display atlas.
             // Keep their authored texel density without increasing the
             // mechanical, plastic or tyre atlases on the rest of the fleet.
-            if(map is "M4GT3_15" or "AMGGT3_1" or "SupraGT300_4" or "GRSupra_3")tex.maxTextureSize=4096;
+            if(map is "M4GT3_15" or "AMGGT3_1" or "SupraGT300_4" or "GRSupra_3" or "FerrariGT3_69")tex.maxTextureSize=4096;
             if(map is "Turbo_3" or "MustangGT3_16" or "M4GT3_22" or "MaseratiGT3_9" or
                 "M4GT3_39" or "MaseratiGT3_42" or "AMGGT3_5" or "MustangGT3_48"){
                 // Alpha-tested foil. Match the badge cutout in Coachwork.

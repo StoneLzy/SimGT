@@ -6,9 +6,9 @@ namespace SimGT
     // installed. "Classic" is a period filter and can overlap other groups.
     internal static class VehicleClasses
     {
-        internal static bool Everyday(Model m)=>m.file is "Fit" or "City" or "Swift" or "Uno" or "Golf" or "Corolla" or "Bug" or "Cooper" or "Yaris";
+        internal static bool Everyday(Model m)=>m.file is "Fit" or "City" or "Swift" or "Uno" or "Golf" or "Corolla" or "Bug" or "Cooper" or "Yaris" or "Prius";
         internal static bool Racing(Model m)=>m.Competition||m.file=="FordGT";
-        internal static bool Performance(Model m)=>m.file is "Trueno" or "Civic" or "E30" or "E36" or "Kenmeri" or "Quattro" or "Abarth" or "Hako" or "Mustang" or "R34" or "Altezza" or "GRYaris" or "M3Comp";
+        internal static bool Performance(Model m)=>m.file is "Trueno" or "Civic" or "E30" or "E36" or "Kenmeri" or "Quattro" or "Abarth" or "Hako" or "Mustang" or "R34" or "Altezza" or "GRYaris" or "M3Comp" or "Evo3" or "Evo9" or "EvoX" or "Evo9Wide";
         internal static bool Sports(Model m)=>!Everyday(m)&&!Performance(m)&&!Racing(m);
         internal static bool Classic(Model m)=>m.year<2000;
     }
@@ -52,7 +52,7 @@ namespace SimGT
             float points=MathF.Round(pp*100f);
             return points>=min*100&&(max==0||points<=max*100);
         }
-        internal bool LoanAllowed(int id,int cup)=>ModelAllowed(id,cup)&&InRange(EntryList.StockPP(id));
+        internal bool LoanAllowed(int id,int cup)=>ModelAllowed(id,cup)&&!Model.All[id].TunerOnly&&InRange(EntryList.StockPP(id));
         internal bool Allows(Setup t,int cup)=>ModelAllowed(t.car,cup)&&
             (min==0&&max==0||InRange(new Spec(t.Copy()).PP));
         internal int Loans(int cup){

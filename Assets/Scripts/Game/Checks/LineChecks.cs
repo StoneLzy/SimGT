@@ -25,7 +25,7 @@ namespace SimGT
                 pilot.plan.course=id;
                 inspectionDt=.12f;
                 StartStandard(id,2,true);
-                yield return WaitPage(Page.Run);
+                yield return WaitStudy();
                 if(page!=Page.Run)yield break;
                 Verify(StandardRun&&observe&&instructor!=null&&ghost==null&&referenceLap==null&&
                     race.field.Length==1&&race.guidanceLocked,"isolated reference demonstration "+code);

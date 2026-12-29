@@ -18,7 +18,7 @@ FONTS = ROOT / 'Assets/Resources/Style'
 FACES = ('KoyoSC', 'BarlowCondensed-BoldItalic', 'BarlowCondensed-SemiBold',
          'Barlow-SemiBold', 'Interface', 'Headline', 'Display', 'NotoMedium',
          'Instruments', 'Parade', 'Timing', 'KoyoTitle', 'SimGTGrid')
-EM, BORDER, WIDTH = 56, 6, 4096
+EM, BORDER, WIDTH = 56, 5, 4096
 SPREAD = 3
 
 

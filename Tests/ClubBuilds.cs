@@ -22,6 +22,25 @@ partial class Probe
             Expect(Math.Abs(new Spec(first).PP-new Spec(second).PP)>.01f,name+" duplicate PP");
             var special=Coachbuilder.Make(i);
             var repeat=Coachbuilder.Make(i);
+            if(name=="Altezza"){
+                var attack=Coachbuilder.Attack(i);
+                var motor=new Spec(attack);
+                Expect(attack.Built3S&&motor.PP>=700&&motor.hp>600,"SXE10 attack performance");
+                Expect(!special.Built3S&&!t.Built3S&&!DriftGarage.Make(i).Built3S,"SXE10 retains other editions");
+                var track=new Vehicle(road,attack.Copy(),new Assists(),0);
+                Expect(track.spec.setup.Built3S&&Math.Abs(track.spec.PP-motor.PP)<.01,"SXE10 grid PP");
+            }
+            if(name=="FerrariGT3"){
+                var race=t.Copy();race.SelectTeamWrap(true);
+                Expect(race.Team69&&!race.SameDesign(t)&&race.number==69,"296 team wrap");
+                Expect(Math.Abs(new Spec(race).PP-stock.PP)<.01,"no performance change for graphics");
+                race.SelectTeamWrap(false);Expect(race.SameDesign(t),"296 factory wrap");
+            }
+            if(name is "Evo3" or "Evo9" or "EvoX" or "Evo9Wide"){
+                Expect(m.make=="MITSUBISHI"&&m.Turbo&&m.cylinders==4&&m.hasPassenger,name+" identity");
+                Expect(m.TunerOnly==(name=="Evo9Wide"),name+" retail channel");
+                if(m.TunerOnly)Expect(special.rims==0&&special.wing==0&&special.arches==0,name+" preserve fitted kit");
+            }
             Expect(special.car==i&&special.Layers>0&&special.Layers<=Setup.MaxMarks,name+" dealer model and graphics");
             Expect(!special.SameDesign(first)&&!special.SameDesign(second),name+" separate dealer design");
             Expect(special.SameDesign(repeat)&&!ReferenceEquals(special.marks,repeat.marks),name+" independent dealer copies");

@@ -6,7 +6,8 @@ namespace SimGT
     {
         struct RoofLabel
         {
-            public string text;
+            public string text,number;
+            public int rank;
             public Vector3 roof;
             public Rect rect;
             public float depth,priority,weight,width,scale,size,clear;
@@ -20,7 +21,9 @@ namespace SimGT
         bool LiveLabels=>page==Page.Run&&hud&&!hidden&&started&&race!=null&&
             !InStudy&&!observe&&!Player.Guided&&!race.Ended&&!race.Classified&&
             race.GreenClock>=1.19f&&ShowDriverNames;
-        int visibleRoofs=>LiveLabels&&Time.frameCount-roofTick<=1?roofCount:0;
+        bool TapeLabels=>page==Page.Playback&&!hidden&&pilot.replayNameplates&&
+            !InStudy&&race!=null&&reelTime-race.StartDelay>=1.19f;
+        int visibleRoofs=>(LiveLabels||TapeLabels)&&Time.frameCount-roofTick<=1?roofCount:0;
         static float LabelRange(float speed)=>Mathf.Lerp(78,124,Mathf.InverseLerp(9,61,speed));
         static bool InLabelRange(float range,float distance,bool held)=>distance<(held?range:range-5);
         bool ShowDriverNames{
@@ -71,19 +74,23 @@ namespace SimGT
         }
         void DriverNameplates(){
             roofCount=0;
-            if(!LiveLabels||cars==null||cars.Length<=1)return;
+            bool replay=TapeLabels;
+            if((!replay&&!LiveLabels)||cars==null||cars.Length<=1)return;
             int tick=roofTick=Time.frameCount;
             var cam=rig.camera;var eye=cam.transform.position;
             float h=Screen.height/unit,w=Screen.width/unit;
             float lens=h*.5f/Mathf.Tan(cam.fieldOfView*Mathf.Deg2Rad*.5f);
-            float range=Mathf.Min(cam.farClipPlane,LabelRange(Machine.Speed));
-            bool sector=Player.lastSector!=0&&race.time-Player.lastSplitAt<3.5f&&
-                        rig.seeBehind&&pilot.mirror&&rig.RearView&&!controls.reverse&&!Lens.InCar();
+            float range=Mathf.Min(cam.farClipPlane,LabelRange(replay?frame[subject].pose.speed:Machine.Speed));
+            bool sector=Player.lastSector!=0&&race.time-Player.lastSplitAt<3.5f&&ShowRearFeed;
             int count=0;
-            for(int i=1;i<cars.Length&&i<roofLabels.Length;i++){
+            for(int i=0;i<cars.Length&&i<roofLabels.Length;i++){
+                if(replay?i==subject:i==0)continue;
                 var car=cars[i];
-                if(car==null||car.ghost||!car.hull.gameObject.activeInHierarchy||
-                   race.field[i].Guided||race.field[i].done||race.field[i].rescueWait>0)continue;
+                if(car==null||car.ghost||!car.hull.gameObject.activeInHierarchy)continue;
+                var entry=race.field[i];
+                if(replay?frame[i].serviceLane:entry.Guided||entry.done||entry.rescueWait>0)continue;
+                int rank=replay?frame[i].rank:entry.rank;
+                if(rank<1||rank>race.field.Length)continue;
                 var name=OpponentTag(i);
                 if(string.IsNullOrWhiteSpace(name))continue;
                 var m=car.model;
@@ -91,10 +98,15 @@ namespace SimGT
                 Vector3 at=cam.WorldToViewportPoint(roof);
                 if(at.z<1.3f||at.z>=range||at.x<=0||at.x>=1||at.y<=0||at.y>=1)continue;
                 ref var item=ref roofLabels[i];
+                if(item.rank!=rank){item.rank=rank;item.number=rank.ToString();}
                 if(item.text!=name||item.scale!=unit){
                     item.text=name;item.scale=unit;
-                    item.size=FitLabel(name,21,196,Face.Medium);
-                    item.width=Mathf.Clamp(Measure(name,Mathf.RoundToInt(item.size),Face.Medium)+28,94,228);
+                    // Keep the original rejection envelope for adjacent
+                    // roofs. Spend its spare inset on type before growing
+                    // a label into a second car's reserved space.
+                    float baseSize=FitLabel(name,21,196,Face.Medium);
+                    item.width=Mathf.Clamp(Measure(name,Mathf.RoundToInt(baseSize),Face.Medium)+61,116,260);
+                    item.size=FitLabel(name,23,item.width-48,Face.Medium);
                     item.shown=item.seen=-1;
                 }
                 bool held=item.shown==tick-1&&!director.CutThisFrame;
@@ -106,10 +118,10 @@ namespace SimGT
                 float rise=(Mathf.Abs(up.x)*m.width*.37f+Mathf.Abs(up.z)*m.length*.23f)*lens/at.z;
                 float x=at.x*w-edgeX,y=(1-at.y)*h-edgeY-rise-50;
                 var rect=new Rect(x-item.width*.5f,y,item.width,35);
-                if(rect.xMin<24-edgeX||rect.xMax>1896+edgeX||y<190||rect.yMax>704||
-                   sector&&y<242&&rect.xMin<1207&&rect.xMax>713||
+                if(rect.xMin<24-edgeX||rect.xMax>1896+edgeX||y<(replay?118:190)||rect.yMax>704)continue;
+                if(!replay&&(sector&&y<242&&rect.xMin<1207&&rect.xMax>713||
                    rect.xMin<433&&(y<(scoreboard?702:375))||
-                   rect.xMax>(pilot.mapView==3?1460:1450-180*bigMap)&&(pilot.mapView!=3||y<236))continue;
+                   rect.xMax>(pilot.mapView==3?1460:1450-180*bigMap)&&(pilot.mapView!=3||y<236)))continue;
                 item.rect=rect;item.depth=distance;item.roof=roof;
                 // Keep the incumbent on nearly level passes. A genuinely
                 // nearer car still takes the slot, even in a dense field.
@@ -137,10 +149,22 @@ namespace SimGT
                 if(!held)item.weight=0;
                 item.shown=tick;
                 item.weight=Mathf.Min(1,item.weight+uiDt*9);
+            }
+            for(int i=0;i<roofCount;i++){
+                ref var item=ref roofLabels[roofOrder[i]];var r=item.rect;
                 float a=item.weight*Smooth01((range-item.depth)/26);
-                Panel(r.x,r.y,r.width,r.height,9,Shade(.74f*a));
+                Box(r.center.x-2,r.yMax-1,4,9,Shade(.69f*a));
                 Box(r.center.x-1,r.yMax,2,7,Snow(a*.78f));
-                Type(item.text,r.x,r.y,r.width,r.height,item.size,Snow(a),Face.Medium,Align.C);
+                // Follow the number tile only. A white wall must not erase
+                // the tile and there is no dark panel behind the name.
+                float x=r.x+4,y=r.y+3;
+                Panel(x-2.4f,y+1.0f,36.8f,33.8f,7.4f,Shade(.23f*a));
+                Panel(x-1.5f,y+.6f,35,32,6.5f,Shade(.42f*a));
+                Rim(x-1.4f,y-1.4f,34.8f,31.8f,6.4f,Shade(.89f*a),1.65f);
+                Panel(x,y,32,29,5,Snow(.977f*a));
+                Type(item.number,x,y-1,32,30,21,A(carbon,a),Face.Headline,Align.C);
+                // Replays draw nameplates outside the driving HUD.
+                Type(item.text,r.x+39,r.y,r.width-42,r.height,item.size,Snow(a),Face.Medium,Align.C,overScene:true);
             }
         }
     }

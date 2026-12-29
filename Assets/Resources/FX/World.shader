@@ -400,7 +400,8 @@ Shader "SimGT/Circuit"
                 OutdoorLight site=exterior(P,N,dis,shadow,_Kind>0&&_Kind<7?1.:.22);
                 serviceOcclusion(site,underDeck,P);
                 shadow=site.shade;
-                float3 diffuse=baseC*(nearbyLight(site,N,visibleRange)+groundReturn(P,N)+nl*shadow*_SunEnergy.rgb);
+                float3 skyDiffuse=nearbyLight(site,N,visibleRange);
+                float3 diffuse=baseC*(skyDiffuse+groundReturn(P,N)+nl*shadow*_SunEnergy.rgb);
                 #ifdef SGROAD
                 // The top facets remain bright on the racing line while
                 // rough repairs and exposed aggregate mask long rays.
@@ -469,6 +470,20 @@ Shader "SimGT/Circuit"
                     #ifdef SGROAD
                     // n_water = 1.333, Schlick with a filtered grazing angle.
                     float mu=saturate(lerp(macro,nv,.23+.53*water));
+                    // A broad distribution of water-coated aggregate returns
+                    // some of the sky around the sharp reflected ray. Sample
+                    // the local irradiance probe, so a tunnel, a grandstand
+                    // or a dark vehicle still masks the lobe. Suppress the
+                    // return along the compacted centre of each tyre trace.
+                    float scattered=wet*(.048+.116*exposedGrain)*(.92-.31*soot)
+                        *(.67+.33*_CloudCover)*(1.-.86*enclosed);
+                    float shape=(.32+.68*saturate(mu*2.93))*(1.-.48*tire*soot);
+                    env=lerp(env,skyDiffuse,scattered*shape);
+                    // At normal incidence small facets reflect a broad sky
+                    // image, too diffuse for the planar texture alone.
+                    float3 returnLight=skyDiffuse*(scattered*shape*(.071+.136*mu));
+                    c+=returnLight;
+                    glossLight+=returnLight;
                     float fresnel=(.02037+.97963*pow(1.-mu,4.83))*(1.-_PavementStudy.y);
                     #else
                     float fresnel=.031+.838*pow(1.-nv,4.74);

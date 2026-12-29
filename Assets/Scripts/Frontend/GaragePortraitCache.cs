@@ -28,6 +28,7 @@ namespace SimGT
             readonly List<int> layers=new List<int>(128);
             Camera camera;
             Material print;
+            DealerPhotography.LightBox studio;
             Entry loading;
             ResourceRequest request;
             int next;
@@ -125,14 +126,10 @@ namespace SimGT
             }
             void Capture(RoadCar car,Entry item){
                 Prepare();
-                var m=car.model;
                 float aspect=Width/(float)Height;
-                var target=new Vector3(0,m.height*(m.file=="Altezza"?.414f:.478f),m.BumperBias);
-                float distance=m.length*2.48f;
-                var eye=new Vector3(1f,.167f,.657f).normalized;
-                camera.transform.SetPositionAndRotation(target+eye*distance,Quaternion.LookRotation(-eye));
-                camera.aspect=aspect;
-                camera.fieldOfView=2*Mathf.Atan2(Mathf.Max(m.height*.70f,m.length*.575f/aspect),distance)*Mathf.Rad2Deg;
+                DealerPhotography.Frame(camera,car,aspect);
+                studio??=new DealerPhotography.LightBox();
+                print.SetFloat("_PrintExposure",DealerPhotography.Exposure);
                 camera.allowHDR=SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf);
                 var format=camera.allowHDR?RenderTextureFormat.ARGBHalf:RenderTextureFormat.ARGB32;
                 var previous=RenderTexture.active;
@@ -147,10 +144,10 @@ namespace SimGT
                         if(((1<<obj.layer)&VFX.CarMask)!=0)obj.layer=Layer;
                     }
                     camera.targetTexture=source;
-                    camera.Render();
+                    studio.Capture(camera);
                     item.Release();
                     item.image=new RenderTexture(Width,Height,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB){
-                        hideFlags=HideFlags.DontSave,name="Garage "+m.file+" "+item.serial+"/"+item.slot,
+                        hideFlags=HideFlags.DontSave,name="Garage "+car.model.file+" "+item.serial+"/"+item.slot,
                         filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
                     if(!item.image.Create())throw new InvalidOperationException("Garage image allocation");
                     UnityEngine.Graphics.Blit(source,item.image,print,0);
@@ -165,6 +162,7 @@ namespace SimGT
                 foreach(var item in items)item.Release();
                 items.Clear();loading=null;request=null;
                 if(camera)VFX.Drop(camera.gameObject);
+                studio?.Dispose();studio=null;
                 VFX.Drop(print);camera=null;print=null;
             }
         }

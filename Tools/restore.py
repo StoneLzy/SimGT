@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restore the matching v2.1.0 Unity resources before opening the project."""
+"""Restore the matching v3.0.0 Unity resources before opening the project."""
 import argparse
 import hashlib
 import os
@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-URL = "https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/"
+URL = "https://github.com/StoneLzy/SimGT/releases/download/v3.0.0/"
 RESOURCES = PurePosixPath("Assets/Resources")
 
 
@@ -40,7 +40,7 @@ def missing(files):
         if not dest.exists():
             pending.add(name)
         elif not dest.is_file() or digest(dest) != sha:
-            raise ValueError(f"Local changes in {name}. Back up or move it before restoring v2.1.0.")
+            raise ValueError(f"Local changes in {name}. Back up or move it before restoring v3.0.0.")
     return pending
 
 
@@ -99,7 +99,7 @@ def restore(args):
             if target.resolve() != target:
                 raise ValueError(f"Refusing to follow a symlink: {target}")
             os.link(stage / name, target)
-    print(f"Restored {len(todo)} files. All {len(files)} resource hashes match v2.1.0.")
+    print(f"Restored {len(todo)} files. All {len(files)} resource hashes match v3.0.0.")
 
 
 if __name__ == "__main__":

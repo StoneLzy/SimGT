@@ -27,17 +27,19 @@ namespace SimGT
                 materialGlass.enabled=false;
                 panelCamera=rig.camera.gameObject.AddComponent<PanelOutput>();
             }
-            bool pq=PanelOutput.UsesPQ;
-            bool composite=pq||(!HDROutputSettings.main.active&&pilot.sdrBrightness!=100);
+            PanelOutput.PrepareSignal();
+            bool hdr=PanelOutput.UsesHDR;
+            bool composite=hdr||PanelOutput.NeedsSDR(pilot.sdrBrightness);
             panelCamera.enabled=composite;
-            if(calibrating&&(!pq||page!=Page.Setup))CloseCalibration(false);
-            int menuPaper=pq?MenuWhite:100;
+            if(calibrating&&(!hdr||page!=Page.Setup))CloseCalibration(false);
+            int menuPaper=hdr?MenuWhite:100;
             harbour?.Range(composite,menuPaper);
-            if(pq){
+            if(hdr){
                 if(!panelTransfer)panelTransfer=VFX.Paint("PanelOutput");
                 panelCamera.transfer=panelTransfer;panelCamera.lens=rig.film;
                 bool hud=page==Page.Run||page==Page.Playback||page==Page.Finish&&!resultBoard;
                 panelCamera.paper=hud?HUDWhite:menuPaper;
+                rig.film.preferredScene=rig.film.displayRange==2?pilot.hdrHighScene:pilot.hdrAutoScene;
                 rig.film.preferredPeak=rig.film.displayRange==2?pilot.hdrHighPeak:pilot.hdrAutoPeak;
             }else rig.film.preferredPeak=0;
             bool show=!LightMenu(page)&&!(page==Page.Finish&&!resultBoard)&&page!=Page.Home&&!(page==Page.Confirm&&confirmFrom==Page.Home);

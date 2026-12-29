@@ -10,7 +10,7 @@ namespace SimGT
     {
         enum Page { Home, Garage, Dealer, Parts, Races, Cup, Setup, Archive, Credits, Showcase,
                     Busy, Run, Pause, Finish, Playback, Photo, Confirm, Grid, Profile, World, Region,
-                    Academy, Assessment, Guides
+                    Academy, Assessment, Guides, Career
 #if SIMGT_ONLINE
                     , Lobby
 #endif
@@ -47,10 +47,10 @@ namespace SimGT
         bool inspecting;
         int inputEntry=-1;
         int award;
-        public const string OnlineVersion="0.1.0",CombinedVersion="4.3.0";
+        public const string OnlineVersion="0.1.0",CombinedVersion="4.4.1";
 #if SIMGT_COMBINED
         public const string Version=CombinedVersion;
-        public const string ReleaseVersion="2.2.0 Beta";
+        public const string ReleaseVersion="3.0.0";
 #elif SIMGT_ONLINE
         public const string Version=OnlineVersion;
         public const string ReleaseVersion=OnlineVersion;
@@ -145,6 +145,7 @@ namespace SimGT
         void Change(Page target,int focus=0){
             if(target==Page.Confirm&&!HasConfirmation){Notice("确认信息不完整，请重试");return;}
             if(page!=target){
+                RetireLicence();
                 if(page==Page.Showcase)SetDarkRoom(false);
                 if(page==Page.Garage)caseOpen=false;
                 if(page==Page.Finish||page==Page.Assessment){RetirePrize();sound.EndPrize();}
@@ -174,6 +175,7 @@ namespace SimGT
                     if(target==Page.Parts)FramePart();
                 }
                 if(page==Page.Parts&&target!=Page.Confirm)director.feature=Vector3.zero;
+                if(page==Page.Run&&race!=null&&race.directing){race.Intervene(default);touchLive=false;}
                 if(page==Page.Run||page==Page.Playback)controls.StopFeedback();
                 if(target==Page.Run)controls.BlockButtons();
                 page=target;
@@ -187,7 +189,8 @@ namespace SimGT
             }
             controls.ResetNav();
             if(controls.withPad&&focus==0){
-                if(target==Page.Setup)focus=1+optionTab;
+                if(target==Page.Career)focus=CareerFocus;
+                else if(target==Page.Setup)focus=1+optionTab;
                 else if(target==Page.Grid)focus=1+Mathf.Max(0,Array.IndexOf(Compound.Order,gridTyre));
                 else if(target==Page.Parts)focus=6+partTab;
                 else if(target==Page.Races||target==Page.Cup||target==Page.Archive||target==Page.Garage||target==Page.Dealer)focus=1;
@@ -219,6 +222,7 @@ namespace SimGT
                 case Page.Lobby:LeaveLobby();break;
 #endif
                 case Page.Profile:CloseProfile(false);break;
+                case Page.Career:if(trainingOpen)ToggleTraining();else{Save();Change(Page.Home);}break;
                 case Page.Academy:Save();Change(academyFrom,academyOrigin);break;
                 case Page.Assessment:LeaveEvent();break;
                 case Page.Guides:Save();Change(Page.Races);break;
@@ -238,7 +242,10 @@ namespace SimGT
                 case Page.Showcase:
                     director.radius=7.65f;director.elevation=13;director.azimuth=41;rotate=true;
                     Change(detailFrom,ChoosingEntry?EntryRail:0);break;
-                case Page.Run:Change(Page.Pause);break;
+                case Page.Run:
+                    if(InStudy&&(observe||studyWaiting))LeaveEvent();
+                    else Change(Page.Pause);
+                    break;
                 case Page.Pause:Change(Page.Run);break;
                 case Page.Finish:if(resultBoard)LeaveEvent();else if(scored)OpenStandings();else CycleFinishRate();break;
                 case Page.Confirm:Change(confirmFrom);break;
@@ -335,6 +342,7 @@ namespace SimGT
 #if SIMGT_ONLINE
             lan.Dispose();
 #endif
+            RetireLicence();
             ReleaseGaragePortraits();
             ReleaseTitle();
             FramePacer.Release();
@@ -360,13 +368,13 @@ namespace SimGT
             uiMeter?.Begin();
             if(FramePacer.measuring)frameTrace.Begin();
             float dt=Mathf.Min(.12f,Time.unscaledDeltaTime);
-            if(inspecting&&recordingReel)dt=1f/60;
+            if(inspecting&&(recordingReel||suite=="licencefilm"||suite=="studyperf"||suite=="ringbench"))dt=1f/60;
             if(uiMeter!=null)dt=1f/60;
             if(inspecting&&suite=="uihud")dt=hudTextHold?0:1f/30;
-            if(inspecting&&((suite=="shutter"||captureVideo)&&ReplayView||suite=="startlens"||suite=="startfilm"||suite=="panel"||suite=="mapmotion"||suite=="workshop"||suite=="partsfilm"||suite=="weatherfilm"||suite=="instruments"||suite=="solar"||suite=="solarstorm"))dt=inspectionDt>0?inspectionDt:1f/60;
+            if(inspecting&&((suite=="shutter"||captureVideo)&&ReplayView||suite=="startlens"||suite=="startfilm"||suite=="panel"||suite=="mapmotion"||suite=="workshop"||suite=="partsfilm"||suite=="weatherfilm"||suite=="frontdrive"||suite=="frontsteady"||suite=="instruments"||suite=="solar"||suite=="solarstorm"))dt=inspectionDt>0?inspectionDt:1f/60;
             SampleRate();PresentationClock(dt);
             bool listen=!opening&&(!inspecting||suite=="audiolab"||checkingTitleAudio);
-            bool lounge=!InEvent&&page!=Page.Photo&&page!=Page.Busy&&page!=Page.Assessment;
+            bool lounge=!PresentingLicence&&!InEvent&&page!=Page.Photo&&page!=Page.Busy&&page!=Page.Assessment;
             bool roadMusic=InEvent&&!InStudy&&!race.demo;
             // Score the driving itself, leaving the grid, licence coaching,
             // prize cues and paused replays their own sound.
@@ -380,9 +388,10 @@ namespace SimGT
             if(!opening)elapsedToast-=dt;
             hold=Mathf.Max(0,hold-dt);
             bool choosingService=page==Page.Run&&Player.Guided&&!race.demo;
-            bool relativeView=page==Page.Run&&!choosingService&&(!race.directing||!hud&&Lens.CanLook())||page==Page.Playback&&hidden&&Lens.CanLook();
+            bool relativeView=page==Page.Run&&!choosingService&&!(InStudy&&(observe||studyWaiting))&&(!race.directing||!hud&&Lens.CanLook())||page==Page.Playback&&hidden&&Lens.CanLook();
             if(!inspecting)controls.DrivePointer(relativeView&&Application.isFocused);
             controls.Read(dt,pilot.pad,page==Page.Setup,page==Page.Playback,inspecting,pilot.photoShortcut,pilot.spaceBrake);
+            if(PresentingLicence){LicenceInput();return;}
             if(inspecting&&suite=="orbit")InjectSight(ref dt);
             if(controls.padLost&&!leaving
 #if SIMGT_ONLINE

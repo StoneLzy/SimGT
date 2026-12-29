@@ -13,13 +13,14 @@ Shader "Hidden/SimGT/GaragePrint"
             #include "UnityCG.cginc"
             sampler2D _MainTex;
             float4 _MainTex_TexelSize;
+            float _PrintExposure;
             static const float _Headroom=1.;
             #include "FilmResponse.cginc"
 
             // The portrait remains an SDR photograph when the game enters HDR.
             // Resolve the four samples before the GUI blends them with its card.
             float3 develop(float3 source){
-                float3 c=max(0.,source)*.715;
+                float3 c=max(0.,source)*_PrintExposure;
                 float grey=dot(c,float3(.2126,.7152,.0722));
                 float high=max(max(c.r,c.g),c.b);
                 float narrow=smoothstep(.352,.826,(high-grey)/max(.00001,high));

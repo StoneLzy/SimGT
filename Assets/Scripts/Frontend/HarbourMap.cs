@@ -10,17 +10,28 @@ namespace SimGT
 #if SIMGT_ONLINE
             ,"Online"
 #endif
+            ,"Team"
         };
-        static readonly string[] Places={"赛事中心","车库","汽车展厅","改装工坊","锦标赛","摄影棚","涂装中心","圈速档案","驾照学院","改装车商店","联机大厅"};
-        static readonly string[] Quarters={"WORLD CIRCUITS","GARAGE","MOTOR GALLERY","WORKS","CHAMPIONSHIPS","PHOTO STUDIO","LIVERY STUDIO","RECORDS","DRIVING ACADEMY","TUNER COLLECTION","ONLINE LOBBY"};
+        static readonly string[] Places={"赛事中心","车库","汽车展厅","改装工坊","锦标赛","摄影棚","涂装中心","圈速档案","驾照学院","改装车商店"
+#if SIMGT_ONLINE
+            ,"联机大厅"
+#endif
+            ,"指挥生涯"};
+        static readonly string[] Quarters={"WORLD CIRCUITS","GARAGE","MOTOR GALLERY","WORKS","CHAMPIONSHIPS","PHOTO STUDIO","LIVERY STUDIO","RECORDS","DRIVING ACADEMY","TUNER COLLECTION"
+#if SIMGT_ONLINE
+            ,"ONLINE LOBBY"
+#endif
+            ,"B-SPEC CAREER"};
         static readonly Vector2[] MapFlags={
             new Vector2(-116,-86),new Vector2(0,-81),new Vector2(2,-93),new Vector2(6,-85),
             new Vector2(0,-87),new Vector2(-57,59),new Vector2(-12,-90),new Vector2(-12,-86),
 #if SIMGT_ONLINE
-            new Vector2(122,-122),new Vector2(12,59),new Vector2(62,-86)};
+            new Vector2(122,-122),new Vector2(12,59),new Vector2(62,-86),
 #else
-            new Vector2(62,-86),new Vector2(12,59)};
+            new Vector2(62,-86),new Vector2(12,59),
 #endif
+            new Vector2(16,56)};
+        static int CareerPlace=>Stations.Length-1;
         static readonly Color azure=VFX.Hex(0x217bfd),lagoon=VFX.Hex(0x66c6ff),gold=VFX.Hex(0xffcd65),
             signal=VFX.Hex(0xf54637),midnight=VFX.Hex(0x071425),pearl=VFX.Hex(0xeaf2fc);
         readonly Dictionary<string,Texture2D> insignia=new Dictionary<string,Texture2D>(64);
@@ -35,13 +46,14 @@ namespace SimGT
                 insignia[key]=t=Resources.Load<Texture2D>("Insignia/"+key);
             return t;
         }
-        void Stamp(string key,float x,float y,float size,Color colour,float angle=0,float aspect=1){
+        void Stamp(string key,float x,float y,float size,Color colour,float angle=0,float aspect=1,bool artwork=false){
             if(colour.a<.003f||size<.01f)return;
             var tex=Motif(key);
             if(!tex)return;
             var m=GUI.matrix;
             if(Mathf.Abs(angle)>.001f)GUIUtility.RotateAroundPivot(angle,new Vector2(x0+x*unit,y0+y*unit));
-            Image(tex,x-size*aspect*.5f,y-size*.5f,size*aspect,size,colour);
+            if(artwork)Photo(tex,x-size*aspect*.5f,y-size*.5f,size*aspect,size,colour);
+            else Image(tex,x-size*aspect*.5f,y-size*.5f,size*aspect,size,colour);
             if(Mathf.Abs(angle)>.001f)GUI.matrix=m;
         }
         void Pill(float x,float y,float w,float h,Color c){
@@ -87,6 +99,7 @@ namespace SimGT
         }
         void Arrive(){
             TravelReset();
+            if(place==CareerPlace){OpenCareer();return;}
             switch(place){
                 case 0:WorldOverview(true);break;
 #if SIMGT_ONLINE
@@ -151,6 +164,21 @@ namespace SimGT
             accent.a=strength;
             float swing=Mathf.Sin(beat*Mathf.PI);
             float settle=Mathf.Sin(beat*2*Mathf.PI)*swing;
+            if(j==CareerPlace){
+                // Pit headset, with a live bar on either side of the earpiece.
+                float s=size/48;
+                y-=swing*size*.03f;
+                for(int i=0;i<14;i++){
+                    float t=i*Mathf.PI/14,b=(i+1)*Mathf.PI/14;
+                    Line(x+17*s*Mathf.Cos(t),y-17*s*Mathf.Sin(t),x+17*s*Mathf.Cos(b),y-17*s*Mathf.Sin(b),3.7f*s,ink);
+                }
+                for(int i=-1;i<=1;i+=2)Pill(x+(16*i-4)*s,y-4*s,8*s,16*s,ink);
+                Line(x+16*s,y+10*s,x+12*s,y+16*s,3*s,ink);
+                Pill(x,y+14*s,13*s,3*s,ink);Pill(x-5*s,y+12*s,10*s,7*s,accent);
+                for(int i=-1;i<=1;i+=2)Pill(x+5*i*s-s,y-(2+swing*2)*s,2*s,(6+swing*4)*s,accent);
+                Pill(x-s,y-6*s,2*s,14*s,accent);
+                return;
+            }
             if(j!=2&&j!=3&&j!=8&&j!=9&&j!=10)LocationGlyph(j,x,y,size,ink);
             switch(j){
                 case 0:{
@@ -244,11 +272,11 @@ namespace SimGT
             opacity=keep;
         }
         string StudyProgress(){
-            int completed=0;
-            for(int i=0;i<DrivingSchool.Stages;i++)completed+=Book.CountAt(i,1);
-            return "已通过 "+completed+" / "+DrivingSchool.Count+"     ·     "+DrivingSchool.Lessons[Book.lesson].title;
+            return "标准 "+BookPasses(0)+" / "+AcademyBookSize+"     ·     大师 "+BookPasses(1)+" / "+AcademyBookSize+
+                "     ·     "+DrivingSchool.Code(Book.lesson)+"   "+DrivingSchool.Lessons[Book.lesson].title;
         }
         string MapDetail(int current){
+            if(current==CareerPlace)return "车手 Lv. "+pilot.team.Level(0)+"     /     已完赛 "+pilot.career.Completed+" 站     /     目标 "+pilot.career.Points+" / 45";
             var w=pilot.plan;
             return current switch{
                 0=>TrackNames[w.course]+"     /     "+EventNames[(int)w.mode],

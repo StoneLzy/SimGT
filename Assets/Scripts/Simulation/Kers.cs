@@ -7,7 +7,7 @@ namespace SimGT
     // The regulations cap energy between braking events. Flywheel capacity,
     // losses, control ramps and the initial charge are calibration choices.
     // On circuits without ACO zones use a continuous >1 g, >=1 s stop.
-    public struct Kers
+    public partial struct Kers
     {
         public const float Capacity=500000,MaxPower=160000,Threshold=120/3.6f;
         public const float ChargeEfficiency=.789f,DriveEfficiency=.908f;
@@ -16,9 +16,9 @@ namespace SimGT
         public const float Battery=3600000,MaxMGU=294000,MaxHub=1720;
         public bool lapLimited;
         public float allowance,exhaust;
-        public float Window=>lapLimited?Battery:Capacity;
-        public float Power=>lapLimited?MaxMGU:MaxPower;
-        public float LimitJ=>lapLimited?allowance:Capacity;
+        public float Window=>capacity>0?capacity:lapLimited?Battery:Capacity;
+        public float Power=>motor>0?motor:lapLimited?MaxMGU:MaxPower;
+        public float LimitJ=>lapLimited?allowance:Window;
         public float RemainingBudget=>Sat(1-delivered/LimitJ);
         public float energy,delivered,assist,recovered;
         public int zones;
@@ -26,6 +26,7 @@ namespace SimGT
         public float Available=>Min(LimitJ-delivered,energy*DriveEfficiency);
         public float Display=> (assist-recovered-exhaust)/1000;
         internal float brakingTime,demand;
+        float capacity,motor;
         public void Start(bool lap=false,float length=13629){
             this=default;
             lapLimited=lap;

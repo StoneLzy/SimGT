@@ -44,7 +44,7 @@ namespace SimGT
             response.Dispatch(pass,17,17,17);
             return true;
         }
-        public void Bind(Material film,bool wanted,float limit){
+        public void Bind(Material film,bool wanted,float limit,float diffuse=0){
             film.SetFloat("_Headroom",limit);
             film.SetFloat("_UseVolume",0);
             active=null;
@@ -53,7 +53,7 @@ namespace SimGT
                 if((!normal||!normal.IsCreated())&&!Generate(ref normal,1,250))return;
                 active=normal;
             }else{
-                float baseNits=Mathf.Max(80,HDROutputSettings.main.paperWhiteNits);
+                float baseNits=diffuse>0?diffuse:HdrLevels.SystemWhite;
                 if(!extended||!extended.IsCreated()||Mathf.Abs(upper-limit)>.002f||Mathf.Abs(white-baseNits)>.2f){
                     if(!Generate(ref extended,limit,baseNits))return;
                     upper=limit;white=baseNits;

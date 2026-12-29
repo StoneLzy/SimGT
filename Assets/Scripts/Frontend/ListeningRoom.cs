@@ -6,7 +6,15 @@ namespace SimGT
     public sealed partial class ClubGame
     {
         Texture2D transportTriangle;
+        // Use the same approved tile as the application icon. Holding a
+        // reference avoids a second resource, file read or texture upload.
+        [SerializeField] Texture2D soundtrackCover;
+        Texture2D PlayingCover=>music.External?music.Artwork:soundtrackCover;
+        static readonly Color recordNavy=VFX.Hex(0x0b173b);
+
         static readonly Color radioIce=VFX.Hex(0x8ed9ff),radioRose=VFX.Hex(0xff91a9);
+        const float RecordPeriod=20f;
+        float RecordAngle=>discTime*(360f/RecordPeriod);
         Color RadioAccent=>music.External?radioRose:radioIce;
         float discTime;
         int currentSong;
@@ -48,18 +56,31 @@ namespace SimGT
             Dot(cx,cy+1,size+1.5f,Shade(.84f));
             Dot(cx,cy,size,A(pearl,.63f));Dot(cx,cy,size-1.5f,ink);
             for(int j=1;j<=3;j++)Rim(cx-size+j*size*.121f,cy-size+j*size*.121f,2*size*(1-j*.121f),2*size*(1-j*.121f),size*(1-j*.121f),Snow(.122f));
-            if(music.Artwork){
+            var cover=PlayingCover;
+            if(cover){
+                bool club=!music.External;
+                float radius=size*(club?.784f:.733f);
+                if(club)Dot(cx,cy,radius,recordNavy);
+                float angle=RecordAngle;
                 var before=GUI.matrix;
-                GUIUtility.RotateAroundPivot(discTime*78f,new Vector2(x0+cx*unit,y0+cy*unit));
-                float radius=size*.733f;
-                Rounded(music.Artwork,cx-radius,cy-radius,radius*2,radius*2,radius,Color.white);
+                GUIUtility.RotateAroundPivot(angle,new Vector2(x0+cx*unit,y0+cy*unit));
+                Photo(cover,cx-radius,cy-radius,radius*2,radius*2,Color.white,radius);
                 GUI.matrix=before;
                 Rim(cx-radius,cy-radius,radius*2,radius*2,radius,Snow(.37f));
-                Dot(cx,cy,size*.08f,ink);Dot(cx,cy,1.28f,Snow(.68f));
+                if(club){
+                    float a=angle*Mathf.Deg2Rad;
+                    float ring=size*.884f;
+                    for(int i=0;i<5;i++){
+                        Dot(cx+Mathf.Cos(a)*ring,cy+Mathf.Sin(a)*ring,size*.036f,Snow(.84f-i*.155f));
+                        a-=.082f;
+                    }
+                }else{
+                    Dot(cx,cy,size*.08f,ink);Dot(cx,cy,1.28f,Snow(.68f));
+                }
                 return;
             }
             Dot(cx,cy,.486f*size,color);Dot(cx,cy,.156f*size,ink);
-            float u=discTime*2.73f;
+            float u=RecordAngle*Mathf.Deg2Rad;
             Dot(cx+Mathf.Cos(u)*size*.35f,cy+Mathf.Sin(u)*size*.35f,1.76f,Snow(.93f));
         }
         void PlayingMark(float x,float y,float h){
@@ -183,21 +204,21 @@ namespace SimGT
             float y=104-edgeY*.5f;
             if(page==Page.Run){
                 if(!hud||!started||race.time<1.22f||scoreboard||controls.rank)return;
-                bool mirror=rig.seeBehind&&pilot.mirror&&rig.RearView&&!controls.reverse&&!Lens.InCar();
-                y=(mirror?169:42)-edgeY*.624f;
+                y=(ShowRearFeed?169:42)-edgeY*.624f;
             }
             float x=721;
             float save=opacity;opacity=enter*exit;
             y-=(1-enter)*9;
             Panel(x,y,478,71,13,Shade(.824f));
             Panel(x+2,y+11,3,49,1.5f,RadioAccent);
-            if(music.Artwork)RecordMark(x+38,y+35,26);else PlayingMark(x+23,y+35,34);
+            if(PlayingCover)RecordMark(x+38,y+35,26);else PlayingMark(x+23,y+35,34);
             SongLine(music.Title,x+73,y+7,378,31,22,frost,true);
             SongLine(music.Artist,x+73,y+36,378,26,16,mistGrey,false);
             opacity=save;
         }
         void RadioClock(float dt){
-            if(music.Playing)discTime+=dt;
+            // Bound the clock on a whole turn so pausing and resuming retain phase.
+            if(music.Playing)discTime=Mathf.Repeat(discTime+dt,RecordPeriod);
             if(currentSong!=music.starts){currentSong=music.starts;titleAge=0;}
             if(titleAge>=4.55f)return;
             bool reserved=page==Page.Run&&(!started||race.time<1.22f||Player.lastSector>0&&race.time-Player.lastSplitAt<3.53f);

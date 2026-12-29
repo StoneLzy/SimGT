@@ -12,6 +12,7 @@ namespace SimGT
         readonly Light key;
         readonly CommandBuffer vergeShadows=new CommandBuffer{name="Bind venue shadows"};
         readonly Camera probe,mirror,rear;
+        internal PassingCars passing;
         readonly Material skyMat;
         readonly Photometry environment;
         internal readonly Atmosphere skyField;
@@ -87,6 +88,7 @@ namespace SimGT
         internal int ReceiverCount=>rays.ReceiverCount;
         internal int TraceLines=>rays.TraceLines;
         public void FocusCar(RoadCar car){
+            if(subject!=car)refreshRear=true;
             subject=car;
             rays.Focus(rayLeadTest??car,field,tracing?quality:0);
         }
@@ -157,6 +159,11 @@ namespace SimGT
             camera.cullingMask=VFX.AllMask;
             probe=Lens("Paint reflections");
             probe.cullingMask=VFX.SceneryMask;
+            // A distant detail can be smaller than a texel in a paint probe.
+            // Cull by distance from its common eye so the six faces agree.
+            var reaches=new float[32];
+            reaches[VFX.Fine]=96;reaches[VFX.Bark]=92;reaches[VFX.Compact]=152;
+            probe.layerCullSpherical=true;probe.layerCullDistances=reaches;
             probe.nearClipPlane=.071f;
             mirror=Lens("Planar reflections");
             rear=Lens("Interior mirror");
@@ -195,7 +202,8 @@ namespace SimGT
             camera.allowMSAA=quality>0;
             dirty=true;
         }
-        public void Conditions(int venue,Sky sky,DayPart part=DayPart.Noon)
+        internal SkyVariation outlook;
+        public void Conditions(int venue,Sky sky,DayPart part=DayPart.Noon,int skySerial=0)
         {
             bool tuner=venue==Scenery.TunerBay;
             studio=venue<0;gallery=venue==-2;Temperate=Tracks.Temperate(venue);weather=sky;
@@ -208,8 +216,9 @@ namespace SimGT
             bounce.Prepare(venue);
             bool dusk=!studio&&(sky==Sky.Sunset||part==DayPart.Dusk),wet=!studio&&Weather.StartWet(sky);
             var bearing=skyBearing=environment.Light(venue,sky,part);
-            horizon.Prepare(venue,sky,part);
-            Vector3 light=tuner?new Vector3(.587f,.867f,.272f):gallery?new Vector3(.33f,.493f,-.80f):studio?new Vector3(.281f,1,.363f):(Vector3)bearing;
+            outlook=new SkyVariation(venue,skySerial);
+            horizon.Prepare(venue,sky,part,outlook);
+            Vector3 light=tuner?new Vector3(.587f,.867f,.272f):gallery?DealerPhotography.Direction:studio?new Vector3(.281f,1,.363f):(Vector3)bearing;
             light.Normalize();
             key.transform.rotation=Quaternion.LookRotation(-light);
             Color sun=studio?new Color(.319f,.341f,.381f):wet?new Color(.168f,.188f,.234f):
@@ -221,9 +230,9 @@ namespace SimGT
             Color fog=studio?new Color(.221f,.232f,.25f,0):wet?new Color(.497f,.536f,.614f,.00414f):
                 dusk?new Color(.859f,.509f,.304f,.0011f):new Color(.598f,.749f,1.008f,.0007f);
             if(gallery){
-                sun=new Color(1.67f,1.491f,1.286f);
-                skyFill=new Color(.513f,.596f,.714f);
-                ground=new Color(.279f,.267f,.246f);
+                sun=DealerPhotography.Key;
+                skyFill=DealerPhotography.Sky;
+                ground=DealerPhotography.Bounce;
             }
             if(tuner){
                 // Warmer cross-key separates body contours from dark steel.
@@ -244,7 +253,7 @@ namespace SimGT
             film.exposure=studio?1.034f:wet?1.16f:dusk?1.02f:.807f;
             film.tint=wet?new Color(1.042f,1f,.95f):dusk?new Color(1.008f,1f,.977f):new Color(1.018f,1,.977f);
             film.bloom=tuner?.055f:gallery?.046f:studio?.081f:dusk?.131f:.066f;
-            film.vignette=tuner?.289f:gallery?.223f:studio?.429f:.247f;
+            film.vignette=tuner?.289f:gallery?.223f:studio?.429f:0;
             film.saturation=studio?1.034f:wet?.941f:1.029f;
             film.contrast=studio?.048f:.064f;
             film.rain=0;film.motion=0;film.aperture=0;
@@ -278,7 +287,9 @@ namespace SimGT
                 w.haze=Mathf.Max(.062f,w.haze-.232f*open);
                 w.ceiling+=1106*open;
             }
+            outlook.Apply(weather,ref w);
             climate=w;roadFilm=surfaceWater;
+            Shader.SetGlobalVector("_RainWind",new Vector4(w.rainMove.x,w.rainMove.z,w.rainDrift.x,w.rainDrift.z));
             darkness.Dim(w);
             if(Weather.MixedSky(weather))environment.Front(w.overcast);
             if(Weather.MixedSky(weather)||weather==Sky.Rain||weather==Sky.Storm)environment.Overcast(w);
@@ -318,6 +329,12 @@ namespace SimGT
             veil=Vector3.Scale(veil,Vector3.Lerp(Vector3.one,new Vector3(.883f,.991f,1.168f),w.blueHour*(1-w.overcast)));
             veil=Vector3.Lerp(veil,new Vector3(.0031f,.0042f,.00721f)+new Vector3(.0045f,.0037f,.00355f)*Shader.GetGlobalFloat("_SkyTown"),w.night);
             var scattered=Vector3.Scale(fill,new Vector3(.683f,.664f,.619f))*(1-.127f*w.heavy)*(1-.539f*w.night);
+            // The long wet path also receives some light from the city.
+            // It vanishes in a rural sky, and never changes asphalt albedo.
+            float city=Shader.GetGlobalFloat("_SkyTown")*w.night;
+            var returnLight=Shader.GetGlobalVector("_CloudReturn");
+            scattered+=new Vector3(.00337f*returnLight.x,.00309f*returnLight.y,
+                .00327f*returnLight.z)*city;
             veil=Vector3.Lerp(veil,scattered,rainAir);
             float density=.000294f+.000381f*w.haze+.00013f*w.evening+.00025f*w.night;
             density+=.00062f*w.shower+.00109f*w.heavy;
@@ -327,6 +344,9 @@ namespace SimGT
             // Calibrated to the old ordinary and heavy rain transmission.
             float strength=rainMist switch {0=>0,1=>.48f,2=>1,_=>1.53f};
             density+=strength*(.00212f*w.shower+.00211f*w.heavy+.0001f*w.shower*w.night);
+            // Condensed moisture changes the path length, not an extra
+            // full-screen layer. Honour the selected rain visibility preset.
+            density*=1+w.airMass*Mathf.Lerp(.259f,.166f,rainAir);
             Shader.SetGlobalVector("_Mist",new Vector4(veil.x,veil.y,veil.z,density));
             Shader.SetGlobalFloat("_RainAir",rainAir);
             // Calibrate the incident light before local adaptation. The
@@ -360,7 +380,14 @@ namespace SimGT
             drops.Trackside(climate);
             Capture(eye,Vector3.up,true,true);
         }
-        public void Behind(Vector3 p,Quaternion q){rearPos=p;rearRotation=q;seeBehind=true;}
+        internal Rect cabinPane;
+        bool refreshRear,rearOwn;
+        public void Behind(Vector3 p,Quaternion q,Rect pane=default,bool includeOwn=false){
+            refreshRear|=!seeBehind||rearOwn!=includeOwn;
+            rearOwn=includeOwn;
+            rearPos=p;rearRotation=q;seeBehind=true;
+            cabinPane=pane;
+        }
         public void Capture(Vector3 anchor,Vector3 normal,bool all=false,bool closeShot=false,bool chase=false)
         {
             if(refreshRoom){all=true;refreshRoom=false;}
@@ -466,8 +493,8 @@ namespace SimGT
             if(seeBehind&&passTest!="FreezeRear"){
                 bool cockpit=subject!=null&&subject.hull&&subject.Cockpit;
                 if(!feed)feed=RearTarget(quality>=2?704:480,quality>=2?172:116,"Mirror");
-                if(all||frame%2==0||quality==3){
-                    rear.cullingMask=VFX.SceneryMask|(1<<VFX.Cars);
+                if(all||refreshRear||frame%2==0||quality==3){
+                    rear.cullingMask=VFX.SceneryMask|(1<<VFX.Cars)|(rearOwn?1<<VFX.Own:0);
                     rear.fieldOfView=cockpit?19.7f:30f;
                     rear.targetTexture=feed;rear.aspect=(float)feed.width/feed.height;
                     rear.transform.SetPositionAndRotation(rearPos,rearRotation);
@@ -475,9 +502,10 @@ namespace SimGT
                 }
                 Shader.SetGlobalTexture("_RearImage",feed);
                 if(cockpit&&passTest!="FreezeSide"){
-                    SideView(-1,ref port,all);
-                    SideView(1,ref starboard,all);
+                    SideView(-1,ref port,all||refreshRear);
+                    SideView(1,ref starboard,all||refreshRear);
                 }
+                refreshRear=false;
             }
             if(FramePacer.measuring)ViewTrace.current.rear=Time.realtimeSinceStartupAsDouble;
             bool reflections=studio||planar&&roadFilm>.032f&&quality>0&&passTest!="Floor";
@@ -500,8 +528,9 @@ namespace SimGT
             if(FramePacer.measuring)ViewTrace.current.rays=Time.realtimeSinceStartupAsDouble;
             if(passTest!=null)camera.cullingMask&=~(passTest switch{
                 "Fleet"=>1<<VFX.Cars,"Bodies"=>VFX.CarMask,"Grass"=>VFX.SceneryMask,
-                "Walls"=>1<<VFX.Buildings,"Road"=>1<<VFX.Floor,_=>0});
+                "Walls"=>VFX.BuildingMask,"Road"=>1<<VFX.Floor,_=>0});
             if(!studio&&subject!=null&&subject.Cockpit)subject.GlassView(true,glassTest==1||glassTest==0&&subject.WetGlass);
+            passing?.Render(camera,PassingCars.Lens.Primary);
         }
         void ReflectSize(Camera lens,float footprint){
             if(!mirrorDetail||studio||field==null)return;
@@ -514,6 +543,7 @@ namespace SimGT
             try{
                 ReflectSize(rear,.95f);
                 Shader.EnableKeyword("SG_CAPTURE_VIEW");
+                passing?.Render(rear,PassingCars.Lens.Rear);
                 rear.Render();
             }finally{
                 Shader.DisableKeyword("SG_CAPTURE_VIEW");
@@ -543,8 +573,7 @@ namespace SimGT
             // space. A close pass therefore moves across the side window
             // at a different time from the central rear-view image.
             int index=side<0?0:1;
-            Vector3 local=subject.MirrorCentre;
-            local.x*=side;
+            if(!subject.mirrors.Side(side,out var local))return;
             var hull=subject.hull;
             Vector3 w=camera.WorldToViewportPoint(hull.TransformPoint(local));
             if(w.z<.01f||w.x<-.135f||w.x>1.135f||w.y<-.2f||w.y>1.2f)return;
@@ -579,7 +608,7 @@ namespace SimGT
             mirror.CopyFrom(camera);mirror.enabled=false;
             mirror.targetTexture=surface;
             mirror.depthTextureMode=DepthTextureMode.None;
-            mirror.cullingMask=(1<<VFX.Buildings)|VFX.CarMask;
+            mirror.cullingMask=VFX.BuildingMask|VFX.CarMask;
             mirror.allowMSAA=false;
             float subjectDistance=Vector3.Distance(camera.transform.position,p);
             mirror.farClipPlane=studio?48:Mathf.Max(114f,subjectDistance+76f);
@@ -619,6 +648,7 @@ namespace SimGT
                 // visible footprint is smaller than the planar buffer.
                 ReflectSize(mirror,.527f);
                 Shader.EnableKeyword("SG_PLANE_VIEW");
+                passing?.Render(mirror,PassingCars.Lens.Water);
                 GL.invertCulling=!inv;mirror.Render();
             }
             finally{

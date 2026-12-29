@@ -17,7 +17,11 @@ Shader "SimGT/Reference car"
         Tags {"Queue"="Transparent" "RenderType"="Transparent" "DisableBatching"="True" "IgnoreProjector"="True"}
         Pass
         {
-            Blend SrcAlpha OneMinusSrcAlpha
+            // A drawn coach pixel is translucent and has no Z of its
+            // own. Zero the spare scene alpha *only* where geometry
+            // contributes. Sky and road use positive coverage, rain uses
+            // negative coverage. Do not draw an enclosing proxy quad.
+            Blend SrcAlpha OneMinusSrcAlpha, Zero Zero
             ZWrite Off ZTest LEqual Cull Back
             CGPROGRAM
             #pragma target 3.5
@@ -38,7 +42,10 @@ Shader "SimGT/Reference car"
                 Surface o;
                 sgWings(position,normal);
                 o.clipPos=UnityObjectToClipPos(position);
-                o.normal=UnityObjectToWorldNormal(normal);
+                // Zero-length normals on thin trim must not poison HDR,
+                // the glare pyramid or the following frames of history.
+                float3 wn=mul(normal,(float3x3)unity_WorldToObject);
+                o.normal=wn*rsqrt(max(1e-12,dot(wn,wn)));
                 o.toEye=_WorldSpaceCameraPos-mul(unity_ObjectToWorld,position).xyz;
                 o.localZ=position.z;
                 return o;
@@ -50,7 +57,8 @@ Shader "SimGT/Reference car"
                 if(_EnvPass>.5||_ReflectPass>.5)discard;
                 float range=length(i.toEye);
                 float3 eye=i.toEye/max(.001,range);
-                float3 n=normalize(i.normal);
+                float len2=dot(i.normal,i.normal);
+                float3 n=len2>1.e-8?i.normal*rsqrt(max(1.e-8,len2)):float3(0,1,0);
                 float night=saturate(_RainState.z);
                 float farFade=smoothstep(58.,155.,range);
                 float grazing=1.-saturate(abs(dot(eye,n)));
@@ -94,7 +102,9 @@ Shader "SimGT/Reference car"
                 // transmission once: the road behind already carries airlight.
                 float coverage=smoothstep(.67,3.45,range)*(1.-.32*farFade);
                 float air=exp2(-1.25*range*max(.0,_Mist.w));
-                return half4(c,_Alpha*a*coverage*air);
+                float alpha=saturate(_Alpha*a*coverage*air);
+                clip(alpha-.00098);
+                return half4(clamp(c,0.,4.),alpha);
             }
             ENDCG
         }

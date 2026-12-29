@@ -34,7 +34,7 @@ partial class Probe
         Session Make(Discipline mode=Discipline.Free)=>new Session(track,Setup.Factory(5),new Assists(),mode,Sky.Day,4,3,entries:1,freeConsumption:true);
         var ss=Make();
         for(int i=0;i<240*10;i++)ss.StepOnce(new Command{throttle=.85f});
-        Check(!ss.constantSupplies&&ss.player.car.Stored<Vehicle.Tank&&ss.player.car.Wear>0,"optional fuel and tyre consumption");
+        Check(!ss.constantSupplies&&ss.player.car.Stored<ss.player.car.Capacity&&ss.player.car.Wear>0,"optional fuel and tyre consumption");
         foreach(var mode in new[]{Discipline.Free,Discipline.TimeTrial,Discipline.Sprint}){
             foreach(var incident in new[]{Invalid.None,Invalid.Contact,Invalid.Barrier,Invalid.Limits,Invalid.Reset,Invalid.Service}){
                 var s=Make(mode);
@@ -44,13 +44,18 @@ partial class Probe
                 for(int i=0;i<40&&e.completed==1;i++)s.StepOnce(default);
                 string label=mode+"/"+incident;
                 Check(e.completed==2&&e.previous==incident&&e.invalid==Invalid.None&&e.last>61,"retained lap "+label);
-                Check(e.lastEligible==(incident!=Invalid.Reset&&incident!=Invalid.Service)&&
-                    e.best>0==(incident==Invalid.None)&&e.markedBest>0==Entrant.Incident(incident),"independent records "+label);
+                Check(e.lastEligible&&e.best>0==(incident==Invalid.None)&&
+                    e.markedBest>0==(incident!=Invalid.None),"independent records "+label);
                 e.sector=2;e.car.Reset(3*track.length-1,0,24);
                 e.Mark(Invalid.Limits);e.Mark(Invalid.Reset);
-                float best=e.markedBest;
+                float best=e.best;
                 for(int i=0;i<40&&e.completed==2;i++)s.StepOnce(default);
-                Check(!e.lastEligible&&e.markedBest==best,"rescue after excursion excluded "+label);
+                Check(e.lastEligible&&e.previous==Invalid.Limits&&e.markedBest==e.last&&e.best==best,"rescue after excursion "+label);
+                e.sector=2;e.car.Reset(4*track.length-1,0,24);e.lapStart-=75;
+                e.Mark(Invalid.Service);e.Mark(Invalid.Contact);
+                float marked=e.markedBest;
+                for(int i=0;i<40&&e.completed==3;i++)s.StepOnce(default);
+                Check(e.previous==Invalid.Service&&e.markedBest==marked&&e.best==best,"slower out-lap preserved "+label);
             }
         }
         Console.WriteLine($"Longest free run {longest:F2} s, electric vehicle {ev}");

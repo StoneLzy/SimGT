@@ -53,13 +53,50 @@ partial class Probe
         }
         Complete();
     }
+    static void TankChecks(){
+        foreach(var item in new[]{("FD",76),("R35",71),("Abarth",35),("City",0),("Hako",100),
+            ("E30",62),("Hybrid",62),("LMS",120),("Altezza",60),("Evo3",50),("Evo9",55),("Evo9Wide",55),("EvoX",55)})
+            Check(Model.All.Single(m=>m.file==item.Item1).FuelLitres==item.Item2,"reference tank "+item.Item1);
+        for(int id=0;id<Model.All.Length;id++){
+            var v=New(id);var m=v.spec.model;
+            int capacity=m.Electric?100:m.FuelLitres;
+            Check(capacity>0&&m.Electric==(m.FuelLitres==0)&&v.Capacity==capacity,"capacity "+m.file);
+            Check(v.Stored==capacity&&v.Remaining==1&&v.fuel==m.FuelLitres,"full grid "+m.file);
+            Check(Abs(v.Mass-v.spec.mass-.741f*m.FuelLitres)<.001f,"full mass "+m.file);
+            if(!m.Electric){
+                for(int i=0;i<240;i++)v.Tick(default);
+                if(m.eCVT)Check(v.rpm==0&&v.Stored==capacity,"automatic petrol stop "+m.file);
+                else Check(Abs((capacity-v.Stored)-.00029f)<.00002f,"idle consumption "+m.file);
+            }
+            v.ServiceEnergy(capacity*.375f);
+            v.Reset(500,0,0);
+            Check(Abs(v.Remaining-.375f)<.00001f&&Abs(v.Stored-capacity*.375f)<.0001f,"reset retains supply "+m.file);
+            Check(Abs(v.Mass-v.spec.mass-.741f*m.FuelLitres*.375f)<.001f,"part load mass "+m.file);
+            v.ServiceEnergy(0);
+            Check(v.Stored==0&&v.Mass==v.spec.mass&&v.Remaining==0,"empty "+m.file);
+            v.ServiceEnergy(capacity+20);
+            Check(v.Stored==capacity&&v.Remaining==1,"cap overfill "+m.file);
+            v.ServiceEnergy(1);v.ServiceEnergy();
+            Check(v.Stored==capacity&&v.Remaining==1,"refill "+m.file);
+        }
+        var s=new Session(Course("TC"),Setup.Factory(5),new Assists(),Discipline.Sprint,Sky.Day,4,3,
+            entries:8,initialEnergy:11,directing:true);
+        Check(s.player.car.Stored==11&&s.field.Length==8,"part-load directed grid");
+        foreach(var e in s.field){
+            int max=e.car.spec.model.EnergyCapacity;
+            Check(e.energyOrder==max&&e.energyAtStart==e.car.Stored&&
+                (e==s.player||e.car.Stored==max),"entrant supply "+e.car.spec.model.file);
+        }
+        Console.WriteLine($"Energy capacities: {Model.All.Length} cars, {Model.All.Select(m=>m.FuelLitres).Where(n=>n>0).Distinct().Count()} tank sizes");
+    }
     static void FuelService(){
         passed=failed=0;
-        foreach(int id in new[]{5,23,17}){
+        TankChecks();
+        foreach(int id in new[]{5,23,17,32}){
             var road=Course("TC");
             bool electric=Model.All[id].Electric;
             int energy=electric?48:13;
-            foreach(int amount in new[]{0,9,100})foreach(int type in new[]{0,1,2}){
+            foreach(int amount in new[]{0,9,Model.All[id].EnergyCapacity})foreach(int type in new[]{0,1,2}){
                 if(type==1&&amount==0||type==2&&amount<9)continue;
                 var s=new Session(road,Setup.Factory(id),new Assists(),Discipline.TimeTrial,Sky.Day,1,2,true,1,initialEnergy:energy);
                 var p=s.player;var v=p.car;

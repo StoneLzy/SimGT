@@ -16,6 +16,9 @@ namespace SimGT
         public float clock,cloud,shower,haze,evening,altitude,windX,windZ,ceiling,thickness,water,overcast;
         public float heavy,night,blueHour,azimuth,rainfall,localHour,flood;
         public DayPart period;
+        // Optical quantities, independent of the racing surface programme.
+        internal float deckShade,airMass,skyWarmth;
+        internal V2 rainMove,rainDrift;
         public static bool Evolving(Sky sky)=>sky==Sky.Clearing||sky==Sky.Showers||sky==Sky.Dynamic;
         public static bool MixedSky(Sky sky)=>sky==Sky.Cloudy||Evolving(sky);
         public static bool WetWeekend(Sky sky)=>sky==Sky.Rain||sky==Sky.Storm||Evolving(sky);

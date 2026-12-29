@@ -4,56 +4,49 @@
 </h1>
 
 <p align="center">
-  <strong>56 款车　·　13 条赛道　·　16 项锦标赛　·　50 项驾照挑战</strong>
+  <strong>67 款车　·　16 条赛道布局　·　100 项驾照挑战　·　15 站指挥生涯</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.1.0"><strong>稳定版 v2.1.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/tag/v2.2.0-beta"><strong>单机与联机 v2.2.0 Beta</strong></a>&ensp;·&ensp;<a href="Docs/Combined.md">联机指南</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>
+  <a href="https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0"><strong>下载 v3.0.0</strong></a>&ensp;·&ensp;<a href="https://github.com/StoneLzy/SimGT/releases/download/v3.0.0/SimGT-v3.0.0-Preview-480p.mp4">实机预告</a>&ensp;·&ensp;<a href="Docs/Release.md">更新记录</a>&ensp;·&ensp;<a href="Docs/Combined.md">联机指南</a>&ensp;·&ensp;<a href="Docs/Development.md">开发指南</a>
 </p>
 
-SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在富士练漂移，跟随幽灵车找出一圈里丢掉的半秒，也可以坐上指挥席，为一场天气多变的 GT 比赛安排进站。
+SimGT 是一款用 Unity 制作的场地赛车游戏。在纽博格林北环追赶自己的最佳圈，在东京的雨夜判断换胎时机，或是坐上指挥席，带车手从第一场比赛走到耐力赛的终点。
 
 <p align="center">
   <a href="Docs/Media/Light/Nordschleife-v3.0.0.jpg"><img src="Docs/Media/Light/Nordschleife-v3.0.0.jpg" width="49%" alt="纽博格林北环，车群并排入弯"></a>
   <a href="Docs/Media/Light/FujiDuo-2.1-F0343.png"><img src="Docs/Media/Light/FujiDuo-2.1-F0343.png" width="49%" alt="富士高速赛道，白色 AE86 与黄色 RX-7 在黄昏双车漂移"></a>
 </p>
-<p align="center"><sub>纽博格林北环 · v3.0.0 预览　 / 　<a href="https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Preview-480p.mp4">富士双车漂移 · v2.1.0 预告片</a></sub></p>
+
+## v3.0.0 · 纽博格林与指挥生涯
+
+- **一座赛车场，三条路线。** 先在 5.148 公里的 GP 赛道找刹车点，再挑战 20.832 公里的北环。24 小时赛布局把两段接成 25.378 公里的一圈。
+- **从车手换到指挥席。** 在五个阶段的 15 场比赛中培养车手。出发前查看建议用胎，比赛中决定追击、守位和进站时机。
+- **从第一个弯到完整一圈。** 标准与大师驾照各 50 项。先看示范，再跟随基准幽灵练习，或打开幽灵通行，与朋友并排练走线。
+- **车库新成员。** 四款 Lancer Evolution、两款初代 Fairlady Z、Autozam AZ-1、Prius 和三款耐力赛车加入阵容。改装车商店另有 Altezza「咬地鲨」，296 GT3 增加 69 号车队涂装。
 
 ## 下载安装
 
-**和朋友一起玩**　下载 [v2.2.0 Beta 预发布版](https://github.com/StoneLzy/SimGT/releases/tag/v2.2.0-beta)，所有人使用同一版。单机和联机共用一个程序，首次启动优先读取稳定版的车库，进度另存。详见[安装和组队指南](Docs/Combined.md)。
-
-**单机版 v2.1.0** 请下载下方对应平台的两份文件。 运行游戏无需安装 Unity 或 Blender。想核对下载是否完整，可以查看 [SHA-256 校验值](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SHA256SUMS.txt)。
+从[发布页](https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0)选择你所用平台的两个分卷，确保版本一致。运行游戏无需安装 Unity 或 Blender。想核对下载是否完整，可使用该版本附件中的 `SHA256SUMS.txt`。以下是 v3.0.0（内部版本 4.4.1）的安装方法。
 
 ### Windows x64
 
-[① 程序包 · Player.zip](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Windows-x64-Player.zip)　＋　[② 数据包 · Data.zip](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-Windows-x64-Data.zip)
-
-1. 把两个 ZIP 分别解压到**同一个空目录**，合并同名的 `SimGT` 文件夹。
-2. 打开 `SimGT` 文件夹，保持 `SimGT_Data`、`MonoBleedingEdge` 和各运行库的位置不变，运行 `SimGT.exe`。
-
-如果解压工具自动创建了两个外层文件夹，把数据包中的 `SimGT_Data` 合并到 `SimGT.exe` 旁边的同名目录即可。
+1. 下载 `SimGT-v3.0.0-Windows-x64-Player.zip` 和 `SimGT-v3.0.0-Windows-x64-Data.zip`。
+2. 把两个 ZIP 解压到同一个空目录，合并同名的 `Combined` 文件夹。确认 `SimGT-Combined.exe` 和 `SimGT-Combined_Data` 并排放置。
+3. 运行 `Combined/SimGT-Combined.exe`。
 
 ### macOS · Apple Silicon
 
-[① 安装镜像 · .dmg](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-macOS-arm64.dmg)　＋　[② 第二卷 · .002.dmgpart](https://github.com/StoneLzy/SimGT/releases/download/v2.1.0/SimGT-v2.1.0-macOS-arm64.002.dmgpart)
+1. 下载 `SimGT-v3.0.0-macOS-arm64.dmg` 和 `SimGT-v3.0.0-macOS-arm64.002.dmgpart`，保留原名放进同一个文件夹。
+2. 双击 `.dmg`，第二卷会自动读取。将 SimGT 拖入「应用程序」。
 
-1. 把两卷放进同一个文件夹，保留下载时的文件名。
-2. 双击 `.dmg`，将 SimGT 拖入「应用程序」。第二卷会自动读取。
+建议使用 macOS 13 或更高版本。应用采用本地签名，未经 Apple 公证。Mac 版还可以控制本机「音乐」App 播放 Apple Music。
 
-建议使用 macOS 13 或更高版本。应用采用本地签名，未经 Apple 公证。Mac 版可选用本机的「音乐」App 播放和控制 Apple Music。
-
-> 稳定版 v2.1.0 对应内部版本 4.2.0。下文的联机功能需要 v2.2.0 Beta。旧版 [Online v0.1.0](https://github.com/StoneLzy/SimGT/releases/tag/online-v0.1.0) 仅供旧客户端互联。
-
-## v2.2.0 Beta 更新
-
-- 单机与联机共用一个程序，首页保留独立的赛事中心和联机大厅。冲刺赛、自由练习和四站锦标赛都能设置组别与 PP 范围。
-- 可以使用车库里的改装与涂装，也可以免费借用符合规则的原厂车。赛事选车图会随车辆外观更新。
-- 改善客机在坡道上的垂直抖动。仪表分开显示常规制动和手刹，键盘可以对调 S 和空格。
+首次建立本版存档时，优先导入 v2.2.0 Beta 进度，其次查找 v2.1.0 单机进度。原存档保留，新进度单独保存。联机请与朋友使用相同的游戏版本。
 
 ## 从第一圈开始
 
-**先找刹车点。** 在「驾照学院」从起步和制动练到整圈考核。五个等级各有十项挑战，跑完可以查看分段差距。熟悉基本操作后，在「赛事中心」选筑波的计时挑战，从最后一个弯开始准备飞驰圈。每条赛道都有低、中、高三档基准幽灵。
+**先找刹车点。** 在「驾照学院」从起步和制动练到整圈考核。标准和大师两册各有五级，每级十项。跑完可以查看分段差距，或[查阅完整课程](Docs/Tests/Catalogue.csv)。熟悉基本操作后，在「赛事中心」选筑波的计时挑战，从最后一个弯开始准备飞驰圈。每条赛道都有低、中、高三档基准幽灵。
 
 **再试一次不同的调校。** 去「改装车商店」切换原厂与改装版，先免费试驾再决定是否购入。喜欢自己动手，可以在「改装工坊」从建议方案出发，调整轮胎、宽体、车高和外倾角。过大的负外倾会牺牲直线制动和出弯牵引。车牌在「车手资料」里设置。
 
@@ -64,7 +57,7 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 
 **用 AE86 练漂移。** 在「改装车商店 → 漂移工房」试驾「赤松短轴」。这辆 AE86 已装好漂移胎，适合练习二挡小半径弯。转向时轻点手刹，车尾滑出后松开手刹，反打方向，用油门控制角度。想反复练同一个弯，可以开自己的车进入「自由模式」，不限圈数和时间。
 
-**坐上车队指挥席。** 进入冲刺赛或锦标赛，在发车设定中选择「车队指挥」。B-Spec 模式下，车手负责驾驶，你来决定追击、超车、防守和进站的时机。国际 GT 邀请赛从蒙扎出发，第三站在斯帕迎战动态天气，最后一站在亚斯码头跑过昼夜交替。
+**坐上车队指挥席。** 从主页进入「指挥生涯」，也可以在单机冲刺赛或锦标赛的发车设定中选择「车队指挥」。B-Spec 模式下，车手负责驾驶，你来决定追击、超车、防守和进站的时机。国际 GT 邀请赛从蒙扎出发，第三站在斯帕迎战动态天气，最后一站在亚斯码头跑过昼夜交替。
 
 <p>
   <img src="Docs/Media/Light/TeamRadio.jpg" alt="B-Spec 车队指挥模式下向车手下达超车指令" width="49%">
@@ -82,29 +75,30 @@ SimGT 是一款用 Unity 制作的场地赛车游戏。你可以开着 AE86 在�
 
 再把东京调成[雨夜](Docs/Media/Light/TokyoStorm.png)。右下角的天气预报告诉你未来 30、60、120 秒的雨势，「路面积水」显示车轮下的实际水量。雨停后路面还要一段时间才会干，可以结合积水和「建议用胎」决定哪一圈进站换回干胎。
 
-## 联机大厅 · v2.2.0 Beta
+## 联机大厅
 
 在「车手资料」设置昵称。房主选择冲刺赛、自由练习或四站锦标赛，设定车型组别、PP 范围和用车规则，再选车、创建房间和分享邀请。朋友点击「加入房间」，粘贴邀请后选车并准备。每场支持 2 至 4 名玩家，另可添加最多 4 名 AI。
 
-发车后，视野内的近车上方会显示车手名。可在「设置 → 视角与赛道」分别调整单机和联机名牌。房间码连接依赖 Unity 中继，玩家无需注册 Unity 账号，也可以使用[局域网或 Tailscale](Docs/DirectNetworks.md)。
+发车后，视野内的近车上方会显示名次和车手名。可在「设置 → 视角与赛道」分别调整单机和联机名牌。房间码连接依赖 Unity 中继，玩家无需注册 Unity 账号，也可以使用[局域网或 Tailscale](Docs/DirectNetworks.md)。
 
 ## 操作速查
 
 - **菜单与发车**　方向键或十字键移动，键盘 `Q / E` 或手柄 `LB / RB` 切换标签。在发车设定中按 `Enter` 或手柄 `X` 快速发车。
-- **键盘驾驶**　`W / S` 加速和制动，`A / D` 转向，`E / Q` 升降挡，空格拉手刹。Beta 可在「按键与操作」互换 S 和空格。`C` 切换镜头，`L` 开关近光灯。移动鼠标环顾，`Z` 回正。
+- **键盘驾驶**　`W / S` 加速和制动，`A / D` 转向，`E / Q` 升降挡，空格拉手刹。可在「按键与操作」互换 S 和空格。`C` 切换镜头，`L` 开关近光灯。移动鼠标环顾，`Z` 回正。
 - **Xbox 手柄**　左摇杆转向，`RT / LT` 线性加速和制动，`RB / LB` 升降挡，`A` 拉手刹。`Y` 切换镜头，右摇杆环顾，按下回正。
-- **驾驶辅助**　在「设置 → 驾驶辅助」选择「均衡」起步，再分别调整弯道转向、入弯减速、辅助线和制动区提示。驾照考核会暂停弯道转向与减速辅助。
+- **驾驶辅助**　在「设置 → 驾驶辅助」选择「均衡」起步，再分别调整弯道转向、入弯减速、辅助线、制动区和过弯标记。驾照考核会暂停弯道转向与减速辅助。
 - **天气与进站**　按 `M` 或手柄 `L3 + ↓` 调整天气雷达范围。直接驶入维修区，换胎期间仍可取消加油，开始加油后也可提前停止。
 - **即时回放**　按 `Esc` 或手柄 `Menu` 打开暂停菜单，选择「即时回放」。
 
 ## 从源码构建
 
-在首次用 Unity **6000.6.0f1** 打开项目前，从仓库根目录执行以下命令。脚本会下载单机版 v2.1.0 的模型包和环境包，核对每个文件的校验值，保留已经修改过的本地文件。
+需要 Unity **6000.6.0f1**。解压 `SimGT-v3.0.0-Source.zip`，把同一版的 `Unity-Models.tar.gz` 与 `Unity-Environment.tar.gz` 两个资源包保留完整文件名，放进同一个目录。首次打开 Unity 前，在工程根目录执行以下命令。
 
 ```sh
-python3 Tools/restore.py
+python3 Tools/restore.py --from-dir /path/to/packs
+python3 Tools/restore.py --check
 ```
 
-Windows 也可使用 `py -3 Tools/restore.py`。资源恢复后打开 `Assets/Scenes/Club.unity`，要生成合并版，从 **SimGT → Build Combined** 选择目标平台。离线恢复、命令行构建和目录说明见[开发指南](Docs/Development.md)。
+将 `/path/to/packs` 换成两个资源包所在目录。Windows 可使用 `py -3`。资源恢复后打开 `Assets/Scenes/Club.unity`，从 **SimGT → Build Combined** 选择平台。标签公开后也可用 `python3 Tools/restore.py` 自动下载。更多构建选项见[开发指南](Docs/Development.md)。
 
 SimGT 是独立制作的非商业项目。车型、商标和第三方素材的权利与许可见[署名与许可](NOTICE.md)和[素材来源](Docs/Sources.md)。

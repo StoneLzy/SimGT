@@ -12,6 +12,9 @@ namespace SimGT
         public readonly int region;
         public readonly int featured;
         public readonly bool byClass;
+        // The garage also holds builds sold exclusively by a tuner.
+        readonly bool[] matches=new bool[Model.All.Length];
+        public bool Matches(int id)=>(uint)id<(uint)matches.Length&&matches[id];
         public StockShelf(string title,string subtitle,string country,int region,
             bool byClass,Predicate<Model> includes,string hero=null){
             this.title=title;this.subtitle=subtitle;this.country=country;
@@ -21,6 +24,8 @@ namespace SimGT
             for(int i=0;i<Model.All.Length;i++){
                 var model=Model.All[i];
                 if(!includes(model))continue;
+                matches[i]=true;
+                if(model.TunerOnly)continue;
                 list.Add(i);
                 if(model.file==hero)pick=i;
             }
@@ -46,7 +51,8 @@ namespace SimGT
             var local=new (string make,string name,string code,int region,string featured)[]{
                 ("EUNOS","日本","JP",0,null),("HONDA","日本","JP",0,"NSX"),
                 ("LEXUS","日本","JP",0,"LC500"),
-                ("MAZDA","日本","JP",0,"FD"),("NISSAN","日本","JP",0,"R34"),
+                ("MAZDA","日本","JP",0,"FD"),("MITSUBISHI","日本","JP",0,"Evo9"),
+                ("NISSAN","日本","JP",0,"R34"),
                 ("SUZUKI","日本","JP",0,null),("TOYOTA","日本","JP",0,"Trueno"),
                 ("ABARTH","意大利","IT",1,null),("AUDI","德国","DE",1,"R8"),
                 ("AUSTIN","英国","GB",1,null),("BMW","德国","DE",1,"E30"),
@@ -73,12 +79,12 @@ namespace SimGT
                     m=>makes.Contains(m.make),i==0?"R35":i==1?"GT1":"Mustang"));
                 shelves[i]=list.ToArray();
             }
-            for(int i=0;i<membership.Length;i++)if(membership[i]!=1)
+            for(int i=0;i<membership.Length;i++)if(membership[i]!=(Model.All[i].TunerOnly?0:1))
                 throw new InvalidOperationException("Please assign exactly one dealer to "+Model.All[i].file);
             return shelves;
         }
         public static int RegionOf(int model){
-            for(int i=0;i<brands.Length;i++)if(brands[i][0].Includes(model))return i;
+            for(int i=0;i<brands.Length;i++)if(brands[i][0].Matches(model))return i;
             return 0;
         }
         // Classic is also a period filter. An AE86 is both a classic

@@ -7,7 +7,15 @@ partial class Probe
     public static Road Course(string code)=>new Road(File.ReadAllBytes($"Assets/Resources/Courses/{code}.bytes"),code,File.ReadAllBytes($"Assets/Resources/Courses/{code}Drain.bytes"),File.ReadAllBytes($"Assets/Resources/Courses/{code}Space.bytes"));
     public static void Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="wake"){CheckWake();return;}
+        if(args.Length>0&&args[0]=="outlook"){CheckOutlook();return;}
+        if(args.Length>0&&args[0]=="corners"){CheckCorners();return;}
+        if(args.Length>0&&args[0]=="pacewindow"){PaceWindow(args);return;}
+        if(args.Length>0&&args[0]=="chase"){CheckFollow();return;}
+        if(args.Length>0&&args[0]=="strategy"){StrategyChecks();return;}
         if(args.Length>0&&args[0]=="drift"){DriftLab(args);return;}
+        if(args.Length>0&&args[0]=="positions"){PositionChecks();return;}
+        if(args.Length>0&&args[0]=="equalgrid"){EqualGrid(args);return;}
         if(args.Length>0&&args[0]=="levels"){LevelTest(args);return;}
         if(args.Length>0&&args[0]=="weekends"){WeekendTest(args);return;}
         if(args.Length>0&&args[0]=="workshop"){ClubBuilds();return;}
@@ -23,6 +31,7 @@ partial class Probe
         if(args.Length>0&&args[0]=="linkage"){LampGeometry();return;}
         if(args.Length>0&&args[0]=="rotors"){Rotors();return;}
         if(args.Length>0&&args[0]=="pitaccess"){PitAccess();return;}
+        if(args.Length>0&&args[0]=="pitspeed"){PitApproach();return;}
         if(args.Length>0&&args[0]=="service"){FuelService();return;}
         if(args.Length>0&&args[0]=="cups"){Cups(args);return;}
         if(args.Length>0&&args[0]=="trace"){Trace(args);return;}
@@ -35,6 +44,7 @@ partial class Probe
         if(args.Length>0&&args[0]=="free"){FreePractice(args);return;}
         if(args.Length>0&&args[0]=="careers"){CareerLab();return;}
         if(args.Length>0&&args[0]=="team"){RadioLab();return;}
+        if(args.Length>0&&args[0]=="pitwall"){PitWallLab();return;}
         if(args.Length>0&&args[0]=="battle"){Battles(args);return;}
         if(args.Length>0&&(args[0]=="duels"||args[0]=="traffic")){
             if(args[0]=="traffic"&&args.Length>4)Traffic(args);

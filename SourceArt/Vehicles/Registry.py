@@ -398,3 +398,83 @@ cars.update({
         68900,0xc4171d,'Toyota · Supra RZ, Japan, May 2019',
         'https://toyota.jp/pages/contents/carlineup/archive/supra/2019-05/pdf/supra_main_s_201905.pdf'),
 })
+
+# Road versions are Japanese-market references. The IX wide-body is a separate
+# workshop chassis. Its track, arches, body envelope and tyres follow the GLB.
+cars.update({
+    'Evo3':RoadSpec(('MITSUBISHI','Lancer Evolution III GSR','CE9A',1995,'4G63   2.0 L   I4  T','AWD',4),
+        (4310,1695,1420,2510,1465,1470,313,313,205,205),
+        (1260,270,308.9,3000,6250,7500),(.504,.591,.685,.039,1.79,.261,.228),
+        (5.358,3.166,2.750,1.684,1.160,.862,.617),
+        (720,97,1350,141,2050,194,2600,265,3700,308,4520,307,5350,305,5800,304,6710,270,7300,226,7600,201,8000,124),
+        34900,0xf1eedf,'Lancer GSR Evolution III, February 1995',
+        'https://gazoo.com/catalog/maker/MITSUBISHI/LANCER/199110/4005896/'),
+    'Evo9':RoadSpec(('MITSUBISHI','Lancer Evolution IX MR','CT9A',2006,'4G63 MIVEC   2.0 L   I4  T','AWD',4),
+        (4490,1770,1440,2625,1515,1515,322,322,235,235),
+        (1420,280,400,3000,6500,7600),(.501,.589,.717,.088,1.91,.165,.193),
+        (4.583,2.926,2.909,1.944,1.434,1.100,.868,.693),
+        (730,102,1500,156,2100,255,2550,346,3400,395,4000,391,4600,374,5100,359,5650,341,6050,322,6850,279,7450,236,7650,204,8050,143),
+        52500,0xfaad17,'Lancer GSR Evolution IX MR, August 2006',
+        'https://gazoo.com/catalog/maker/MITSUBISHI/LANCER/200102/10035874/'),
+    'EvoX':RoadSpec(('MITSUBISHI','Lancer Evolution Final Edition','CZ4A',2015,'4B11   2.0 L   I4  T','AWD',4),
+        (4495,1810,1480,2650,1545,1545,327,327,245,245),
+        (1530,313,429,3500,6500,7400),(.512,.579,.746,.078,1.84,.133,.187),
+        (4.687,2.892,2.857,1.950,1.444,1.096,.761),
+        (740,109,1480,178,2060,253,2630,370,3080,407,3900,423,4360,410,4900,395,5470,378,5880,363,6100,353,6850,303,7200,270,7550,211,7950,130),
+        57900,0xcb1017,'Lancer Evolution Final Edition, August 2015',
+        'https://www.goo-net.com/catalog/MITSUBISHI/LANCER/10096712/'),
+})
+ix=cars['Evo9']
+cars['Evo9Wide']=ix._replace(identity=('MITSUBISHI','Lancer Evolution IX Widebody','CT9A W',2006,*ix.identity[4:]),
+    size=(4640,2020,1375,2625,1570,1750,304,304,265,275),
+    power=(1436,*ix.power[1:]),chassis=(.465,.579,.816,.317,2.16,.181,.173),
+    price=64700,colour=0x134db6,ref='Evo IX, custom wide-body conversion. SimGT estimates.')
+
+# Private workshop. Power for the newer prototypes and Prius is the combined
+# system target. Do not add an uncapped electric bonus to the rated output.
+# Race trim and final drives are simulation choices, not homologation data.
+cars.update({
+    'Mazda787B':RoadSpec(('MAZDA','787B','R26B',1991,'R26B   2.6 L   4 ROTOR  NA','MR',4),
+        (4782,1994,1003,2662,1534,1504,320,355,300,355),
+        (839,700,608,6500,9000,9600),(.326,.432,.836,2.064,3.12,0,.163),
+        (3.758,2.788,2.69,1.873,1.418,1.131,.934),
+        (840,177,1710,260,2700,328,3850,414,4810,525,5650,587,6100,601,6930,606,7750,589,8540,563,9400,492,9700,388,10300,235),
+        1580000,0xff670d,'Mazda, Le Mans 1991 win, R26B','https://www.mazda.com/en/experience/mspr/motorsports/lemans/mazda787b/'),
+    'Ferrari499P':RoadSpec(('FERRARI','499P','LMH',2024,'F163   3.0 L   V6  TT HYBRID','AWD',6),
+        (5073,2000,1055,3148,1607,1621,355,355,310,340),
+        (1030,680,760,4850,7400,8150),(.327,.460,.827,3.04,3.42,.105,.05),
+        (3.7,2.872,2.805,2.145,1.688,1.344,1.112,.927,.788),
+        (810,178,1720,254,2300,399,3050,552,3610,659,4070,722,5450,752,6000,738,6600,710,7100,672,7700,614,8150,542,8620,362),
+        1770000,0xf00612,'FIA WEC, Ferrari Hypercar, simulated 500 kW envelope','https://www.fiawec.com/en/news/the-ferrari-499p/7470'),
+    'Porsche963':RoadSpec(('PORSCHE','963','LMDh',2023,'9RD   4.6 L   V8  TT HYBRID','MR',8),
+        (5100,2000,1060,3148,1634,1613,355,355,310,340),
+        (1030,700,785,5200,7600,8150),(.320,.449,.837,2.965,3.4,.115,.049),
+        (3.685,2.872,2.78,2.106,1.67,1.356,1.118,.926,.792),
+        (720,212,1630,308,2200,448,2760,541,3610,663,4240,737,4780,775,5570,783,6120,759,6740,713,7190,678,7950,592,8300,516,8770,319),
+        1600000,0xffffff,'Porsche Motorsport, 963 at Le Mans 2023','https://newsroom.porsche.com/en/press-kits/le-mans-2023/The-Porsche-963-banks-on-powerful-DNA-from-RS-Spyder-and-918-Spyder-.html'),
+    'Z432':RoadSpec(('NISSAN','Fairlady Z 432','PS30',1969,'S20   2.0 L   I6  NA','FR',6),
+        (4115,1630,1290,2305,1355,1345,314,314,175,175),
+        (1040,160,177,5600,7000,8000),(.458,.529,.737,.002,1.50,0,.302),
+        (4.444,3.382,2.957,1.858,1.311,1.,.852),
+        (640,53,1100,82,2060,113,3020,133,4200,154,4850,168,5330,176,6160,175,6640,168,7380,147,7800,127,8140,103,8710,65),
+        154000,0xec6925,'Nissan Heritage Collection, Fairlady Z 432','https://www.nissan-global.com/EN/HERITAGE_COLLECTION/fairlady_z_432.html'),
+    'Z240':RoadSpec(('NISSAN','Fairlady 240Z Wide','S30',1971,'L24   2.4 L   I6  NA','FR',6),
+        (4115,1735,1220,2305,1460,1460,300,300,225,225),
+        (1065,150,206,4800,5600,6800),(.426,.523,.769,.087,1.864,0,.254),
+        (3.90,3.382,3.321,2.077,1.308,1.,.864),
+        (610,69,1380,108,2260,143,2770,162,3420,182,3810,193,4430,203,5050,202,5350,195,5880,177,6400,154,6830,115,7260,81),
+        77600,0x204672,'Custom S30. L24 performance reference only. Short nose and widened body follow the local model.','https://www.nissan-global.com/EN/HERITAGE_COLLECTION/340_fairlady_240zg.html'),
+    'AZ1':RoadSpec(('MAZDA','Autozam AZ-1','PG6SA',1992,'F6A   0.66 L   I3  T','MR',3),
+        (3295,1395,1150,2235,1200,1195,266,266,155,155),
+        (720,64,85.3,4000,6500,9000),(.394,.434,.523,.009,1.657,.245,.251),
+        (4.705,3.583,3.818,2.277,1.521,1.03,.837),
+        (750,28,1720,36,2240,48,2810,62,3470,80,4640,83,5350,80,6010,74,7080,61,7600,56,8150,48,8850,37,9230,29,9600,19),
+        32500,0xdd2322,'Mazda Autozam AZ-1, October 1992','https://gazoo.com/catalog/maker/MAZDA/AUTOZAM_AZ1/199210/2501730/'),
+    'Prius':RoadSpec(('TOYOTA','Prius','ZVW30',2012,'2ZR-FXE   1.8 L   I4  HYBRID','FF',4),
+        (4480,1745,1490,2700,1525,1520,317,317,195,195),
+        (1350,136,208,3620,5200,5540),(.534,.583,.559,.014,1.415,0,.077),
+        # MG2 reduction in either direction. The engine has no stepped gears.
+        (3.267,2.636,2.636),
+        (640,147,1000,168,1670,187,2300,198,3070,205,4110,205,4640,197,4940,191,5470,169,5740,137,6010,89),
+        23500,0x92a4a2,'Toyota USA, 2012 Prius, combined system power. Equivalent torque curve.','https://pressroom.toyota.com/2012-toyota-prius-hybrid-styling-advanced-infotainment-features/'),
+})

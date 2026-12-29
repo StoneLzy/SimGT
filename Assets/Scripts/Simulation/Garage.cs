@@ -12,6 +12,7 @@ namespace SimGT
     {
         public readonly string file, make, name, engine, code, transmission;
         public readonly Drive drive;
+        public bool TunerOnly=>file=="Evo9Wide";
         public readonly float mass,hp,wheelbase,track,width,length,height,radius,cg,front,cdA,clA,peak,limit,gearbox;
         public readonly float trackF,trackR,radiusF,radiusR,widthF,widthR,driverX,eye,seat;
         public readonly float frequency,lag,peakTorque,shiftTime,reverse,bumper;
@@ -23,6 +24,33 @@ namespace SimGT
         public bool DrumBrakes=>file=="Bug";
         public bool Turbo=>lag>0;
         public bool Electric=>cylinders==0;
+        public readonly bool eCVT,frontERS,rearERS;
+        public bool PrototypeERS=>frontERS||rearERS;
+        public bool ElectricFront=>hasKers||frontERS;
+        public bool Hybrid=>hasKers||eCVT||PrototypeERS;
+        public bool Direct=>Electric||eCVT;
+        public string GearText(int gear)=>gear==0?"R":Direct?"D":gear.ToString();
+        public int FuelLitres{get;}
+        public int EnergyCapacity=>Electric?100:FuelLitres;
+        // Nominal road tanks and competition fuel cells, rounded to the
+        // grid's one-litre step. See Docs/Tests/FuelCapacities.md for variants.
+        // Use stable model keys, including generated MotorPool entries.
+        static int TankLitres(string file)=>file switch{
+            "FD"=>76, "Civic"=>45, "R34"=>65, "Ferrari"=>86, "Turbo"=>80, "R35"=>71,
+            "Trueno"=>50, "Roadster"=>45, "NSX"=>70, "E36"=>65, "Kenmeri"=>55, "Stingray"=>70,
+            "Cooper"=>50, "Corolla"=>50, "Quattro"=>90, "Elise"=>40, "FordGT"=>140, "LeMans"=>58,
+            "Fit"=>42, "Golf"=>55, "Uno"=>50, "Swift"=>37, "Abarth"=>35, "City"=>0,
+            "Hako"=>100, "MR2"=>54, "E30"=>62, "Mustang"=>61, "R8"=>90, "SVJ"=>85,
+            "LMP"=>90, "GT1"=>100, "LMS"=>120, "Hybrid"=>62, "EcoGT"=>98, "Carrera"=>67,
+            "Savanna"=>70, "Bug"=>40, "Yaris"=>42, "Supra"=>70, "Altezza"=>60, "AMGGT"=>65,
+            "LC500"=>82, "GRYaris"=>50, "MustangGT3"=>113, "M4GT3"=>120, "MaseratiGT3"=>120,
+            "AMGGT3"=>120, "SupraGT300"=>100, "CorvetteGT3"=>88, "FerrariGT3"=>105,
+            "GT3RS"=>64, "M3Comp"=>59, "SLS"=>85, "AMGGT16"=>75, "GRSupra"=>52,
+            "Evo3"=>50, "Evo9" or "Evo9Wide" or "EvoX"=>55,
+            "Mazda787B"=>100, "Ferrari499P" or "Porsche963"=>90,
+            "Z432" or "Z240"=>60, "AZ1"=>30, "Prius"=>45,
+            _=>throw new ArgumentOutOfRangeException(nameof(file),file,"Missing fuel specification")
+        };
         public bool Competition=>GTClasses.Name(file)!="ROAD";
         public readonly bool hasKers,hasPassenger,lapHybrid,sequential,dualClutch;
         public float BumperBias=>bumper-length*.5f;
@@ -34,7 +62,8 @@ namespace SimGT
             float gearbox,float reverse,float[] ratios,float[] curve)
         {
             this.file=file;this.make=make;this.name=name;this.year=year;this.engine=engine;this.code=code;this.drive=drive;
-            this.cylinders=cylinders;this.mass=mass;this.hp=hp;this.length=length;this.width=width;this.height=height;
+            this.cylinders=cylinders;FuelLitres=TankLitres(file);
+            this.mass=mass;this.hp=hp;this.length=length;this.width=width;this.height=height;
             this.wheelbase=wheelbase;this.radiusF=radiusF;this.radiusR=radiusR;
             this.trackF=trackF;this.trackR=trackR;track=(trackF+trackR)*.5f;
             radius=drive==Drive.FF?radiusF:radiusR;this.widthF=widthF;this.widthR=widthR;
@@ -42,13 +71,14 @@ namespace SimGT
             this.cg=cg;this.front=front;this.frequency=frequency;this.lag=lag;
             this.cdA=cdA;this.clA=clA;this.peak=peak;this.limit=limit;this.gearbox=gearbox;this.reverse=reverse;
             this.shiftTime=shiftTime;this.ratios=ratios;this.peakTorque=peakTorque;this.curve=curve;
+            eCVT=file=="Prius";frontERS=file=="Ferrari499P";rearERS=file=="Porsche963";
             lapHybrid=file=="Hybrid";
             hasKers=file=="LeMans"||lapHybrid;
             sequential=Competition;
             hasPassenger=!Competition;
-            dualClutch=!sequential&&!Electric&&file!="SVJ"&&file!="R8"&&file!="LC500"&&file!="GRSupra"&&file!="Yaris"&&shiftTime<.16f;
+            dualClutch=!sequential&&!Electric&&file!="SVJ"&&file!="R8"&&file!="LC500"&&file!="GRSupra"&&file!="Yaris"&&file!="Prius"&&shiftTime<.16f;
             transmission=Electric?"单速":file=="SVJ"?"7 ISR":file=="R8"?"6 R tronic":
-                file=="LC500"?"10AT":file=="GRSupra"?"8AT":file=="Yaris"?"CVT · 7":ratios.Length+(sequential?"SEQ":dualClutch?"DCT":"MT");
+                file=="LC500"?"10AT":file=="GRSupra"?"8AT":file=="Yaris"?"CVT · 7":eCVT?"e-CVT":ratios.Length+(sequential?"SEQ":dualClutch?"DCT":"MT");
         }
 
         // Piecewise torque samples, interpolated with a smooth monotone slope.

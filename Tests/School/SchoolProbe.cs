@@ -120,6 +120,10 @@ static partial class SchoolProbe
         switch(args.Length==0?"verify":args[0]){
             case "verify":Academy();Atlas(false);Rolling(false);break;
             case "academy":Academy();break;
+            case "catalogue":Catalogue(args.Length>1?args[1]:".work/SCHOOL/Catalogue.csv");break;
+            case "digital":Digital(args.Length>1?args[1]:"");break;
+            case "pulses":Pulses(args.Length>1?args[1]:"");break;
+            case "parity":PedalParity();break;
             case "atlas":Atlas(true);break;
             case "legacy":legacy=true;Atlas(true);break;
             case "matrix":Rolling(true);FinishMatrix();break;
@@ -131,7 +135,7 @@ static partial class SchoolProbe
             case "evolving":Evolving();break;
             case "invites":Invitations(args.Length>1?args[1]:"",args.Length>2?int.Parse(args[2]):-1);break;
             case "search":Search();break;
-            default:throw new ArgumentException("verify, academy, atlas, legacy, matrix, fleet, survey, model <index>, modified, drift, evolving, invites [race|all] [cup ID], search");
+            default:throw new ArgumentException("verify, academy, catalogue [path], parity, digital [lesson], pulses [lesson], atlas, legacy, matrix, fleet, survey, model <index>, modified, drift, evolving, invites [race|all] [cup ID], search");
         }
     }
 }

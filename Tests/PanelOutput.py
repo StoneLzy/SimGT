@@ -29,11 +29,17 @@ def code(nits):
     return 255*((3424/4096+(2413/128)*p)/(1+(2392/128)*p))**(2523/32)
 def levels(folder):
     log=(folder/'player.log').read_text(errors='replace')
+    hit=re.search(r'HDR LEVELS ([0-9.]+) ([0-9]+) ([0-9]+) tracks ([0-9]+) ([0-9]+) peaks ([0-9]+) ([0-9]+)',log)
+    if hit:
+        system,menu,hud,normal,bright,auto,high=map(float,hit.groups())
+        assert 100<=normal<=bright<=350 and normal*1.249<=auto<=normal*6.251
+        assert bright*1.249<=high<=bright*6.251
+        return bright,menu,hud,auto,high,True
     hit=re.search(r'HDR LEVELS ([0-9.]+) ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)',log)
     assert hit, 'need the SDR white and configured targets from the HDR test log'
-    return tuple(float(t) for t in hit.groups())
+    return tuple(float(t) for t in hit.groups())+(False,)
 def validate_targets(folder,dest=None):
-    ref,menu,hud,auto,high=levels(folder)
+    ref,menu,hud,auto,high,manual=levels(folder)
     assert 60<=menu<=100 and 60<=hud<=110 and ref<=auto<=high
     rows=[]
     def compare(page,region,measured,target,tol=1.2):
@@ -51,10 +57,13 @@ def validate_targets(folder,dest=None):
             r=round((y-540)*unit+h/2)
             return a[r-round(dy*unit):r+round(dy*unit),c-round(dx*unit):c+round(dx*unit)]
         for j,k in enumerate([.02,.09,.18,.40,.75,1]):
-            compare(page,'paper '+str(k),np.median(roi(1094.5+125*j,352)),k*paper)
-        compare(page,'instruments',roi(1224,557,155,32).min(axis=2).max(),meter)
+            compare(page,'paper '+str(k),np.median(roi(1094.5+125*j,332 if manual else 352)),k*paper)
+        compare(page,'instruments',roi(1224,473 if manual else 557,155,32).min(axis=2).max(),meter)
+        if manual:
+            for j,k in enumerate([.025,.055,.11,.18,.38,.68,1]):
+                compare(page,'track '+str(k),np.median(roi(1032+750*(j+.5)/7,635)),k*(210 if page=='Custom' else ref))
         for j,k in enumerate([.25,.50,.75,.90,1]):
-            compare(page,'highlights '+str(k),np.median(roi(1107+150*j,738)),k*top)
+            compare(page,'highlights '+str(k),np.median(roi(1107+150*j,773 if manual else 738)),k*top)
     profile=[]
     for meter in (80,180):
         page='HUD'+str(meter)
@@ -121,6 +130,13 @@ def check(hdr,sdr,white=None,dest=None,targets=None):
         g=load(sdr/(page+'.png'))
         v=read(r[::2,::2],white)
         g=g[::2,::2]
+        # The display tab deliberately offers a slider and transfer chart
+        # on SDR or a calibration link on HDR. Compare only matching content.
+        if page=='Options1':
+            y,x=np.indices(v.shape[:2])
+            x=(x+.5)*1920/v.shape[1];y=(y+.5)*1080/v.shape[0]
+            shared=~(((x<990)&(y>=525)&(y<=640))|((x>990)&(y>=610)&(y<=775)))
+            v=v[shared].reshape(-1,1,3);g=g[shared].reshape(-1,1,3)
         print('%-10s maxPQ %d, mean error %.2f, p90 %.2f, bright %d/%d' % (page,r.max()*255,abs(v-g).mean()*255,np.percentile(abs(v-g),90)*255,np.count_nonzero(v.min(2)>.83),np.count_nonzero(g.min(2)>.83)))
         assert r.max()*255<=code(white)+2, page+' exceeds interface reference white'
         # Separate captures can be a few pixels apart during an entrance
@@ -137,7 +153,7 @@ def check(hdr,sdr,white=None,dest=None,targets=None):
         err=abs(basic-fixed).max()*255
         print('Mode switches in',root.name,round(err,2))
         assert err<7
-    dash=hdr.parent/'hdr-dash1920'
+    dash=hdr.parent/('hdr-dash'+suffix)
     if dash.exists():
         for name in ['Full','Stop']:
             q=load(dash/(name+'.png'))
@@ -145,7 +161,7 @@ def check(hdr,sdr,white=None,dest=None,targets=None):
             road=q.max()*255
             print('Track',name,'lap white',round(lap),'peak',round(road))
             assert abs(lap-code(hud))<=3 and road>code(white*1.2) and road<=code(auto)+2
-    menus=hdr.parent/'hdr-menus1920'
+    menus=hdr.parent/('hdr-menus'+suffix)
     if menus.exists():
         for page in sorted(menus.glob('*.png')):
             r=load(page)

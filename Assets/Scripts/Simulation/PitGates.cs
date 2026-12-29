@@ -5,6 +5,9 @@ namespace SimGT
     {
         static (int,int,int,int) PitOpenings(string code,int entry,int exit){
             switch(code){
+                case "NN":return (-167,-117,194,251);
+                case "NG":return (-511,-371,395,521);
+                case "NE":return (-399,-264,395,520);
                 case "DY":return (-498,-300,301,527);
                 case "PI":return (-769,-686,26,164);
                 case "TK":return (-341,-194,207,378);

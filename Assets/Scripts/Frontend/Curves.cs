@@ -52,7 +52,7 @@ namespace SimGT
             }
             if(!cut)Box(x+19,y+h-.6f,w-38,1,Snow(.092f*(1-focus)));
         }
-        void MenuButton(float x,float y,float w,float h,string label,int size,bool primary,bool enabled,float hover,bool pointer){
+        void MenuButton(float x,float y,float w,float h,string label,int size,bool primary,bool enabled,float hover,bool pointer,string key){
             float r=Mathf.Min(14,h*.226f);
             if(primary&&enabled){
                 Panel(x,y+3,w,h,r,Shade(.28f));
@@ -67,7 +67,7 @@ namespace SimGT
                 float arrow=Mathf.Min(h*.51f,33);
                 LocationGlyph(33,x+w-h*.55f+hover*3,y+h*.5f,arrow,Color.Lerp(text,stationRed,hover));
             }
-            Type(label,x-(pointer?12:0),y-.8f,w,h,size,text,primary?Face.DisplayCN:Face.Medium,Align.C);
+            ButtonCaption(x,y,w,h,label,size,text,primary?Face.DisplayCN:Face.Medium,primary,pointer,key);
         }
         void MenuTab(float x,float y,float w,float h,string label,bool chosen,int size,float u,float z){
             float gap=w>170?5:2,m=h>=68?6:5;

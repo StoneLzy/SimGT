@@ -149,7 +149,7 @@ namespace SimGT
                 Change(Page.Races);yield return WaitFrames(15);
                 yield return TypeKey(Key.Enter);yield return WaitPage(Page.Run,1450);
                 if(page!=Page.Run)yield break;
-                Verify(plan.mode==Discipline.TimeTrial&&submitted.tyre==auto&&entryEnergy==Vehicle.Tank,"Enter from setup uses the grid defaults");
+                Verify(plan.mode==Discipline.TimeTrial&&submitted.tyre==auto&&entryEnergy==Model.All[submitted.car].EnergyCapacity,"Enter from setup uses the grid defaults");
                 Change(Page.Pause);yield return ReturnToClub();
             }finally{
                 DropTrialDevice(keys);controls.trialKeys=null;

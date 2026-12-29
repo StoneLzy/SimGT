@@ -6,6 +6,9 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
+        // Explicit allow-list: a missing bracket on any other model must fail.
+        static bool RaceNumbersOnly(string key)=>key is "Mazda787B" or "Ferrari499P" or "Porsche963";
+
         // Record both ends even on cars with a single bracket. Looking only
         // at the configured mounts misses displaced and baked-in donor tags.
         IEnumerator PlateStudy(){
@@ -19,6 +22,8 @@ namespace SimGT
                 if(!IncludeTestModel(i))continue;
                 ChangeCar(i);display.Fit(Setup.Factory(i));display.Pose(CarPose.Static(Current));
                 var sites=RoadCar.PlateSites(Current.file);
+                bool unplated=RaceNumbersOnly(Current.file);
+                Verify(unplated?sites.tail.w==0&&sites.nose.w==0:sites.tail.w>.13f,"registration brackets "+Current.file);
                 foreach(bool front in new[]{false,true}){
                     var bracket=front?sites.nose:sites.tail;
                     director.azimuth=front?0:180;
@@ -41,7 +46,9 @@ namespace SimGT
                     Verify(TagsAcrossViews(true),"original tag only "+key);
                     display.Register(sample);rig.film.edges.Cut();
                     yield return Expose(key+"-Custom",8);
-                    Verify(TagsAcrossViews(false)&&display.registration.Equals(sample),
+                    if(unplated)Verify(TagsAcrossViews(true)&&display.registration.style==Registration.Factory&&
+                        !display.plateRenderer,"untouched race numbers "+key);
+                    else Verify(TagsAcrossViews(false)&&display.registration.Equals(sample),
                         "custom registration "+key);
                 }
             }
@@ -101,7 +108,10 @@ namespace SimGT
                 ChangeCar(k);OpenProfile();BeginPlate();
                 var points=RoadCar.PlateSites(display.model.file);
                 yield return Expose("Rear-"+k,9);
-                Verify(points.tail.w>.13f&&display.plateRenderer&&display.registration.text==savedId&&
+                if(RaceNumbersOnly(display.model.file))
+                    Verify(points.tail.w==0&&points.nose.w==0&&plateOpen&&!display.plateRenderer&&
+                        display.CorrectTags(true)&&plateDraft.text==savedId,"profile and race numbers "+display.model.file);
+                else Verify(points.tail.w>.13f&&display.plateRenderer&&display.registration.text==savedId&&
                     display.plateRenderer.enabled&&display.plateRenderer.transform.parent==display.hull,"rear "+display.model.file);
                 if(points.nose.w>0){
                     plateNose=true;yield return Expose("Front-"+k,6);
@@ -116,7 +126,8 @@ namespace SimGT
             var ids=new HashSet<string>();
             for(int i=0;i<race.field.Length;i++){
                 var car=cars[i];
-                Verify(car.CorrectTags(false)&&ids.Add(car.registration.text),"registration on grid "+i);
+                if(RaceNumbersOnly(car.model.file))Verify(!car.plateRenderer&&car.CorrectTags(true),"grid race numbers "+i);
+                else Verify(car.CorrectTags(false)&&ids.Add(car.registration.text),"registration on grid "+i);
             }
             inspectionDt=.19f;while(!started||race.time<6.4f)yield return null;
             yield return Expose("Run",4);

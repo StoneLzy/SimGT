@@ -84,6 +84,13 @@ namespace SimGT
             var axis=Vector3.ProjectOnPlane(mount.normal,Vector3.up).normalized;
             var direction=Quaternion.AngleAxis(plateAngle,Vector3.up)*axis+Vector3.up*.127f;
             float distance=Mathf.Clamp(7.25f*mount.w,1.79f,3.86f)*plateZoom;
+            if(mounts.tail.w<=0){
+                // Numbered prototypes have no registration plane. Show the
+                // race livery in the left pane while editing the driver tag.
+                focus=display.hull.TransformPoint(0,display.model.height*.52f,display.model.BumperBias);
+                direction=Quaternion.AngleAxis(plateAngle+21,Vector3.up)*Vector3.back+Vector3.up*.188f;
+                distance=display.model.length*2.85f*plateZoom;
+            }
             cam.transform.position=focus+display.hull.TransformDirection(direction.normalized)*distance;
             cam.transform.LookAt(focus);
             cam.fieldOfView=24*Mathf.Max(1,1.77f/cam.aspect);
@@ -130,18 +137,23 @@ namespace SimGT
                 Word("保留车模的原始外观，不添加个人号码。",1090,557,19,cloud);
             }
             Box(1085,827,717,1,Snow(.14f));
-            if(Button(1086,859,242,71,"取消",false,true,21)){FinishPlate(false);return;}
-            if(Button(1342,859,462,71,"应用到资料",true,plateDraft.CanUse,21)){FinishPlate(true);return;}
+            if(Button(1086,859,242,71,"取消",false,true,21,BackKey)){FinishPlate(false);return;}
+            if(Button(1342,859,462,71,"应用到资料",true,plateDraft.CanUse,21,controls.withPad?null:"ENTER")){FinishPlate(true);return;}
             Image(fadeUp,-edgeX,764,1035+edgeX,310+edgeY,Shade(.72f));
             StudioPane(110,865,821,97,34,0,.85f);
             Type(display.model.make+"   /   "+display.model.code,146,876,421,75,24,frost,Face.Medium);
-            if(Tab(595,879,151,68,"后牌",!plateNose,20))plateNose=false;
-            if(RoadCar.PlateSites(display.model.file).nose.w>0){
+            var sites=RoadCar.PlateSites(display.model.file);
+            if(sites.tail.w<=0){
+                Word("保留赛车编号",722,911,19,honey);
+                Type("此车保留原车编号。个人车牌会应用到有牌照安装位的车辆。",121,788,864,57,20,frost);
+            }else if(Tab(595,879,151,68,"后牌",!plateNose,20))plateNose=false;
+            if(sites.nose.w>0){
                 if(Tab(759,879,151,68,"前牌",plateNose,20))plateNose=true;
             }
             KeyHint(235,1012,controls.withPad?"RS":"拖动","旋转",72);
-            KeyHint(473,1012,controls.withPad?"LT / RT":"滚轮","缩放",105);
+            KeyHint(473,1012,controls.withPad?"LT RT":"滚轮","缩放",105);
             Word("应用后请保存车手资料",692,1010,18,cloud);
+            if(controls.withPad)Foot();
         }
     }
 }

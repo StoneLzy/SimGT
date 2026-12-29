@@ -39,6 +39,16 @@ float leafCoverage(float a,float green,float2 uv,float projected,float cutoff,fl
     // together on a grazing turn. Integrate the two coverages separately.
     float span=clamp(fwidth(a)*.943,.143,.806);
     float alpha=saturate((a-cutoff)/span+.5);
+    // Each 512-pixel tile is part of the 8 by 4 atlas. Once a pixel
+    // spans several source texels the mip already integrates small gaps.
+    // Preserve that coverage rather than sharpening it again according
+    // to a different 2 by 2 group of screen samples on every frame.
+    float2 grid=uv*float2(4096.,2048.);
+    float2 dx=ddx(grid),dy=ddy(grid);
+    float minified=smoothstep(.6,4.,max(dot(dx,dx),dot(dy,dy)));
+    float halfBand=a<cutoff?cutoff:1.-cutoff;
+    float integrated=saturate(.5+(a-cutoff)/max(.001,halfBand*1.64));
+    alpha=lerp(alpha,integrated,minified);
     float offset=.129*(frac(uv.x*8.)-.5)+.133*(frac(uv.y*4.)-.5)+.26*(green-.13);
     float openness=smoothstep(.092+offset,.552+offset,projected);
     // In shadow/depth captures there is no sample mask. Thin branches

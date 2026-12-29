@@ -76,6 +76,11 @@ namespace SimGT.Editor
                         10=>road.At(5258).Point3(-4.27f,5.45f),
                         11=>new Vector3(-205,93,-692),
                         12=>road.At(-187).Point3(-29,29),
+                        // Karussell looking back across the concrete, GP timing tower,
+                        // then the 24-hour return link with both circuits in view.
+                        13=>road.At(12143).Point3(-1,5.2f),
+                        14=>road.At(-142).Point3(-2,3.5f),
+                        15=>road.At(-506).Point3(26,30.8f),
                         _=>summit?road.At(3600).Point3(0,1.57f):road.At(-64).Point3(-5.3f,2.64f)
                     };
                     Vector3 aim=course switch {
@@ -91,6 +96,9 @@ namespace SimGT.Editor
                         10=>new Vector3(-1093.4f,94.6f,81.1f),
                         11=>new Vector3(-66,37,-913),
                         12=>road.At(113).Point3(10,12),
+                        13=>road.At(12112).Point3(-1.5f,1.8f),
+                        14=>road.At(0).Point3(5,5.4f),
+                        15=>road.At(-393).Point3(.7f,4.2f),
                         _=>summit?new Vector3(-18121.5f,1880,-1135.7f):road.At(24).Point3(1,6.32f)
                     };
                     // The corkscrew and the big wheel are unlit after dark.
@@ -98,9 +106,15 @@ namespace SimGT.Editor
                     bool night=part==DayPart.Night;
                     if(night&&course==1){p=road.At(-71).Point3(5,7);aim=road.At(84).Point3(0,4.5f);}
                     if(night&&course==2){p=road.At(65).Point3(-6,5);aim=road.At(230).Point3(0,4.3f);}
+                    // After dark use the T13 chequered line on the Nordschleife.
+                    // The 24h view looks back between the lit garages and grandstand.
+                    if(night&&course==13){p=road.At(-14).Point3(-4,1.22f);aim=road.At(18).Point3(3.1f,.16f);}
+                    if(night&&course==15){p=road.At(274).Point3(4,3.95f);aim=road.At(148).Point3(0,2.8f);}
                     camera.transform.position=p;
                     camera.transform.LookAt(aim);
-                    camera.fieldOfView=course switch{0=>35,1=>54,2=>41,4=>38,5=>31,6=>24,7=>31,8=>31,9=>39,10=>55.5f,11=>23,12=>34,_=>summit?23:32};
+                    camera.fieldOfView=course switch{
+                        0=>35,1=>54,2=>41,4=>38,5=>31,6=>24,7=>31,8=>31,9=>39,10=>55.5f,11=>23,12=>34,
+                        13=>night?31:38,14=>24.5f,15=>night?32:30.5f,_=>summit?23:32};
                     if(night&&course==1)camera.fieldOfView=35;
                     if(night&&course==2)camera.fieldOfView=31;
                     float t=sky==Sky.Dynamic?23:sky==Sky.Showers?47:sky==Sky.Clearing?68:2;

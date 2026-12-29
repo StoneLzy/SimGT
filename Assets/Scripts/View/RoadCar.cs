@@ -8,12 +8,13 @@ namespace SimGT
     public struct CarPose
     {
         public Vector3 center;
-        public float yaw, pitch, roll, steer, brake, stopLight, speed, rpm, throttle, fuel, skid;
+        public float yaw, pitch, roll, steer, brake, stopLight, speed, rpm, throttle, fuelFraction, skid;
         // Only the cabin wheel and the driver's grip use this signed offset.
         // Static models and older ghost formats naturally default to zero.
         internal float handwheelOffset;
         public Vector4 heights, wheelSpin, wheelRate, wheelTurn, travel, water, film, residue, rotor;
         public float lift,boost,lapClock,lampTravel,energy,driftAngle;
+        internal float electrical,rotorSpeed;
         public Vector4 screenWater;
         public float wiperRate,wetFeed;
         public float frontShare,driveTorque,kerbAudio,looseAudio,impact;
@@ -29,7 +30,7 @@ namespace SimGT
         public Vector3 Right=>Heading*Vector3.right;
         public static CarPose Static(Model m)
         {
-            return new CarPose{heights=new Vector4(m.radiusF,m.radiusF,m.radiusR,m.radiusR),fuel=34,gear=1};
+            return new CarPose{heights=new Vector4(m.radiusF,m.radiusF,m.radiusR,m.radiusR),fuelFraction=1,gear=1};
         }
         public static CarPose Get(Entrant e){
             var v=e.car;
@@ -38,12 +39,19 @@ namespace SimGT
                 roll=v.roll,pitch=v.pitch,yaw=v.yaw,steer=v.steer,brake=Mathf.Max(v.brake,v.handbrake),stopLight=v.stopLight,
                 handwheelOffset=v.displayedRack-v.steer,
                 driftAngle=v.spec.setup.driftControls&&v.vf>0?Mathf.Atan2(v.vr,v.vf)*Mathf.Rad2Deg:0,
-                rpm=v.rpm,speed=v.Speed,gear=v.gear,throttle=v.throttle,fuel=v.Remaining*34,energy=v.spec.model.hasKers?v.kers.Fill:v.Remaining,skid=v.skid,
+                rpm=v.rpm,speed=v.Speed,gear=v.gear,throttle=v.throttle,fuelFraction=v.Remaining,energy=v.spec.model.Hybrid?v.kers.Fill:v.Remaining,skid=v.skid,
                 screenWater=new Vector4(e.wipers.Turns,e.wipers.Gap,e.wipers.Film,e.wipers.Flow),
                 wetFeed=e.wipers.Incident,wiperRate=e.wipers.Frequency,
                 contactSound=e.Guided?default:ContactSound.Capture(v),impact=v.impact,
                 frontShare=v.coupling.share,driveTorque=v.DriveTorque,kerbAudio=v.rumble,looseAudio=v.roadNoise,
                 boost=v.spec.model.Electric?v.battery.NetKW/(v.battery.regen>0?46+5.8f*v.spec.setup.intake:v.spec.hp*.7355f):v.boost,lapClock=e.lapTime,lampTravel=e.lampTravel,recordedLamps=e.lampTravel>=0};
+            if(v.spec.model.eCVT||v.spec.model.PrototypeERS){
+                p.electrical=v.kers.Display*1000/v.kers.Power;
+                // The 963 MGU runs with the rear gearbox input. Front MGU
+                // pitch follows wheel speed. Its 499P reduction is estimated.
+                p.rotorSpeed=v.spec.model.rearERS?p.rpm:
+                    .5f*(v.wheels[0].omega+v.wheels[1].omega)*SMath.Rpm*(v.spec.model.eCVT?v.spec.ratios[1]:6);
+            }
             float carry=e.Guided?v.road.FilmExposure(v.s,true):1;
             for(int i=0;i<4;i++){
                 var w=v.wheels[i];
@@ -85,7 +93,9 @@ namespace SimGT
                 driveTorque=Mathf.LerpUnclamped(a.driveTorque,b.driveTorque,k),
                 lampTravel=Mathf.LerpUnclamped(a.lampTravel,b.lampTravel,k),recordedLamps=b.recordedLamps,
                 lapClock=b.lapClock<a.lapClock?b.lapClock:Mathf.LerpUnclamped(a.lapClock,b.lapClock,k),
-                energy=Mathf.LerpUnclamped(a.energy,b.energy,k),fuel=b.fuel,skid=b.skid,gear=b.gear};
+                electrical=Mathf.LerpUnclamped(a.electrical,b.electrical,k),
+                rotorSpeed=Mathf.LerpUnclamped(a.rotorSpeed,b.rotorSpeed,k),
+                energy=Mathf.LerpUnclamped(a.energy,b.energy,k),fuelFraction=Mathf.LerpUnclamped(a.fuelFraction,b.fuelFraction,k),skid=b.skid,gear=b.gear};
             // At 40 Hz a road wheel can advance more than half a turn.
             // Recover the winding number nearest to the measured shaft speed.
             for(int i=0;i<4;i++){
@@ -137,6 +147,15 @@ namespace SimGT
         readonly bool ghost;
         VinylPress press;
         float lamps;
+        Texture2D originalWrap,teamWrap;
+        Texture2D WrapMap(){
+            if(setup.Team69){
+                if(!teamWrap)teamWrap=Resources.Load<Texture2D>("CarMaps/FerrariGT3_69");
+                if(teamWrap)return teamWrap;
+            }
+            if(!originalWrap)originalWrap=Resources.Load<Texture2D>("CarMaps/FerrariGT3_16");
+            return originalWrap;
+        }
         public CoachPaint(Setup setup,bool ghost,float head){this.setup=setup;this.ghost=ghost;lamps=head;}
         public void FadeGuide(float strength){
             if(!ghost)return;
@@ -149,11 +168,27 @@ namespace SimGT
                 press??=new VinylPress(true);
                 press.Bake(t);
             }else if(press!=null){press.Dispose();press=null;}
-            foreach(var m in paints.Values)Colours(m);
+            foreach(var pair in paints){
+                if(!ghost&&t.SupportsTeam69&&pair.Key.EndsWith("@FerrariGT3_16",StringComparison.Ordinal))
+                    pair.Value.mainTexture=WrapMap();
+                Colours(pair.Value);
+            }
         }
         public void Headlight(float output){
             lamps=output;
             foreach(var m in paints.Values)m.SetFloat("_Head",output);
+            smallTailGain=1;
+        }
+        float smallTailGain=1;
+        internal void TinyPositionLamp(float pixels){
+            // The 787B has separate 39 mm tall red position lights. Keep
+            // the unresolved filament visible through the tinted cover.
+            // Neither the brake circuit nor road illumination is changed.
+            if(ghost||lamps<=0)return;
+            float gain=1+2.45f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.13f,.61f,pixels));
+            if(gain==smallTailGain||!paints.TryGetValue("Stop",out var tail))return;
+            smallTailGain=gain;
+            tail.SetFloat("_Head",lamps*gain);
         }
         public static bool Reflective(float k)=>k==1||k==2||k==3||k==4||k==8||k==9||k==11||k==14||k==30||k==40;
         internal static bool Specialised{get;}=true;
@@ -221,10 +256,11 @@ namespace SimGT
                 // Preserve the source livery on delivery. Repainting uses a
                 // per-car base colour mask below the existing lettering.
                 float team=0;
-                if((model.file is "MustangGT3" or "M4GT3" or "AMGGT3" or "SupraGT300" or "CorvetteGT3" or "FerrariGT3")
+                if((model.file is "MustangGT3" or "M4GT3" or "AMGGT3" or "SupraGT300" or "CorvetteGT3" or "FerrariGT3"
+                    or "Mazda787B" or "Ferrari499P" or "Porsche963")
                     &&mat.GetVector("_Mat").x==2){
                     int original=MotorPool.Paint[setup.car-MotorPool.First];
-                    team=setup.enamel!=0||setup.paint!=original||setup.bonnet!=0||setup.canopy!=0||setup.stripes!=0?2:1;
+                    team=setup.enamel!=0||setup.paint!=original||setup.bonnet!=0||setup.canopy!=0||setup.stripes!=0?(setup.Team69?3:2):1;
                 }
                 mat.SetVector("_CoatTuning",new Vector4(setup.clear*.0037f,setup.flake!=0?1:0,team,setup.rimFinish));
                 mat.SetVector("_PanelFlags",new Vector4(press!=null?1:0,
@@ -262,7 +298,8 @@ namespace SimGT
             bool lamp=key=="Low"||key=="PopLamp";
             m=VFX.Paint(ghost?"GhostCoach":lamp?"LampAssembly":"Coachwork");
             m.name=surface;
-            if(!ghost&&pieces.Length>1)m.mainTexture=Resources.Load<Texture2D>("CarMaps/"+pieces[1]);
+            if(!ghost&&pieces.Length>1)m.mainTexture=pieces[1]=="FerrariGT3_16"?WrapMap():
+                Resources.Load<Texture2D>("CarMaps/"+pieces[1]);
             // This grille is authored as a translucent screen. Preserve
             // its wire coverage and horse motif at the imported cutoff.
             if(!ghost&&surface=="Badges@MustangGT3_48")m.SetFloat("_MaskClip",.105f);
@@ -377,6 +414,7 @@ namespace SimGT
         readonly List<Transform> steering=new List<Transform>();
         readonly List<Transform> lamps=new List<Transform>();
         readonly List<GameObject> fromWorks=new List<GameObject>();
+        GameObject factoryNumber;
         readonly Transform[] needles=new Transform[5];
         Material readout;
         static readonly int dataKey=Shader.PropertyToID("_Data"),activeKey=Shader.PropertyToID("_Data2");
@@ -516,6 +554,7 @@ namespace SimGT
             return field<=0||size>field*(last<=2?.835f:1)?2:3;
         }
         public void SelectMesh(bool main,Vector3 eye,float resolution,bool intermediate=true,bool broadcast=false,bool chase=false){
+            if(setup.car==60)materials.TinyPositionLamp(resolution>0?.039f*Projected(eye,resolution):2);
             if(!detailLoaded&&(!main||broadcast||chase||detailProbe!=-1))LoadDetails();
             Bands next;
             if(detailProbe>=0)next=new Bands(detailProbe);
@@ -607,7 +646,7 @@ namespace SimGT
             if(mode==Viewpoint.Centre)return hull.TransformPoint(-side*.138f,model.eye+.031f,model.seat-(setup.car==3?.174f:.331f));
             return hull.TransformPoint(side,model.eye,model.seat);
         }
-        public Vector3 MirrorCentre{get;private set;}
+        internal readonly MirrorLayout mirrors;
         public RoadCar(Transform parent,Setup t,bool owned=true,bool ghost=false,float headlight=.1f)
         {
             this.ghost=ghost;
@@ -617,6 +656,7 @@ namespace SimGT
             root=VFX.Group(model.name,parent,layer);
             hull=VFX.Group("Chassis",root.transform,layer).transform;
             var data=VFX.Package(model.file);
+            mirrors=MirrorLayout.For(data);
             MeshFilter fixedLens=null;
             if(!ghost)glazing=new Glazing(t.car);
             for(int i=0;i<4;i++){
@@ -654,20 +694,19 @@ namespace SimGT
                     continue;
                 }
                 var tr=Make(p,hull);
+                // The factory #54 boards are a separate mesh. The #69 team
+                // wrap already carries its own race numbers on the body.
+                if(p.surface=="Badges@FerrariGT3_7")factoryNumber=tr.gameObject;
                 if(!ghost&&ImportedTag(model.file,p))importedTags.Add(tr.gameObject);
                 tr.localPosition=p.pivot;
                 float top=p.mesh.bounds.max.y+p.pivot.y;
                 bool roof=p.name.StartsWith("Hardtop ",StringComparison.Ordinal);
                 if(roof){hardtop.Add(tr.gameObject);hardtopHeight=Mathf.Max(hardtopHeight,top);}
                 if(p.surface=="Glass")glazing?.Bind(tr.GetComponent<MeshRenderer>());
-                if(p.surface=="SideMirror"){
-                    var b=p.mesh.bounds;
-                    MirrorCentre=new Vector3(b.max.x-.076f,b.center.y,b.center.z);
-                }
                 if(p.name.StartsWith("Steering",StringComparison.Ordinal))steering.Add(tr);
                 if(p.name.StartsWith("Lift",StringComparison.Ordinal))lamps.Add(tr);
                 if(p.name.StartsWith("Shell Low",StringComparison.Ordinal))fixedLens=tr.GetComponent<MeshFilter>();
-                bool stock=p.surface=="Factory"||p.surface.StartsWith("Factory@",StringComparison.Ordinal)||p.surface=="FactoryBase"||p.surface=="StopBar";
+                bool stock=p.surface=="Factory"||p.surface.StartsWith("Factory@",StringComparison.Ordinal)||p.surface=="FactoryBase"||p.surface=="StopBar"||p.name=="Wing badge";
                 if(stock){extra.Add(tr);stockTop=Mathf.Max(stockTop,top);}
                 else if(!roof&&p.name!="Spoiler"&&p.name!="Blade")fixedTop=Mathf.Max(fixedTop,top);
                 switch(p.name){
@@ -789,6 +828,7 @@ namespace SimGT
             if(blade)blade.gameObject.SetActive(t.wing==2);
             FitLowerParts();
             foreach(var piece in extra)piece.gameObject.SetActive(t.wing==0);
+            if(factoryNumber)factoryNumber.SetActive(!t.Team69);
             foreach(var part in hardtop)part.SetActive(t.Hardtop);
             foreach(var part in fromWorks)part.SetActive(t.rims==0);
             if(t.rims!=0&&spokes.Count==0)Forged();
@@ -903,14 +943,15 @@ namespace SimGT
                 }
                 Angle(0,p.speed*3.6f/(setup.car<speedRange.Length?speedRange[setup.car]:MotorPool.MaxSpeed[setup.car-MotorPool.First]));
                 Angle(1,p.rpm/(setup.car<rpmRange.Length?rpmRange[setup.car]:MotorPool.MaxRPM[setup.car-MotorPool.First]));
-                Angle(2,p.fuel/34f);
+                Angle(2,p.fuelFraction);
                 Angle(3,p.boost);
                 if(needles[4])needles[4].localRotation=Quaternion.AngleAxis(-6*p.lapClock,Vector3.forward);
             }
             if(readout&&level<2){
                 float scale=model.sequential?model.limit:setup.car<rpmRange.Length?rpmRange[setup.car]:MotorPool.MaxRPM[setup.car-MotorPool.First];
+                if(model.PrototypeERS||model.file=="Mazda787B")scale=model.limit+110*setup.ecu;
                 readout.SetVector(dataKey,new Vector4(model.sequential?p.energy:p.boost,p.throttle,p.rpm/scale,p.speed*3.6f));
-                readout.SetVector(activeKey,new Vector4(p.rpm>=20||model.Electric&&driver!=null?1:0,p.gear,p.fuel,setup.car));
+                readout.SetVector(activeKey,new Vector4(p.rpm>=20||model.Direct&&driver!=null?1:0,p.gear,p.fuelFraction,setup.car));
             }
             materials.Lights(p.stopLight,p.gear==0&&model.HasReversingLamp);
         }

@@ -10,7 +10,7 @@ import detail,json
 from Registry import cars
 dimensions={**{k:q[0] for k,q in settings.items()},**{k:c.metres for k,c in cars.items()}}
 prototypes={'LeMans','Hybrid','LMP','LMS','GT1','EcoGT','MustangGT3','M4GT3','MaseratiGT3'}
-prototypes.update(('AMGGT3','SupraGT300','CorvetteGT3','FerrariGT3'))
+prototypes.update(('Mazda787B','Ferrari499P','Porsche963','AMGGT3','SupraGT300','CorvetteGT3','FerrariGT3'))
 def floor_height(parts,wb):
     base=[]
     for label,key,pivot,verts,indices in parts:
@@ -70,6 +70,11 @@ def fit(name,src):
         # The taller EV donor has a higher sill. Place the tray under the
         # target sill, retaining an open path to the ground below the car.
         crown=2*r+(.043 if name in prototypes else .063)
+        if name=='Evo9Wide':
+            # The top of the vented front arch slopes down towards the lip.
+            # Keep the return under the steel through the full arch.
+            crown=.632 if front else .643
+            lip=min(lip,.761 if front else .872)
         z_src=(.203,.324,.433,.747) if front else (.203,.324,.433,.727)
         if not front:
             # The donor has a raised rear diffuser. Keep its taper aft of

@@ -16,11 +16,12 @@ from embreex.mesh_construction import TriangleMesh
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"SourceArt/Blender"))
 from solar import IGNORE, chunks, dst, sites, sunlight_sources
+from circuitlight import physical_course
 from broadcast import folder
 
 
 def reduced(code):
-    raw=(dst/(code+'Solar.bytes')).read_bytes()
+    raw=(dst/(physical_course(code)+'Solar.bytes')).read_bytes()
     tag,v,n,*box=struct.unpack_from("<4sii6f",raw)
     assert tag==b'SGS1' and 500<v<900000 and 2000<n<2030000 and n%3==0
     b=zlib.decompress(raw[36:],-15)

@@ -71,7 +71,10 @@ static partial class SchoolProbe
                 flying.player.lapTime==0&&!flying.player.started,"time trial "+road.code);
             var race=new Session(road,tune,new Assists(),Discipline.Sprint,Sky.Day,1,3,entries:4,directing:true,rolling:true,interval:i%3);
             race.BriefDrivers(1234+i);
-            while(!race.Ended&&race.time<440)race.StepOnce(default);
+            // A normal flying lap of the Nordschleife or the 24h loop
+            // exceeds 440 s. Budget for 20 m/s on the long circuits.
+            float lapBudget=Max(440,road.length/20f);
+            while(!race.Ended&&race.time<lapBudget)race.StepOnce(default);
             Must(race.Ended&&race.player.completed==1&&race.FlagStamp>race.PlayerTime&&race.player.lastSector==3&&!race.player.shortFirst,"full flying lap "+road.code);
             race.Classify(240*130);
             Must(race.Classified&&race.Finishers==race.field.Length&&race.Pending==0,"classification "+road.code);

@@ -39,7 +39,11 @@ namespace SimGT
                 int flags=(e.rank-1)|((e.completed&15)<<3)|(v.gear<<7)|(e.started?1<<11:0)|(e.done?1<<12:0)|
                     (e.lowBeam?1<<13:0)|(v.absActive?1<<14:0)|(v.tcActive?1<<15:0)|(v.espActive?1<<16:0)|
                     (e.lastSector<<17)|(e.splitValid?1<<19:0)|((int)e.invalid<<20)|((int)v.tyre<<23);
-                w.Write(flags);
+                // Five spare bits. 1..5 warn before rescue, 6..31 show
+                // the host's collision grace period in tenths of a second.
+                int recovery=e.ReturnSeconds>0?e.ReturnSeconds:e.cooldown>0?
+                    5+Math.Min(26,(int)Math.Ceiling(e.cooldown*10)):0;
+                w.Write(flags|(recovery<<27));
                 // A free session can exceed the four-bit sprint lap count.
                 w.Write((byte)(Math.Min(4095,e.completed)>>4));
                 w.Write(v.s);w.Write(v.d);w.Write(v.position.x);w.Write(v.position.z);
@@ -79,7 +83,7 @@ namespace SimGT
             for(int i=first;i<Math.Min(first+Segment,n);i++){
                 int b=bits[i]=r.ReadInt32();
                 laps[i]=(r.ReadByte()<<4)|((b>>3)&15);
-                if((b&7)>=n||(b>>23)<0||(b>>23)>=Compound.All.Length||
+                if((b&7)>=n||((b>>23)&15)>=Compound.All.Length||
                    ((b>>20)&7)>5||((b>>7)&15)>12)return false;
                 for(int j=0;j<(i==owner?Values:33);j++){
                     float x=r.ReadSingle();
@@ -123,12 +127,16 @@ namespace SimGT
                 float f=own||Math.Abs(a.frames[k,0]-frames[k,0])>18?1:mix;
                 float At(int j)=>f>=1?frames[k,j]:Lerp(a.frames[k,j],frames[k,j],f);
                 float Turn(int j)=>f>=1?frames[k,j]:a.frames[k,j]+f*WrapAngle(frames[k,j]-a.frames[k,j]);
+                e.penalties.Receive(frames[k,28],laps[k]-e.completed);
                 e.rank=(flags&7)+1;e.completed=laps[k];v.gear=Math.Min(v.spec.model.Gears,(flags>>7)&15);
                 e.started=(flags&2048)!=0;e.done=(flags&4096)!=0;
                 if(!own){e.lowBeam=(flags&8192)!=0;e.lampTravel=At(24);}
                 v.absActive=(flags&16384)!=0;v.tcActive=(flags&32768)!=0;v.espActive=(flags&65536)!=0;
                 e.lastSector=(flags>>17)&3;e.splitValid=(flags&524288)!=0;
-                e.invalid=(Invalid)((flags>>20)&7);v.tyre=(Tyre)(flags>>23);
+                e.invalid=(Invalid)((flags>>20)&7);v.tyre=(Tyre)((flags>>23)&15);
+                int recovery=(int)((uint)flags>>27);
+                e.ReturnSeconds=recovery<=5?recovery:0;
+                e.cooldown=recovery>5?(recovery-5)*.1f:0;
                 v.s=At(0);v.d=At(1);v.current=race.road.At(v.s);
                 v.position=new V2(At(2),At(3));v.velocity=new V2(At(4),At(5));v.height=At(6);v.yaw=Turn(7);
                 v.vf=v.velocity.Dot(v.Forward);v.vr=v.velocity.Dot(v.Right);
@@ -137,9 +145,9 @@ namespace SimGT
                 v.stopLight=At(16);v.skid=At(17);v.rumble=At(18);v.roadNoise=At(19);
                 v.lateralG=At(20);v.longitudinalG=At(21);v.boost=At(22);
                 if(v.spec.model.Electric)v.battery.joules=Sat(At(23))*ElectricAxle.Capacity;
-                else v.fuel=Sat(At(23))*Vehicle.Tank;
+                else v.fuel=Sat(At(23))*v.Capacity;
                 e.clock=clock;e.lapStart=frames[k,25];e.last=frames[k,26];e.finish=frames[k,27];
-                e.penalty=frames[k,28];e.best=frames[k,29];e.lastSplit=frames[k,30];e.lastSplitAt=frames[k,31];v.yawRate=At(32);
+                e.best=frames[k,29];e.lastSplit=frames[k,30];e.lastSplitAt=frames[k,31];v.yawRate=At(32);
                 v.Wetness(race.sky,clock);
                 e.incomingWater=Weather.Rate(race.sky,clock,v.position.x,v.position.z)*(1-race.road.Roof(v.s));
                 if(race.paths!=null)e.wipers.Move(dt,e.incomingWater,v.GroundSpeed);

@@ -1,28 +1,47 @@
 using System;
 using static System.MathF;
 using static SimGT.SMath;
+
 namespace SimGT
 {
     // One immutable set of crank-angle recordings shared by the replay,
     // streaming device, player and all seven AI. Credits in Notices/Trackside.
     sealed class Trackside
     {
-        public enum Mic { TwinCam,Lift,Tail,Ford,Circuit,Vtec,Casing,Classic,Cabin,Idle,Back,Mount,
-            Six,Bavaria,Opposed,BoxIdle,Induction,Compression }
-        const int Size=16384,Mask=Size-1,Turns=12;
-        readonly Take[] recordings;
+        public enum Mic {
+            TwinCam,Lift,Tail,Ford,Circuit,Vtec,Casing,Classic,Cabin,Idle,Back,Mount,
+            Six,Bavaria,Opposed,BoxIdle,Induction,Compression,
+            Diamond,DiamondBack,DiamondIdle,Rally,Hachi,Jazz,CivicOff,
+            Cento,CentoOff,CentoIdle,Cooper,CooperOff,CooperIdle,SwiftIdle,SwiftRev,
+            Elise,EliseOff,BoxFour,BoxFourIdle,Golf,Bimmer,Detroit,Tdi,TdiOff,TdiIdle,
+            Skyline,SkylineIdle,LexusOff,LexusV8,LexusIdle,RingTen,Rotor,RotorOff,
+            Roadster,RoadsterOff,RoadsterIdle,Five,M3,M3Top,M3Off,AmgIdle,Panda,
+            CorollaIdle,Coil,FlatSix,FlatSixOff,V12Idle,SmallBlock,SmallOff,SmallIdle,
+            CoyoteIdle,Carrera,FlatIdle,V12,V12Off,VR,VROff,VRIdle,ItaliaIdle,Crx,ZedIdle,BmwIdle,Triple,TripleOff,Fiesta,S2000,LexusLow,
+            Count
+        }
+        internal const int Size=8192;
+        const int Mask=Size-1;
+        readonly Take[] recordings=new Take[(int)Mic.Count];
         public readonly float[] valve;
         public Trackside(byte[] file){
-            if(file==null||file.Length<16||BitConverter.ToInt32(file,0)!=0x33535254||
-               BitConverter.ToInt32(file,4)!=Size||BitConverter.ToInt32(file,8)!=(int)Mic.Compression+1||
-               BitConverter.ToInt32(file,12)!=Turns)throw new ArgumentException("Bad engine recording pack");
-            int cursor=16;
-            recordings=new Take[(int)Mic.Compression+1];
+            if(file==null||file.Length<12||BitConverter.ToInt32(file,0)!=0x34535254||
+               BitConverter.ToInt32(file,4)!=Size||BitConverter.ToInt32(file,8)!=recordings.Length)
+                throw new ArgumentException("Bad engine recording pack");
+            int cursor=12;
+            // Match names, never indexes in the Python list. A reordered
+            // build cannot silently put another engine into a car.
             for(int i=0;i<recordings.Length;i++){
-                int n=BitConverter.ToInt32(file,cursor),rows=BitConverter.ToInt32(file,cursor+4);
-                if(rows<2||rows>40||n<2||n>12||cursor+8+Size*rows*2>file.Length)throw new ArgumentException("Bad engine recording");
-                recordings[i]=new Take(file,cursor+8,n,rows);
-                cursor+=8+Size*rows*2;
+                if(cursor>file.Length-4)throw new ArgumentException("Missing engine recording");
+                int n=file[cursor++],rows=file[cursor++],period=file[cursor++],len=file[cursor++];
+                if(rows<2||rows>40||n<2||n>12||period<4||period>24||len==0||
+                   cursor>file.Length-len-Size*rows*2)throw new ArgumentException("Bad engine recording");
+                string key=System.Text.Encoding.ASCII.GetString(file,cursor,len);
+                if(!Enum.TryParse(key,out Mic id)||(uint)id>=recordings.Length||id.ToString()!=key||Get(id)!=null)
+                    throw new ArgumentException("Bad engine recording name: "+key);
+                cursor+=len;
+                recordings[(int)id]=new Take(file,cursor,n,rows,period);
+                cursor+=Size*rows*2;
             }
             if(cursor>file.Length-4)throw new ArgumentException("Missing compressor release");
             int length=BitConverter.ToInt32(file,cursor);cursor+=4;
@@ -35,163 +54,222 @@ namespace SimGT
 
         public sealed class Take
         {
-            readonly float[] clip;
-            readonly float count;
+            readonly float[] clip,makeup;
+            public readonly int steps,period,events;
             public readonly float increment;
-            public Take(byte[] src,int start,int events,int layers){
+            public Take(byte[] src,int start,int events,int layers,int turns){
                 clip=new float[layers*Size];
-                count=layers-1;
-                increment=Size/(float)(Turns*events);
+                steps=layers-1;period=turns;this.events=events;
+                increment=Size/(float)(turns*events);
                 for(int i=0;i<clip.Length;i++,start+=2)
                     clip[i]=(short)(src[start]|src[start+1]<<8)*(1f/32768);
+                // Adjacent phase-aligned grains can be almost identical at
+                // idle and much less correlated on boost. Precompute the
+                // midpoint correction for each pair once on the main thread.
+                makeup=new float[steps];
+                for(int j=0;j<steps;j++){
+                    double cross=0,total=0;
+                    for(int k=j*Size;k<(j+1)*Size;k++){
+                        float a=clip[k],b=clip[k+Size];
+                        cross+=2*a*b;total+=a*a+b*b;
+                    }
+                    float rho=Clamp((float)(cross/Math.Max(total,1e-9)),0,1);
+                    makeup[j]=4*(Sqrt(2/(1+rho))-1);
+                }
             }
             public float Read(float p,float zone){
                 int index=(int)p;
-                float u=p-index,v=Sat(zone)*count;
-                int row=Math.Min((int)v,(int)count-1);
+                float u=p-index,v=Sat(zone)*steps;
+                int row=Math.Min((int)v,steps-1);
                 int a=row*Size+(index&Mask),b=row*Size+((index+1)&Mask);
                 float s=Lerp(clip[a],clip[b],u),t=Lerp(clip[a+Size],clip[b+Size],u);
                 v-=row;
-                return Lerp(s,t,v)*(1+.48f*v*(1-v));
+                return Lerp(s,t,v)*(1+makeup[row]*v*(1-v));
             }
         }
 
         public struct Cursor
         {
             Take take;
-            float at,scale;
+            double at;
+            float scale;
             public void Pick(Trackside set,Mic mic,float events,float offset){
                 take=set.Get(mic);
-                // The near-side exhaust bank is dominant on the R8 pass.
-                scale=take.increment*events*(mic==Mic.Circuit?.5f:1);
+                scale=take.increment*events;
                 at=offset*Size;
             }
             public float Read(float turn,float band){
                 at+=turn*scale;
                 if(at>=Size)at-=Size;
-                return take.Read(at,band);
+                return take.Read((float)at,band);
             }
         }
     }
 
-    // One cycle clock drives tailpipe, head/casing, and closed throttle
-    // recordings. A throttle change never seeks or restarts any recording.
+    // Same order and recovery response for the player and for a passing EV.
+    // The measured cabin tone is one layer. The rotor and reduction gear
+    // remain synthesised. Regen depends on motor current, never on exhaust.
+    struct ElectricVoice
+    {
+        Trackside.Cursor coil;
+        float current,mesh,energy;
+        bool measured;
+        public void Setup(Trackside set,float offset){
+            measured=set!=null;
+            if(measured)coil.Pick(set,Trackside.Mic.Coil,12,offset);
+            current=mesh=0;energy=.04f;
+        }
+        public float Read(float dt,float turn,float phase,float rpm,float rev,float gas,float amps,float air){
+            float moving=Sat(rpm*.0014f),regen=Sat(-amps);
+            current+=dt*29*(Sat(Abs(amps)+.29f*gas)-current);
+            float measuredTone=measured?coil.Read(turn,rev):0;
+            mesh+=Min(.95f,dt*9410)*(measuredTone-mesh);
+            float angle=phase*(2*PI);
+            float rotor=Sin(8*angle);
+            float gear=.245f*rotor+.20f*Sin(2*angle)+.31f*regen*Sin(6*angle);
+            // Only one source for the 12th order. Doubling it with the
+            // oscillator would cause periodic cancellation at low speed.
+            // Keep the measured line steady as its sidebands crossfade.
+            if(measured){
+                energy+=dt*138*(mesh*mesh-energy);
+                gear+=mesh*Min(6.1f,.586f/Sqrt(energy+.0012f));
+            }else gear+=.61f*Sin(12*angle+.12f*rotor);
+            return moving*((.021f+.036f*current)*gear+(.018f+.014f*gas)*air);
+        }
+    }
+
+    // Sampled at the start of a block. Speed at the microphone changes
+    // playback pitch, never the valve timing, boost or load of the motor.
+    readonly struct EngineState
+    {
+        public readonly float pitch,limit,axis,stage,antiLag;
+        public readonly bool turbo,built;
+        public EngineState(Model model,float doppler,float redline,float micAxis,float speed,
+                           bool fitted,int turboStage,int lag,bool forged){
+            pitch=Clamp(doppler,.68f,1.48f);
+            limit=redline>1000?redline:model.limit;
+            axis=Clamp(micAxis,-1,1);
+            turbo=!model.Electric&&(model.Turbo||fitted);
+            built=turbo&&forged&&model.file=="Altezza";
+            stage=turbo?Sat(turboStage/3f):0;
+            antiLag=turbo?Sat(lag*.5f)*Smooth((speed-3)*.25f):0;
+        }
+    }
+
+    // Four readings of a single engine cycle. All four cursors keep moving
+    // even under a closed throttle or while the listener changes camera.
     struct RecordedMotor
     {
+        EngineVoicing voice;
+        EngineState state;
         Trackside.Cursor tail,block,back,tick;
-        float response,tone,energy,filter,mid,bass,breath,deep,colour;
-        float shape,openBias,boxGain,idleGain,tune,relief,push,coastBody,coastLip,cooling;
+        Resonator collector,airbox;
+        float pipeFilter,mid,breath,deep,coastBody,coastLip,cooling,sub;
+        float shape,tone,colour,lowBand,tune,ram,relief,push,direction,triple;
         float[] surge;
-        float boostHold,rate,head,volume,throttleLag;
-        int code;
+        float boostHold,rate,head,volume,throttleLag,valveFilter;
+        bool toyotaTriple,roadHybrid;
         public float inlet,pipe;
         public bool active;
-        public void Setup(Trackside set,Model spec,int id,int index){
-            active=set!=null&&!spec.Electric;
+        public void Setup(Trackside set,Model spec,int id,int index,bool built){
+            this=default;
+            voice=EngineVoicing.For(spec.file,built);
+            active=set!=null&&!spec.Electric&&voice.level>0;
             if(!active)return;
-            surge=set.valve;
-            boostHold=throttleLag=coastBody=coastLip=cooling=volume=0;head=surge.Length;
+            surge=set.valve;head=surge.Length;
             int events=EngineOrders.Events(spec);
             int seed=(id+1)*137+(index+1)*491;
             float Offset(int k)=>((seed*k+179)&4095)*(1f/4096);
-            var primary=Trackside.Mic.TwinCam;
-            var induction=Trackside.Mic.Casing;
-            var coast=Trackside.Mic.Compression;
-            var idle=Trackside.Mic.Idle;
-            bool classic=spec.year<1983;
-            bool rotor=EngineOrders.TwinRotor(spec);
-            bool us=spec.file=="Stingray"||spec.file=="Mustang"||spec.file=="FordGT";
-            bool sports=spec.Competition||spec.file=="SVJ"||spec.file=="Ferrari";
-            bool high=spec.file=="Civic"||spec.file=="Elise"||spec.file=="NSX";
-            if(events==4){
-                if(classic){primary=Trackside.Mic.Classic;coast=Trackside.Mic.Lift;}
-                if(spec.file=="Trueno"||spec.file=="Roadster"){induction=Trackside.Mic.Induction;coast=Trackside.Mic.Lift;}
-                if(spec.file=="Cooper"||spec.file=="Uno")induction=Trackside.Mic.TwinCam;
-                if(spec.file=="Civic"||spec.file=="Elise")primary=Trackside.Mic.Induction;
-                if(spec.file=="Bug"||spec.file=="Golf")induction=Trackside.Mic.Mount;
-                if(high||spec.file=="E30")induction=Trackside.Mic.Vtec;
-                if(spec.Turbo)induction=Trackside.Mic.Mount;
-                if(spec.file=="Bug"){idle=Trackside.Mic.BoxIdle;primary=Trackside.Mic.Opposed;}
-                if(rotor){primary=Trackside.Mic.Induction;induction=Trackside.Mic.Casing;coast=Trackside.Mic.Lift;}
-            }else{
-                primary=Trackside.Mic.Tail;coast=Trackside.Mic.Back;
-                induction=Trackside.Mic.Cabin;
-                if(classic){primary=Trackside.Mic.Classic;induction=Trackside.Mic.Tail;}
-                if(high)induction=Trackside.Mic.Vtec;
-                if(spec.file=="E36"){primary=Trackside.Mic.Bavaria;induction=Trackside.Mic.Six;coast=Trackside.Mic.Cabin;}
-                if(spec.file=="GRSupra"){primary=Trackside.Mic.Six;induction=Trackside.Mic.Mount;coast=Trackside.Mic.Compression;}
-                if(spec.file=="R34"){primary=Trackside.Mic.Six;induction=Trackside.Mic.Bavaria;coast=Trackside.Mic.Cabin;}
-                if(spec.file=="R35"){induction=Trackside.Mic.Six;coast=Trackside.Mic.Compression;}
-                if(spec.file=="Quattro"){induction=Trackside.Mic.Induction;coast=Trackside.Mic.Lift;}
-                if(spec.drive==Drive.RR){primary=Trackside.Mic.Opposed;induction=Trackside.Mic.Tail;coast=Trackside.Mic.Compression;idle=Trackside.Mic.BoxIdle;}
-                if(us){primary=Trackside.Mic.Ford;induction=Trackside.Mic.Classic;coast=Trackside.Mic.Bavaria;idle=Trackside.Mic.BoxIdle;}
-                if(spec.file=="R8"||sports){primary=Trackside.Mic.Circuit;induction=Trackside.Mic.Tail;}
-                if(spec.file=="LeMans"){primary=Trackside.Mic.Ford;induction=Trackside.Mic.Cabin;}
-                if(spec.file=="LMP"||spec.file=="Ferrari")induction=Trackside.Mic.Vtec;
-                if(spec.file=="SVJ")induction=Trackside.Mic.Casing;
-                if(spec.file=="GT1"){induction=Trackside.Mic.Opposed;idle=Trackside.Mic.BoxIdle;}
-                if(spec.file=="EcoGT")induction=Trackside.Mic.Six;
-            }
-            if(spec.file=="Hybrid"){induction=Trackside.Mic.Circuit;coast=Trackside.Mic.Back;}
-            tail.Pick(set,primary,events,Offset(13));
-            block.Pick(set,induction,events,Offset(33));
-            back.Pick(set,coast,events,Offset(27));
-            tick.Pick(set,idle,events,Offset(35));
-            code=rotor?1:high?2:us?3:sports?4:classic?5:0;
+            tail.Pick(set,voice.pull,events,Offset(13));
+            block.Pick(set,voice.induction,events,Offset(33));
+            back.Pick(set,voice.coast,events,Offset(27));
+            tick.Pick(set,voice.idle,events,Offset(35));
             colour=Sat((spec.limit-4500)/4300);
             shape=Sat(spec.peakTorque/640f);
-            response=(spec.Turbo?.84f:1)*(classic?.91f:1);
-            tone=7500+6300*colour+1200*(sports?1:0)-1750*shape;
-            energy=classic?.96f:sports?1.06f:us?1.04f:1f;
-            openBias=primary==Trackside.Mic.Classic?.23f:rotor?.06f:.17f;
-            boxGain=(induction==Trackside.Mic.Cabin?.35f:us?.57f:rotor?.78f:.53f)*response;
-            idleGain=classic?.49f:us?.78f:.69f;
-            tune=filter=mid=bass=breath=deep=relief=push=0;
+            tone=7800+5820*colour+(spec.Competition?1030:0)-1480*shape;
+            toyotaTriple=spec.file=="GRYaris";
+            roadHybrid=spec.eCVT;
+            bool fourRotor=EngineOrders.FourRotor(spec);
+            if(fourRotor)tone*=.88f;
+            if(roadHybrid)tone*=.78f;
+            lowBand=(fourRotor||EngineOrders.TwinRotor(spec))?.09f:spec.year<1983?.19f:.155f;
+        }
+        public void Configure(EngineState target)=>state=target;
+
+        // Toyota Technical Review 66, section 3, figures 3 and 4. The
+        // 720-degree clock is half crank speed. Blend the two groups of
+        // sidebands in the torque plateau, then expose higher firing orders.
+        float Triple(float turn,float rpm,float inside){
+            triple+=turn;triple-=Floor(triple);
+            float a=triple*(2*PI);
+            float low=Smooth((rpm-2600)/400);
+            float mid=Smooth((rpm-3800)/400);
+            float top=Smooth((rpm-4800)/400);
+            float rough=Sin(a)*Lerp(Sin(6*a),Sin(9*a),mid)*low*(1-top);
+            float smooth=(.73f*Sin(12*a)+.41f*Sin(15*a))*top;
+            return (.53f+.47f*inside)*(.043f*rough+.026f*smooth);
         }
         public float Read(float dt,float turn,float rev,float gas,float boost,float exhaust,float intake,float inside){
-            float band=Sat((rev-openBias)/(1-openBias));
-            float low=1-Smooth((rev-.106f)*5.7f);
-            float cam=code==2?Smooth((rev-.635f)*7.4f):0;
-            float a=tail.Read(turn,band);
-            float b=block.Read(turn,Sat((rev-.219f)*1.364f));
-            float c=back.Read(turn,Sat((rev-.142f)*1.22f));
-            float idle=tick.Read(turn,rev*2.56f);
-            // Closing the throttle suppresses broadband hiss while leaving
-            // the uneven exhaust pulses and cylinder braking audible.
+            float rpm=state.limit*rev;
+            float low=1-Smooth((rpm-830)/995);
+            float cam=voice.cam>0?Smooth((rpm-voice.cam+190)/545):0;
+            float a=tail.Read(turn,(rev-lowBand)/(1-lowBand));
+            float b=block.Read(turn,(rev-.20f)*1.25f);
+            float c=back.Read(turn,(rev-.142f)*1.17f);
+            float idle=tick.Read(turn,(rpm-660)/1190);
+            // Retain the uneven pulses on lift while suppressing road and
+            // valve hiss. A loaded turbine and anti-lag delay the roll-off.
             coastBody+=Min(.89f,dt*(2944+3702*rev))*(c-coastBody);
             coastLip+=Min(.86f,dt*(5170+4280*rev))*(coastBody-coastLip);
             c=.11f*c+.44f*coastBody+.655f*coastLip;
+            float pressure=state.turbo?Sat(boost):0;
+            float chase=state.antiLag*pressure*Smooth((rpm-2110)/1780)*(1-Smooth(gas/.58f));
             tune+=dt*29*(exhaust-tune);
-            relief+=dt*18*((1-gas)*Smooth((rev-.235f)*3.4f)-relief);
-            push+=dt*43*(Sat(.13f+gas*.86f+.17f*boost)-push);
-            float boostAir=.8f+.24f*push+.31f*tune;
-            float throb=a*(.36f+.54f*gas+.153f*rev)*(1-.64f*relief)+c*(.09f+.49f*relief)*(1-.64f*gas);
-            throb=Lerp(throb,.28f*a+.61f*idle*idleGain,low*(1-.56f*gas));
-            filter+=Min(.95f,dt*tone*boostAir)*(throb-filter);
-            mid+=Min(.91f,dt*(2510+1170*colour))*(filter-mid);
-            bass+=dt*651*(mid-bass);
-            breath+=Min(.96f,dt*(6954+8450*push+2100*intake))*(b-breath);
+            ram+=dt*29*(intake-ram);
+            direction+=dt*39*(state.axis-direction);
+            relief+=dt*18*((1-gas)*Smooth((rev-.235f)*3.4f)*(1-.29f*chase)-relief);
+            push+=dt*43*(Sat(.13f+gas*.86f+.17f*pressure+.22f*chase)-push);
+            float boostAir=.8f+.24f*push+.29f*tune;
+            float throb=a*(.36f+.54f*gas+.153f*rev+.14f*chase)*(1-.64f*relief)
+                        +c*(.09f+.49f*relief)*(1-.64f*gas);
+            throb=Lerp(throb,.165f*a+.54f*idle,low*(1-.56f*gas));
+            pipeFilter+=Min(.95f,dt*tone*boostAir)*(throb-pipeFilter);
+            mid+=Min(.91f,dt*(2510+1170*colour))*(pipeFilter-mid);
+            breath+=Min(.96f,dt*(6954+8450*push+2100*ram))*(b-breath);
             deep+=dt*1878*(breath-deep);
-            float loud=energy*(.84f+.115f*rev+.123f*tune+.07f*boost);
-            pipe=(filter+.26f*boostAir*(throb-filter)+.261f*shape*bass+.38f*tune*(filter-mid))*loud;
-            float bell=boxGain*(.47f+.71f*push+.25f*intake+.295f*cam)*(.76f+.24f*rev);
-            inlet=(breath+(.34f+.27f*cam+.11f*intake)*(b-breath)-.16f*deep)*bell;
-            float note=pipe*(1-.22f*inside)+inlet*(.87f+.22f*inside);
+            // The part changes move the two acoustic resonances independently.
+            // Keep their centre frequencies fixed in Hz as shaft speed rises.
+            float chest=collector.Band(pipeFilter,PI*dt*voice.pipeHz*(1-.126f*tune),.76f);
+            float horn=airbox.Band(breath,PI*dt*voice.inletHz*(1+.14f*ram+.08f*cam),.68f);
+            float loud=.823f+.113f*rev+.123f*tune+.068f*pressure;
+            float body=pipeFilter+.215f*boostAir*(throb-pipeFilter)+(.128f+.12f*shape)*chest+.32f*tune*(pipeFilter-mid);
+            // Filter the cabin resonance of the power-split four at low rpm.
+            sub+=dt*(roadHybrid?910-310*rev:170)*(body-sub);
+            pipe=(body-sub)*loud*voice.level*(1-.114f*direction);
+            float bell=voice.opening*(.34f+.76f*push+.25f*ram+.24f*cam)*(.76f+.24f*rev);
+            inlet=(breath+(.27f+.18f*cam+.102f*ram)*(b-breath)-.26f*deep
+                +(.13f+.16f*cam+.12f*ram)*horn)*bell*voice.level*(1+.19f*direction+.08f*pressure*state.stage);
+            // GR Yaris sidebands do not belong to the 0.66 L three-cylinder,
+            // even though these cars share the same exhaust recording.
+            if(toyotaTriple)inlet+=Triple(turn,rpm,inside)*push;
+            float note=pipe*(1-.24f*inside)+inlet*(.87f+.17f*inside);
             cooling+=Min(.94f,dt*(3510+3900*rev))*(note-cooling);
-            note=Lerp(note,cooling,.38f*relief);
-            // Detect a fast, loaded throttle closure. Atmospheric engines,
-            // coasting and small pedal corrections never trigger a valve.
+            note=Lerp(note,cooling,.39f*relief);
+            // Fire a single measured valve release after a fast loaded lift.
+            // A gear change, a free rev or a pedal correction alone is silent.
             throttleLag+=dt*10*(gas-throttleLag);
-            boostHold+=dt*(boost>boostHold?31:6.5f)*(Sat(boost)-boostHold);
-            if(boostHold>.28f&&throttleLag-gas>.305f&&head>7920&&rev>.285f){
-                volume=(.17f+.11f*intake)*boostHold*Smooth((rev-.25f)*1.76f);
-                rate=.868f+.17f*rev+.067f*gas+.054f*intake;
+            boostHold+=dt*(pressure>boostHold?31:6.5f)*(pressure-boostHold);
+            if(state.turbo&&boostHold>.28f&&throttleLag-gas>.305f&&head>7920&&rev>.285f){
+                volume=(.093f+.082f*ram+.068f*state.stage)*boostHold*Smooth((rev-.25f)*1.76f);
+                rate=.811f+.19f*rev+.068f*gas+.05f*ram-.081f*state.stage+.113f*colour-.08f*shape;
                 head=0;
             }
             if(head<surge.Length-1){
                 int i=(int)head;
-                note+=Lerp(surge[i],surge[i+1],head-i)*volume*(1-.58f*inside);
-                head+=dt*24000*rate;
+                float sample=Lerp(surge[i],surge[i+1],head-i);
+                valveFilter+=Min(.96f,dt*24300)*(sample-valveFilter);
+                note+=Lerp(valveFilter,sample,.21f)*volume*(1-.58f*inside);
+                head+=dt*24000*rate*state.pitch;
                 volume*=1-dt*(gas>.46f?5.9f:.52f);
             }
             return note;

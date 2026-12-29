@@ -72,6 +72,14 @@ def read_orbit(folder,check):
              round(100*(step[1:]/cover[1:]).max(),3),int((probe>=0).sum()),mirror.max(),probe.max()]]
 
 
+def read_roof(folder,check):
+    angle,cover=np.loadtxt(folder/'treeroof.csv',delimiter=',',skiprows=1,dtype=int).T
+    if check:
+        assert np.array_equal(angle,np.arange(90))
+        assert cover[0]>660 and cover.min()>.40*cover[0]
+    return [[len(angle),cover[0],cover.min(),round(100*cover.min()/cover[0],3)]]
+
+
 def read_drive(folder,check):
     if check:complete(folder,'treespeed')
     data={}
@@ -124,6 +132,9 @@ if __name__=='__main__':
         report(opt.out.with_name(opt.out.stem+'Orbit.csv') if opt.out else None,
             'steps min_covered max_covered max_change_px max_change_pct mirror_pairs max_mirror_error_px max_probe_error_px',
             read_orbit(opt.meter,opt.check))
+    if (opt.meter/'treeroof.csv').exists() or opt.check:
+        report(opt.out.with_name(opt.out.stem+'Roof.csv') if opt.out else None,
+            'steps horizontal_px min_covered min_horizontal_pct',read_roof(opt.meter,opt.check))
     if opt.speed:
         report(opt.out.with_name(opt.out.stem+'Speed.csv') if opt.out else None,
             'run frames patches trees peak_kmh green_pairs delta50 delta95 delta99 fade_patches fade50 fade95 fade99',

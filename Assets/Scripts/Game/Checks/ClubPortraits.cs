@@ -388,7 +388,7 @@ namespace SimGT
             OpenAcademy();Book.follow=true;Book.advance=hood?3:6;SetLesson(4);selected=10;
             yield return WaitFrames(22);
             if(!hood)yield return Viewfinder("Lesson",120);
-            inspectionDt=.1f;StartLesson(4);yield return WaitPage(Page.Run,1500);
+            inspectionDt=.1f;StartLesson(4);yield return WaitStudy();
             if(page!=Page.Run){Verify(false,"licence shot");yield break;}
             Verify(!observe&&race.guidanceLocked&&referenceLap!=null&&ghost!=null,"licence student and instructor ghost");
             // Two tenths coasting into the flying start, then take the

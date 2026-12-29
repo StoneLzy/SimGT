@@ -32,18 +32,18 @@ partial class Probe
             var v=Car(75);var b=Car(75);
             Apply(v,w,n);Apply(b,s,n);
             float time=n*Step;
-            Pass(Abs(v.requestedThrottle-Min(time/.32f,1))<.0001f,"linear gas");
-            float u=Min(1,n/42f);
+            Pass(Abs(v.requestedThrottle-Min(time/.2f,1))<.0001f,"linear gas");
+            float u=Min(1,n/36f);
             Pass(Abs(b.brake-(.4f*u+.6f*u*u))<.00001f,"progressive brake");
-            Pass(b.brake>0&&(n<42?b.brake<1:b.brake==1),"first bite and full pressure");
+            Pass(b.brake>0&&(n<36?b.brake<1:b.brake==1),"first bite and full pressure");
             if(n==4||n==12||n==24||n==36||n==42||n==77)
                 Console.WriteLine($"Tap {time*1000:F1} ms: W {v.requestedThrottle:P1}, S {b.brake:P1}");
-            Apply(v,idle,11);Apply(b,idle,12);
+            Apply(v,idle,35);Apply(b,idle,25);
             Pass(v.requestedThrottle==0&&b.brake<.0001f,"prompt release");
         }
         // The first bite is immediate, with increasing pressure increments.
         float travel=0,previousStep=0;
-        for(int i=0;i<42;i++){
+        for(int i=0;i<36;i++){
             float next=KeyboardDrive.Stop(travel,1,Step);
             Pass(next-travel>previousStep,"continuous brake ramp");
             previousStep=next-travel;travel=next;
@@ -54,8 +54,15 @@ partial class Probe
         float lift=KeyboardDrive.Stop(part,0,Step);
         Pass(lift<part&&lift>0&&KeyboardDrive.Stop(lift,1,Step)<part,"no latent pressure on retap");
         var tap=Car(100);
-        Apply(tap,s,12);float firstTap=tap.brake;Apply(tap,idle,3);Apply(tap,s,12);
+        Apply(tap,s,12);float firstTap=tap.brake;Apply(tap,idle,6);Apply(tap,s,12);
         Pass(tap.brake==firstTap,"repeatable light brake");
+        var trail=Car(100);
+        Apply(trail,w,24);Apply(trail,idle,8);
+        Pass(trail.requestedThrottle>.24f&&trail.requestedThrottle<.29f,"feathering survives a two-frame lift");
+        Apply(trail,w,20);
+        Pass(trail.requestedThrottle>.65f&&trail.requestedThrottle<.72f,"progressive reapplication");
+        Apply(trail,s,1);
+        Pass(trail.requestedThrottle==0&&trail.brake>0,"immediate conflict-free pedal handover");
         var swap=Car(110);Apply(swap,w,90);swap.Tick(s);
         Pass(swap.requestedThrottle==0&&swap.brake>0,"gas to brake");
         Apply(swap,s,40);swap.Tick(w);
@@ -79,7 +86,7 @@ partial class Probe
                 float old=Distance(false),now=Distance(true);
                 Console.WriteLine($"Brake {Model.All[id].file} {kph} km/h: {old:F2} -> {now:F2} m");
                 // Compared with the original linear 125 ms digital pedal,
-                // the integral of missing pressure grows by 42.5 ms. Budget
+                // the integral of missing pressure grows by 27.5 ms. Budget
                 // up to 50 ms at entry speed plus tyre/ABS sampling error.
                 Pass(now<old+kph/3.6f*.05f+.25f,"emergency braking distance");
             }
@@ -115,7 +122,7 @@ partial class Probe
             pad.Tick(c);c.keyboard=true;mixed.Tick(c);Same(pad,mixed,"Xbox");
         }
         mixed.Tick(new Command{keyboard=true,analog=true,directBrake=true,throttle=1,steer=.33f});
-        Pass(Abs(mixed.requestedThrottle-Step/.32f)<.00001f&&mixed.brake==0,"stick and W");
+        Pass(Abs(mixed.requestedThrottle-Step/.2f)<.00001f&&mixed.brake==0,"stick and W");
         mixed.Tick(new Command{keyboard=true,directThrottle=true,directBrake=true,steer=-1,throttle=.43f});
         Pass(mixed.requestedThrottle==.43f,"RT and A");
         foreach(bool drift in new[]{true,false}){
@@ -131,11 +138,11 @@ partial class Probe
         Session Race(bool lesson=false,bool ai=false)=>new Session(road,Setup.Factory(5),new Assists(),Discipline.Sprint,
             Sky.Day,1,2,demo:ai,entries:2){guidanceLocked=lesson};
         foreach(bool ai in new[]{false,true}){
-            var a=Race(!ai,ai);var b=Race(!ai,ai);
-            a.Stage(.6f,.3f);b.StageControls(Keys(.6f),.3f);Same(a.player.car,b.player.car,"stage bypass");
+            var a=Race(false,ai);var b=Race(!ai,ai);
+            a.StageControls(Keys(.6f),.3f);b.StageControls(Keys(.6f),.3f);Same(a.player.car,b.player.car,"stage consistency");
             for(int i=0;i<180;i++){
                 var cmd=new Command{throttle=i<90?1:0,steer=i<90?1:-1};
-                a.StepOnce(cmd);cmd.keyboard=true;b.StepOnce(cmd);
+                cmd.keyboard=!ai;a.StepOnce(cmd);cmd.keyboard=true;b.StepOnce(cmd);
                 Same(a.player.car,b.player.car,ai?"demo":"licence");
             }
         }
@@ -156,7 +163,7 @@ partial class Probe
             Pass(sim.field[1].car.requestedThrottle==reference.field[1].car.requestedThrottle,"rival grid");
         }
         var grid=Race();
-        grid.StageControls(w,.16f);Pass(Abs(grid.player.car.throttle-.5f)<.00001f,"grid half travel");
+        grid.StageControls(w,.1f);Pass(Abs(grid.player.car.throttle-.5f)<.00001f,"grid half travel");
         grid.StageControls(idle,.001f);grid.StepOnce(idle);
         Pass(grid.player.car.throttle==0&&grid.player.car.shaftTorque==0,"no stale launch torque");
         Console.WriteLine($"KEYBOARD {checks} checks passed");

@@ -53,6 +53,7 @@ namespace SimGT
         internal void PlaceDrivers(LanRoom lan){
             if(lan.Total!=field.Length||lan.Slot<0)throw new InvalidOperationException("Room size changed");
             room=lan;
+            noContact=lan.NoContact; // Always use the host's rule, even after a local practice run.
             int[] models=LanLineup(lan);
             float target=lan.Bots>0?EntryList.Target(lan.Tune(0),lan.Cup):0;
             int hostBox=Math.Min(field.Length-1,4);
@@ -100,8 +101,7 @@ namespace SimGT
                 if(i>=room.Count)v.Stage(.78f+.025f*i,dt);
                 else{
                     var c=i==0?input:room.Remote(i,this);
-                    v.Stage(c.keyboard&&!c.directThrottle&&c.throttle>0?
-                        KeyboardDrive.Gas(v.requestedThrottle,c.throttle,dt):c.throttle,dt);
+                    KeyboardDrive.Stage(v,c,dt);
                 }
                 e.MoveLights(dt);
             }

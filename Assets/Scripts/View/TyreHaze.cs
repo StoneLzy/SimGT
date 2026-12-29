@@ -44,7 +44,7 @@ namespace SimGT
             mesh.SetIndexBufferParams(indices.Length,IndexFormat.UInt16);
             mesh.SetIndexBufferData(indices,0,0,indices.Length,flags);
             mesh.subMeshCount=1;
-            mesh.bounds=new Bounds(Vector3.zero,Vector3.one*5200);
+            mesh.bounds=TrackEffects.DynamicBounds;
             material=VFX.Paint("TyreHaze");material.renderQueue=3088;
             renderer=VFX.Draw(parent,"Tyre haze and verge dust",mesh,material,VFX.Effects,false,false);
             renderer.enabled=false;

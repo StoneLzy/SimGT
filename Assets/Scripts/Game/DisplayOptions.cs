@@ -40,7 +40,8 @@ namespace SimGT
         static readonly string[] rangeLabels={"自动匹配","标准 SDR","高亮 HDR"};
         static readonly string[] rangeUnavailable={"标准 SDR","标准 SDR","标准 SDR"};
         static bool RangeAvailable=>!Application.isEditor&&HDROutputSettings.main.available&&
-            (SystemInfo.hdrDisplaySupportFlags&HDRDisplaySupportFlags.AutomaticTonemapping)!=0;
+            (HDROutputSettings.main.active||
+             (SystemInfo.hdrDisplaySupportFlags&HDRDisplaySupportFlags.RuntimeSwitchable)!=0);
         static void RequestRange(bool hdr){
             if(Application.isEditor)return;
             var display=HDROutputSettings.main;
@@ -82,15 +83,18 @@ namespace SimGT
             Screen.SetResolution(w,h,mode);
         }
         bool calibrating;
-        int previewPaper,previewHUD,previewPeak,calibrationEntry;
-        bool ReadableHDR=>PanelOutput.UsesPQ&&pilot.displayRange!=1;
+        int previewPaper,previewHUD,previewScene,previewPeak,calibrationEntry;
+        bool ReadableHDR=>PanelOutput.UsesHDR&&pilot.displayRange!=1;
         int FocusPeak=>pilot.displayRange==2?pilot.hdrHighPeak:pilot.hdrAutoPeak;
+        int FocusScene=>pilot.displayRange==2?pilot.hdrHighScene:pilot.hdrAutoScene;
+        int TrackWhite=>calibrating?previewScene:HdrLevels.Track(pilot.displayRange,FocusScene);
         int MenuWhite=>calibrating?previewPaper:HdrLevels.White(pilot.hdrPaper,false);
         int HUDWhite=>calibrating?previewHUD:HdrLevels.White(pilot.hdrMeter,true);
         void PreviewWhite(bool defaults){
             previewPaper=HdrLevels.White(defaults?0:pilot.hdrPaper,false);
             previewHUD=HdrLevels.White(defaults?0:pilot.hdrMeter,true);
-            previewPeak=HdrLevels.Peak(pilot.displayRange,defaults?0:FocusPeak);
+            previewScene=HdrLevels.Track(pilot.displayRange,defaults?0:FocusScene);
+            previewPeak=HdrLevels.Peak(pilot.displayRange,defaults?0:FocusPeak,previewScene);
         }
         void CalibrateHDR(){
             if(!ReadableHDR)return;
@@ -105,9 +109,10 @@ namespace SimGT
                 // gives profiles created before calibration sensible defaults.
                 pilot.hdrPaper=previewPaper==HdrLevels.DefaultWhite(false)?0:previewPaper;
                 pilot.hdrMeter=previewHUD==HdrLevels.DefaultWhite(true)?0:previewHUD;
-                int peak=previewPeak==HdrLevels.Peak(pilot.displayRange,0)?0:previewPeak;
-                if(pilot.displayRange==2)pilot.hdrHighPeak=peak;
-                else pilot.hdrAutoPeak=peak;
+                int white=previewScene==HdrLevels.Track(pilot.displayRange,0)?0:previewScene;
+                int peak=previewPeak==HdrLevels.Peak(pilot.displayRange,0,previewScene)?0:previewPeak;
+                if(pilot.displayRange==2){pilot.hdrHighPeak=peak;pilot.hdrHighScene=white;}
+                else{pilot.hdrAutoPeak=peak;pilot.hdrAutoScene=white;}
                 Notice("已保存 HDR 亮度");
                 ApplyOptions();
             }
@@ -117,34 +122,41 @@ namespace SimGT
         void DrawCalibration(){
             GUI.matrix=Matrix4x4.identity;opacity=1;
             Box(-edgeX,-edgeY,1920+2*edgeX,1080+2*edgeY,nightInk);
-            Chrome("HDR 亮度校准","HDR10",false);
+            Chrome("HDR 亮度校准",PanelOutput.Encoding==PanelOutput.Output.PQ?"HDR10":"scRGB",false);
             DisplayCN(rangeLabels[pilot.displayRange],92,128,650,55,38,porcelain);
             Word("按平常使用的屏幕亮度调整。右侧为实时预览，数值单位为尼特。",94,195,21,mistGrey,1200);
-            Word("系统参考白    "+Mathf.RoundToInt(HdrLevels.SceneWhite)+" 尼特",1130,195,21,cloud,656,Align.R);
-            for(int j=0;j<3;j++){
-                float y=257+j*194;
-                StudioPane(76,y,876,173,27,-1,.765f);
-                StudioPane(986,y,854,173,27,-1,.75f);
+            Word("系统参考白    "+Mathf.RoundToInt(HdrLevels.SystemWhite)+" 尼特",1130,195,21,cloud,656,Align.R);
+            for(int j=0;j<4;j++){
+                float y=246+j*152;
+                StudioPane(76,y,876,137,24,-1,.765f);
+                StudioPane(986,y,854,137,24,-1,.75f);
             }
             const int min=HdrLevels.MinWhite,max=HdrLevels.MaxWhite,step=HdrLevels.WhiteStep;
-            Range(96,279,836,69,"界面白点",ref previewPaper,min,max," 尼特",step);
-            Word("看最右侧的白色。调到文字清晰、长时间阅读不刺眼。",115,366,20,cloud,817);
-            Range(96,473,836,69,"比赛仪表",ref previewHUD,min,max," 尼特",step);
-            Word("计时与转速要易读，同时让眼睛能看到周围的暗部。",115,560,20,cloud,817);
-            Range(96,667,836,69,"赛道高光",ref previewPeak,HdrLevels.LowPeak,HdrLevels.HighPeak," 尼特",HdrLevels.PeakStep);
-            Word("调到最右两格仍能分辨亮度差。仅影响写实模式的高光。",115,754,20,cloud,817);
-            Word("菜单与展厅",1032,272,19,cloud,750);
-            Box(1032,482,750,124,VFX.Hex(0x14191e));
-            Letter("LAP",1064,496,110,29,17,cloud);
-            Digits("1:43.862",1061,523,350,67,52,Color.white,Align.L);
-            for(int j=0;j<21;j++)Box(1454+j*14,517,10,15,j<15?Color.white:j<18?honey:signal);
-            Digits("164",1451,534,99,53,43,Color.white,Align.L);
-            Letter("km/h",1551,550,80,27,18,sand);
-            Digits("4",1683,534,59,54,44,frost,Align.R);
-            Word("车灯与反光",1032,659,19,cloud,750);
-            for(int i=0;i<5;i++){
-                int pct=i switch{0=>25,1=>50,2=>75,3=>90,_=>100};
-                Letter(pct+"%",1032+150*i,779,150,27,17,cloud,Align.C);
+            Range(96,257,836,59,"界面白点",ref previewPaper,min,max," 尼特",step);
+            Word("最右侧为白色。让文字清晰，长时间阅读也不刺眼。",115,327,20,cloud,817);
+            Range(96,409,836,59,"比赛仪表",ref previewHUD,min,max," 尼特",step);
+            Word("调到能轻松看清计时和转速，同时保留视野里的暗部细节。",115,479,20,cloud,817);
+            int limit=HdrLevels.DisplayLimit;
+            int proposed=HdrLevels.Peak(pilot.displayRange,0,previewScene);
+            if(Range(96,561,836,59,"赛道亮度",ref previewScene,HdrLevels.MinTrack,HdrLevels.MaxDiffuse(limit)," 尼特",step)&&
+                previewPeak==proposed)previewPeak=HdrLevels.Peak(pilot.displayRange,0,previewScene);
+            Word("先看中间灰阶，再看白色路标。调到白天明亮自然、纹理仍然清楚。",115,631,20,cloud,817);
+            Range(96,713,836,59,"赛道高光",ref previewPeak,HdrLevels.LowPeak(previewScene),
+                HdrLevels.HighPeak(previewScene,limit)," 尼特",HdrLevels.PeakStep);
+            Word("仅影响写实模式。调到最右两格的亮度差仍可分辨。",115,783,20,cloud,817);
+            Word("菜单与展厅",1032,258,19,cloud,750);
+            Box(1032,415,750,103,VFX.Hex(0x14191e));
+            Letter("LAP",1064,422,110,29,17,cloud);
+            Digits("1:43.862",1061,446,350,62,50,Color.white,Align.L);
+            for(int j=0;j<21;j++)Box(1454+j*14,435,10,15,j<15?Color.white:j<18?honey:signal);
+            Digits("164",1451,449,99,53,43,Color.white,Align.L);
+            Letter("km/h",1551,459,80,27,18,sand);
+            Digits("4",1683,449,59,54,44,frost,Align.R);
+            Word("暗部       /       中间灰       /       漫反射白",1032,562,19,cloud,750);
+            Word("车灯与反光",1032,706,19,cloud,750);
+            for(int j=0;j<5;j++){
+                int pct=j switch{0=>25,1=>50,2=>75,3=>90,_=>100};
+                Letter(pct+"%",1032+150*j,801,150,27,17,cloud,Align.C);
             }
             if(Button(76,864,423,70,"恢复默认",false,true,21))PreviewWhite(true);
             if(Button(522,864,430,70,"保存校准",true,true,21))CloseCalibration(true);
@@ -173,7 +185,7 @@ namespace SimGT
             else if(Button(x+5,y+2,w-10,h-4,"校准 HDR 亮度",false,ReadableHDR,20))CalibrateHDR();
             y+=h;
             Toggle(x,y,w,h,"速度模糊",ref pilot.speedBlur);y+=h;
-            Toggle(x,y,w,h,"附加后视镜",ref pilot.mirror);y+=h;
+            Toggle(x,y,w,h,"车外视角附加后视镜",ref pilot.mirror);y+=h;
             Select(x,y,w,h,"雨天雾气",ref pilot.rainMist,rainLabels);y+=h;
             Range(x,y,w,h,"比赛曝光",ref pilot.exposure,65,140,"%");y+=h;
             Range(x,y,w,h,"视野调整",ref pilot.fov,-12,15,"°");y+=h;
@@ -193,7 +205,7 @@ namespace SimGT
             Latin(SystemInfo.graphicsDeviceName+"    /    "+SystemInfo.graphicsDeviceType,1043,sdr?608:628,24,frost,710);
             string info=rig.HardwareRays?"Metal 硬件光线追踪可用":"使用着色器光线追踪";
             Word(info,1043,sdr?645:674,19,cloud,720);
-            string range=sdr?"SDR":HDROutputSettings.main.displayColorGamut.ToString();
+            string range=sdr?"SDR":PanelOutput.Encoding==PanelOutput.Output.Linear709?"scRGB":HDROutputSettings.main.displayColorGamut.ToString();
             Word($"当前输出    {Screen.width} × {Screen.height}     {range}     {fps:0} FPS",1043,sdr?678:714,20,sand,720);
             if(sdr){
                 Word("全局亮度实时调整画面和界面。请让灰阶两端的相邻色块都能分辨。",1043,712,18,cloud,746);
@@ -204,8 +216,8 @@ namespace SimGT
                 if(Button(1580,742,197,46,"亮度恢复 100%",false,true,19))pilot.sdrBrightness=100;
             }else{
                 string advice=pilot.displayRange==1?"应用设置后可调整 SDR 全局亮度。":
-                    !ReadableHDR?"亮度校准需要 HDR10 输出。":
-                    $"界面 {MenuWhite}    仪表 {HUDWhite}    赛道高光 {HdrLevels.Peak(pilot.displayRange,FocusPeak)} 尼特";
+                    !ReadableHDR?"当前显示格式由系统管理亮度。":
+                    $"界面 {MenuWhite}    仪表 {HUDWhite}    赛道 {TrackWhite}    高光 {HdrLevels.Peak(pilot.displayRange,FocusPeak,TrackWhite)} 尼特";
                 Word(advice,1043,751,18,cloud,746);
             }
             if(Button(1043,803,348,68,"应用画面设置")){

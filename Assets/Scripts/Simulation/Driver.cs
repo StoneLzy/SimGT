@@ -8,12 +8,24 @@ namespace SimGT
     // brake and accelerate the same physical model as the player.
     public sealed class Pace
     {
-        public readonly float[] speed;
+        readonly float[] targets;
+        // The public full-lap view remains available to telemetry. Once
+        // exposed, keep that same backing array current on every rebuild.
+        bool exported;
+        public float[] speed {get{
+            if(!exported){Complete();exported=true;}
+            return targets;
+        }}
+        int first,last;
+        float grip,skill,aero,caution,braking,wetPower,fast,wet,wetNarrow;
+        float push,reference,lateral,brakes,drag,top,minBrake;
+        float[] pro;
+        bool narrowRoad;
         readonly Road road;
         public float estimate{get;private set;}
         public Pace(Vehicle v,float skill)
         {
-            road=v.road;speed=new float[road.length];
+            road=v.road;targets=new float[road.length];
             Build(v,skill);
         }
         public static float Estimate(Vehicle v){
@@ -48,27 +60,67 @@ namespace SimGT
             }
             return grip;
         }
+        float raceCraft,learning;
+        float[] curvature,metres;
+        internal void Qualify(Vehicle v,float skill,float challenge,float reserve){
+            raceCraft=challenge;
+            learning=reserve;
+            if(challenge>0&&road.ProLine!=null&&!road.Superspeedway)
+                road.RaceArc(out curvature,out metres);
+            Build(v,skill);
+        }
         public void Build(Vehicle v,float skill){
-            float grip=estimate=Estimate(v);
-            int n=road.length;
+            grip=estimate=Estimate(v);
+            this.skill=skill;pro=road.ProLine;
             // Downforce supplies normal load. Its lateral benefit depends
             // on tyre grip and falls with load sensitivity, especially when
             // a prototype is running on hot intermediates or standing water.
-            float aero=.57f*v.spec.clA/v.Mass*Min(1,grip*.799f);
+            aero=.57f*v.spec.clA/v.Mass*Min(1,grip*.799f);
             float thermalRisk=Compound.All[(int)v.tyre].rain?Smooth((v.Temp-82)/25):0;
-            float caution=Max(thermalRisk,Max(v.flood,v.rain*(v.tyre==Tyre.Intermediate?1:.63f)));
-            float braking=(.51f+.19f*skill)*(1-.105f*caution-.091f*thermalRisk);
+            caution=Max(thermalRisk,Max(v.flood,v.rain*(v.tyre==Tyre.Intermediate?1:.63f)));
+            braking=(.51f+.19f*skill)*(1-.105f*caution-.091f*thermalRisk);
             float output=v.spec.hp/v.Mass;
-            float wetPower=caution*Smooth((output-.17f)/.271f);
-            float top=Min(v.spec.SpeedInGear(v.spec.model.Gears,v.spec.limit*.98f),104);
-            for(int i=0;i<n;i++){
+            wetPower=caution*Smooth((output-.17f)/.271f);
+            fast=Smooth((output-.184f)/.176f);
+            wet=Sat(.69f*v.rain+.31f*v.flood);
+            // On the narrow Nordschleife a wet driver cannot count on
+            // using the full dry racing line to open up a fast bend.
+            narrowRoad=road.code=="NN"||road.code=="NE";
+            wetNarrow=Smooth((wet-.33f)/.47f);
+            push=road.Superspeedway?0:raceCraft*(1-(.68f+.22f*fast)*wet)*(1-.33f*fast);
+            reference=curvature==null?0:raceCraft*(1-.76f*wet)*.94f;
+            float learner=road.Superspeedway?0:learning;
+            lateral=grip*(.674f+.185f*skill+.053f*push-.088f*learner*(1-.42f*wet))*(1-.092f*caution);
+            brakes=v.spec.braking/(v.Mass*v.spec.model.radius);
+            drag=.51f*v.spec.cdA/v.Mass;
+            // Inexperienced racers leave speed unused mid-corner. They
+            // still accelerate to the same stopping-distance boundary.
+            top=Min(v.spec.SpeedInGear(v.spec.model.Gears,v.spec.limit*.98f),104);
+            // Snapshot all load, weather and tyre terms at the original
+            // physics tick. A later query must not see a different car state.
+            first=last=0;
+            if(exported||road.length<2048||!(grip>0&&braking>0&&brakes>=0&&drag>=0&&
+                raceCraft>=0&&raceCraft<=1&&push>=0&&push<=1&&reference>=0&&reference<=1)){
+                Complete();return;
+            }
+            // A conservative lower bound on braking, used only to prove
+            // that a farther bend cannot affect this one. The old combined
+            // tyre budget never goes below .729 * sqrt(.067) times the
+            // smaller brake limit. The basic friction term is >= sqrt(.125).
+            float friction=G*grip*braking*.35f;
+            float combined=.187f*Min(.89f*brakes,G*.62f*grip*(braking+.141f));
+            minBrake=Lerp(friction,combined,push)-.01f;
+        }
+        void Limits(int from,int to){
+            for(int i=from;i<=to;i++){
                 ref var a=ref road.nodes[i];
-                float bend=Max(.00072f,Abs(a.lineK));
-                float camb=Sign(a.lineK)*a.bank;
+                float lineK=reference>0?Lerp(a.lineK,curvature[i],reference):a.lineK;
+                float bend=Max(.00072f,Abs(lineK));
+                float camb=Sign(lineK)*a.bank;
                 // Account for unloading on crests, without constraining a
                 // straight just because it passes over a convex slope.
                 float crown=Max(0,(road.nodes[road.Index(i-8)].grade-road.nodes[road.Index(i+8)].grade)/16);
-                float peak=G*(grip*(.674f+.185f*skill)*(1-.092f*caution)+camb);
+                float peak=G*(lateral+camb);
                 // For a banked turn the feasible lateral acceleration
                 // is g*(mu+tan(theta))/(1-mu*tan(theta)). Keep a margin
                 // for following another car off the ideal radius.
@@ -84,27 +136,126 @@ namespace SimGT
                     float reserve=caution*(.171f+.083f*wetPower)*bankZone;
                     peak*=1-reserve;
                 }
-                float k=Max(.00075f,bend+Min(.006f,crown)*grip*.67f-aero);
-                speed[i]=Min(top,Sqrt(peak/k)*(1-.055f*(1-skill)));
+                float k=Max(.00075f,bend*(1-push*lateral*camb)+Min(.006f,crown)*grip*.67f-aero);
+                targets[i]=Min(top,Sqrt(peak/k)*(1-.055f*(1-skill)));
                 if(!road.Superspeedway){
+                    // At high speed a left/right transition across a crest
+                    // costs more grip than a settled constant-radius corner.
+                    if(push>0){
+                        int j=road.Index(i+24);
+                        float roll=Abs(road.nodes[j].lineK-a.lineK);
+                        float trans=Smooth((roll-.00074f)/.0031f)*Smooth((targets[i]-33)/19);
+                        float sweep=Smooth((bend-.00095f)/.00157f)*Smooth((targets[i]-49)/12);
+                        targets[i]*=1-push*fast*Max(.073f*trans,.123f*sweep);
+                    }
                     float curve=Smooth((bend-.00123f)/.0048f);
-                    speed[i]*=1-.052f*wetPower*curve;
+                    targets[i]*=1-.052f*wetPower*curve;
+                    // Restrict only fast approaches. Feed the limit into
+                    // the stopping-distance pass below, before turn-in.
+                    if(narrowRoad&&a.width<6.45f&&targets[i]>35f){
+                        float confined=Smooth((6.45f-a.width)/1.12f);
+                        float roadBend=Max(.001f,Abs(a.k)*1.1f-.78f*aero);
+                        float entry=Sqrt(G*Max(.3f,lateral+.5f*camb)/roadBend);
+                        float cap=Max(35f,entry);
+                        // Save some room on dry exits too if the racing
+                        // and traffic lines diverge by a vehicle width.
+                        float transfer=pro==null?0:Smooth((Abs(pro[i]-a.line)-1.35f)/.7f);
+                        float reserve=Max(wetNarrow,.20f*transfer*Smooth((4.75f-a.width)/.75f));
+                        targets[i]-=Max(0,targets[i]-cap)*confined*reserve;
+                    }
                 }
             }
-            for(int i=n*2-1;i>=0;i--){
-                int ix=road.Index(i);
+        }
+        void Brake(int from,int to){
+            for(int ix=to;ix>=from;ix--){
                 ref var a=ref road.nodes[ix];
-                float next=speed[road.Index(i+1)];
+                float next=targets[ix+1==road.length?0:ix+1];
                 float distance=Max(.54f,1-a.k*a.line);
                 float used=Sat(Sq(next)*Abs(a.lineK)/(grip*G));
                 float decel=G*(grip*braking*Sqrt(Max(.125f,1-used*used))+a.grade);
-                speed[ix]=Min(speed[ix],Sqrt(Max(6,next*next+2*distance*decel)));
+                if(push>0){
+                    // Trail braking follows the actual arc. Account for
+                    // speed-dependent normal load, banking, drag and the
+                    // installed brakes. These are targets, not forces.
+                    float k=reference>0?Lerp(a.lineK,curvature[ix],reference):a.lineK;
+                    if(reference>0)distance=Lerp(distance,metres[ix],reference);
+                    float vv=next*next;
+                    float normal=Max(G*.62f,G+vv*(k*a.bank+aero*.91f));
+                    float spent=Sat(Abs(vv*k-G*a.bank)/(normal*grip));
+                    float budget=Min(.89f*brakes,normal*grip*(braking+.141f));
+                    int lead=road.Index(ix+(int)(.48f*next));
+                    ref var into=ref road.nodes[lead];
+                    float path=reference>0?Lerp(into.line,pro[lead],reference):into.line;
+                    float edgeLoad=Smooth((Abs(path)-into.width+3.64f)/2.37f);
+                    float handoff=Smooth((Abs(k)-.00062f)/.00216f)*Smooth((next-25)/18);
+                    budget*=1-.139f*handoff-.132f*edgeLoad*Smooth((next-16)/19);
+                    float combined=budget*Sqrt(Max(.067f,1-spent*spent));
+                    decel=Lerp(decel,combined+vv*drag+a.grade*G,push);
+                    // Crossing pooled water under braking leaves little
+                    // reserve for a quick change of side.
+                    decel*=1-.085f*wet*fast*Smooth((next-20)/14)*raceCraft;
+                }
+                targets[ix]=Min(targets[ix],Sqrt(Max(6,next*next+2*distance*decel)));
             }
+        }
+        void Complete(){
+            int end=road.length-1;
+            Limits(0,end);
+            Brake(0,end);Brake(0,end);
+            first=0;last=road.length;
+        }
+
+        // Start with zero speed at the far edge. Run a guaranteed *lower*
+        // bound back even through downhill sections. When this bound can
+        // already reach a corner's own limit, that limit is exact on both
+        // original braking passes, whatever follows it. If not, extend the
+        // search. There is no distance cap on braking or on queries.
+        int Anchor(int from,int to){
+            float minimum=0;
+            for(int j=to;j>=from;j--){
+                int i=j<road.length?j:j-road.length;
+                ref var p=ref road.nodes[i];
+                float span=Max(.54f,1-p.k*p.line);
+                if(reference>0&&push>0)span=Lerp(span,metres[i],reference);
+                float floor=minBrake+p.grade*G;
+                // The wet transfer factor is in [.915,1]. Applying that
+                // reduction on a negative grade would overstate braking.
+                if(floor>0&&push>0)floor*=.91f;
+                minimum=Sqrt(Max(6,minimum*minimum+2*span*floor));
+                if(minimum>=targets[i])return j;
+            }
+            return -1;
+        }
+        void Window(int index){
+            int n=road.length;
+            first=Math.Max(0,index-192);
+            int through=index+320;
+            int populated=first;
+            for(int extra=256;through+extra-first<n;extra*=2){
+                int end=through+extra;
+                if(populated<n)Limits(populated,Math.Min(end,n-1));
+                if(end>=n)Limits(Math.Max(0,populated-n),end-n);
+                populated=end+1;
+                last=Anchor(through,end);
+                if(last<0)continue;
+                // At the timing line the first pass uses the raw limit at
+                // metre zero. The second uses its braking-limited value.
+                // Preserve this order even when crossing in reverse.
+                if(last>=n){
+                    Brake(first,n-1);
+                    Brake(0,last-n-1);
+                    Brake(first,n-1);
+                }else Brake(first,last-1);
+                return;
+            }
+            Complete();
         }
         public float At(float s)
         {
-            int i=(int)Floor(s);
-            return Lerp(speed[road.Index(i)],speed[road.Index(i+1)],s-i);
+            int i=(int)Floor(s),index=road.Index(i),n=road.length;
+            int at=index<first?index+n:index;
+            if(at>=last)Window(index);
+            return Lerp(targets[index],targets[index+1==n?0:index+1],s-i);
         }
     }
 
@@ -112,7 +263,7 @@ namespace SimGT
     {
         public readonly Vehicle car;
         public readonly Pace pace;
-        public readonly float skill;
+        public float skill {get;private set;}
         public readonly int level;
         readonly float experience;
         public float lane,goal,deltaSteer,desired,lookahead;
@@ -121,7 +272,8 @@ namespace SimGT
         float passSide,velocity,avoidance,edgeReserve;
         public bool Passing=>passing>=0;
         float errorSum,gas,brake,updateGrip;
-        readonly float patience,confidence;
+        readonly float patience;
+        float confidence;
         public Driver(Vehicle v,float skill=1,int identity=0,int learned=0)
         {
             level=Limit(Session.DriverLevel(identity)+Limit(learned,0,99),0,99);
@@ -139,7 +291,7 @@ namespace SimGT
         // Select a free corridor through traffic and a separate speed
         // envelope. All cars, even those behind a door, retain a vote.
         // A pass commits to one side until clear or the gap opens again.
-        public Command Race(float dt,Entrant me,Entrant[] field)
+        public Command Race(float dt,Entrant me,Entrant[] field,bool noContact=false)
         {
             var v=car;var r=v.road;
             // The licence instructor can borrow this controller to drive
@@ -150,7 +302,7 @@ namespace SimGT
             float look=r.Superspeedway?Clamp(5.3f+speed*.292f,8,27):Clamp(4.8f+speed*.473f,7,32);
             var ahead=r.At(v.s+look);
             float track=Max(1,ahead.width-1.42f);
-            float allowed=120,paceFactor=1-.135f*Sq(1-confidence),draft=0;
+            float allowed=120,paceFactor=1-.135f*Sq(1-confidence);
             float caution=Smooth((v.spec.clA-.67f)/1.6f)*Smooth((1.09f-pace.estimate)/.38f);
             float offset=0;
             float lo=-track,hi=track;
@@ -181,7 +333,10 @@ namespace SimGT
                 allowed=Min(allowed,Sqrt(Sq(gate)+2*4.72f*toPit));
             }
             if(grid){
-                float side=(me.id==0?v.d:me.id<=4?((me.id-1)%2)*2-1:me.id%2*2-1);
+                // Use the assigned side until the first pair of boxes clears.
+                // Unassigned cars keep the network's original grid rule.
+                float side=me.startPosition>0?((me.startPosition-1)%2)*2-1:
+                    (me.id==0?v.d:me.id<=4?((me.id-1)%2)*2-1:me.id%2*2-1);
                 offset=((side>=0?2.22f:-2.22f)-ahead.line)*Smooth((r.GridLine+86-v.s)/64);
             }
             float drift=v.velocity.Dot(v.current.t.Right);
@@ -207,11 +362,12 @@ namespace SimGT
                     r.side*side>.5f*(v.spec.fit.width+o.spec.fit.width)+1.24f&&
                     r.side*(o.d-o.current.line)>3.82f&&
                     r.PitArc(r.exit)-r.PitArc(o.s-e.station)>r.MergeHold-1.2f)continue;
+                // A ghost still gives a tow but cannot close a lane or force a stop.
+                if(noContact)continue;
                 float other=Max(0,o.GroundSpeed);
                 if(competing)
                     spaceAhead=Min(spaceAhead,gap>0?Smooth((gap-8)/(11+speed*.38f)):Smooth((-gap-7)/9));
                 float direction=side>=0?-1:1;
-                if(gap>3&&Abs(side)<2)draft=Max(draft,Sat(1-gap/48)*(1-Abs(side)/2));
                 float pitDistance=r.Signed(r.entry-o.s);
                 bool peeling=e.service==Service.Entry||
                     (e.started&&e.service==Service.Booked&&pitDistance>=0&&pitDistance<(r.ClubApron?197:135));
@@ -285,7 +441,17 @@ namespace SimGT
                     // chosen lines. A full brake application while already
                     // door to door consumes the very grip needed to turn.
                     float closingSide=Clamp(-Sign(side)*lateral,-.66f,5.65f);
-                    float pinch=Smooth((width+1.094f+.58f*closingSide-Abs(side))/1.149f)
+                    // In a hairpin the outer car can be nearly tangential
+                    // while the nose of the inside car is already turning.
+                    // Keep space for its projected bumper, not just doors.
+                    float nose=0;
+                    if(CoachLevel>=0&&arcGap<8.5f&&speed<23&&!grid&&!peeling){
+                        float angle=Abs(v.Forward.Cross(o.Forward));
+                        float span=.482f*Max(v.spec.model.length,o.spec.model.length);
+                        nose=Min(1.21f,span*Max(0,angle-.07f+4.8f*centreK))*Smooth((8.5f-arcGap)/4.5f)
+                            *Smooth((23-speed)/8)*Smooth((centreK-.034f)/.031f);
+                    }
+                    float pinch=Smooth((width+1.094f+.58f*closingSide+nose-Abs(side))/1.149f)
                         *Smooth((10.12f-arcGap)/4.72f);
                     if(e.Human&&!grid&&!peeling){
                         float conflict=Smooth((width+1.28f+.691f*closingSide-Abs(side))/1.36f);
@@ -296,7 +462,7 @@ namespace SimGT
                     else moveLeft=Max(moveLeft,pinch);
                     float half=Min(track,1.93f);
                     float centre=Clamp(ahead.line,-track+half,track-half);
-                    float reserve=1.66f+.27f*turn+.15f*(width-1.74f);
+                    float reserve=1.66f+.27f*turn+.15f*(width-1.74f)+.95f*nose;
                     if(competing&&!grid&&!peeling&&!r.Superspeedway&&arcGap<9&&speed>16&&bendLoad>.19f){
                         // Reserve a door on the outside *before* the racing
                         // line sweeps towards the edge. Waiting for measured
@@ -404,9 +570,10 @@ namespace SimGT
                 paceFactor*=1-.173f*clear;
                 allowed=Min(allowed,Lerp(116,r.Superspeedway?48:39,clear));
                 Intent=Intention.Finish;
-            }else if(field.Length>1||Order!=DriverOrder.Balance){
+            }else if(field.Length>1||Order!=DriverOrder.Balance||live.Active){
                 float straight=Sat(1-1.13f*bendLoad);
-                ReadRace(dt,me,field,speed,turn,bendLoad,holdLine,overlap,grid,straight);
+                var rivals=noContact?Array.Empty<Entrant>():field;
+                ReadRace(dt,me,rivals,speed,turn,bendLoad,holdLine,overlap,grid,straight);
                 ReferencePlan(dt,look,speed,bendLoad,grid||holdLine||overlap||passing>=0||guardTime>0||
                     me.Guided||me.done||Order==DriverOrder.Save);
                 if(!grid&&!holdLine){
@@ -437,6 +604,8 @@ namespace SimGT
                         float bias=Smooth(guardTime/.94f)*(1-.81f*turn);
                         offset=Lerp(offset,guardRoad,bias);
                     }
+                    if(!overlap&&(live.lane!=0||live.slipstream))
+                        FollowCall(me,rivals,track,ahead.line,speed,bendLoad,ref offset);
                     offset=Clamp(offset,-track-ahead.line,track-ahead.line);
                 }
                 paceFactor*=PlanFactor(turn,bendLoad,speed,grid)*notesFactor;
@@ -444,11 +613,15 @@ namespace SimGT
                     // Earlier braking and a more gradual throttle pick-up
                     // leave a real exit-speed opportunity for the next car.
                     // Avoid imposing a straight-line top-speed handicap.
-                    float cautionLevel=(1-experience)*(.61f+.39f*(1-confidence));
+                    float cautionLevel=Min(.96f,(1-experience)*(.61f+.39f*(1-confidence))*(1-.65f*attack)+raceReserve);
                     float arc=Smooth((turn-.195f)/.443f);
                     paceFactor*=1-.101f*cautionLevel*arc;
-                    float use=Smooth((Abs(v.lateralG)-.21f)/.415f);
-                    exitReserve=Max(use*cautionLevel,exitReserve-dt*.48f);
+                    // Compare cornering load with the grip still available
+                    // on wet or worn tyres before feeding the power back in.
+                    float load=Abs(v.lateralG);
+                    if(raceReserve>0)load/=Clamp(pace.estimate,.69f,1);
+                    float use=Smooth((load-.21f)/.415f);
+                    exitReserve=Max(use*cautionLevel,exitReserve-dt*(.48f-.39f*raceReserve));
                 }else exitReserve=0;
             }
             if(overlap){
@@ -470,7 +643,7 @@ namespace SimGT
             }
             if(field.Length>1&&!holdLine)
                 ExitPath(ref offset,ref paceFactor,speed,turn,bendLoad,look,overlap,grid);
-            v.draft=draft;
+            if(me.InspectionSeconds>0)paceFactor*=1-(.034f+.008f*me.InspectionSeconds)*turn;
             if(!grid){
                 float takingLine=Smooth((Abs(lane)+.33f*Abs(offset-lane))*.513f);
                 if(field.Length==1&&!competing)paceFactor*=1-takingLine*(.048f+turn*.075f+.017f*v.rain);
@@ -519,8 +692,9 @@ namespace SimGT
                 a.line=ArcLine(r,v.s,a.line,arc);
                 b.line=ArcLine(r,pred,b.line,arc);
             }
-            float target=Clamp(b.line+lane,-b.width+1.32f,b.width-1.32f);
-            if(competing&&Order==DriverOrder.Attack&&passing>=0&&!overlap&&speed>15&&
+            float reserve=CoachLevel<0?0:arc*Smooth((speed-15)/20)*(.43f+.33f*v.rain);
+            float target=Clamp(b.line+lane,-b.width+1.32f+reserve,b.width-1.32f-reserve);
+            if(competing&&RequestPass&&passing>=0&&!overlap&&speed>15&&
                 passSide*velocity>0&&passSide*(offset-lane)>0){
                 // Aim at where the moving lane will be when the front axle
                 // reaches the look-ahead point. Waiting for the lane centre
@@ -628,7 +802,7 @@ namespace SimGT
                 float late=Smooth((miss-.21f)/2.6f);
                 float risk=Smooth((Abs(travel)-b.width+2.45f)/1.93f);
                 float outward=Smooth((dir*sideRate+.83f)/2.71f);
-                if(racingLine||v.rain>.19f||rapid>.16f)
+                if(racingLine||v.rain>.19f||rapid>.16f||attack>0&&late>.16f)
                     protect=Max(protect,risk*outward*(.26f+.74f*late)*load);
                 steer-=dir*protect*(.0076f+.0031f*v.rain)*(r.Superspeedway?.61f:1);
             }
@@ -638,8 +812,13 @@ namespace SimGT
             }
             if(recover)steer=Clamp(angleErr,-.6f,.6f);
             deltaSteer=steer/(34*Rad);
-            float next=pace.At(v.s+Max(3.5f,speed*.175f));
-            float future=pace.At(v.s+Max(7.5f,speed*.42f));
+            float precision=competing&&!pit&&!overlap&&!returning&&!recover&&!r.Superspeedway?
+                attack*(1-v.rain*.76f)*(1-Smooth((Abs(lane)-.41f)/.97f)):0;
+            precision*=1-.45f*Smooth((v.spec.hp/v.Mass-.196f)/.179f);
+            float cramped=Smooth((Abs(b.line)-b.width+3.52f)/2.27f);
+            float delay=precision*Max(1.39f,speed*.072f)*(1-.87f*cramped);
+            float next=pace.At(v.s+Max(3.5f,speed*.175f)-delay);
+            float future=pace.At(v.s+Max(7.5f,speed*.42f)-delay);
             // Use corner entry, precision and exit timing to separate drivers.
             // Unwind the corner reserve as the steering and yaw settle, while
             // preserving the backwards-planned stopping distance into a turn.
@@ -713,7 +892,8 @@ namespace SimGT
             float brakeDemand=Clamp((anticipate/10f-.05f)+(-error*.31f)-errorSum*.068f,0,1);
             float corner=Sat(Abs(preview)*Sq(speed)/Max(1,G*v.Grip));
             if(r.Superspeedway)corner=demand;
-            float cap=Clamp(1.25f-corner*.99f,.25f,1);
+            float pickupRoom=precision*Smooth((future-next+.04f)/1.97f)*(1-pressure);
+            float cap=Clamp(1.25f-corner*(.99f-.245f*pickupRoom),.25f,1);
             if(wetPower>.01f&&speed>8){
                 // A wet front axle running out of lateral capacity cannot
                 // tighten a line under full acceleration. Use measured
@@ -734,8 +914,8 @@ namespace SimGT
                 float active=Smooth((speed-15)/18)*motion;
                 cap*=1-active*v.rain*(.266f+.346f*Smooth((demand-.21f)/.58f));
             }
-            if(Order==DriverOrder.Save){
-                float horizon=pace.At(v.s+Max(12,speed*1.17f));
+            if(Order==DriverOrder.Save&&!live.overtake){
+                float horizon=pace.At(v.s+Max(12,speed*(1.17f+.29f*stintTraining)));
                 float lift=Smooth((speed-horizon+.57f)/4.5f);
                 cap*=.768f*(1-.946f*lift);
                 if(lift>.63f&&Intent==Intention.Conserve)Intent=Intention.Lift;
@@ -759,6 +939,8 @@ namespace SimGT
                     (1-Smooth((slideLoad-.023f)/.168f))*(1-Smooth((hotRain-.26f)/.53f));
                 available*=Smooth((error-.11f)/1.11f);
                 cap=Lerp(cap,1,available);
+                if(raceReserve>0&&exitReserve>0)
+                    cap=Min(cap,1-Min(.81f,exitReserve*raceReserve*(3.45f+.62f*v.rain)));
                 driveDemand=Lerp(driveDemand,1,available);
                 brakeDemand*=1-available;
                 if(r.Superspeedway&&Order!=DriverOrder.Save){
@@ -780,9 +962,23 @@ namespace SimGT
             if(rearSlide>.15f&&v.rain>.2f&&brakeDemand<.23f)brakeDemand*=1-.73f*rearSlide;
             if(protect>.29f&&speedLimit>speed-3&&future>.82f*speed)
                 brakeDemand=Min(brakeDemand,1-.54f*protect);
+            if(competing&&!pit&&!returning&&!recover&&live.Active){
+                // Retain collision avoidance, tyre limits and emergency braking.
+                // Either pedal acts through the normal command smoothing.
+                if(live.brake>.02f){
+                    brakeDemand=Max(brakeDemand,live.brake);
+                    driveDemand=0;
+                }else if(live.throttle>.02f&&!overlap&&speedLimit>speed+.6f&&brakeDemand<.33f){
+                    brakeDemand*=1-.81f*live.throttle;
+                    driveDemand=Max(driveDemand,live.throttle);
+                }
+            }
             if(brakeDemand>.08f)driveDemand=0;
             if(Abs(beta)>.15f)driveDemand*=.22f;
-            gas=Approach(gas,Min(cap,driveDemand),dt*(driveDemand<gas?18:6));
+            // A driver who takes time to get back on the power must still lift
+            // as promptly as everyone else when grip or available space falls.
+            float targetGas=Min(cap,driveDemand);
+            gas=Approach(gas,targetGas,dt*(driveDemand<gas?18:targetGas<gas?6:pedalRise));
             brake=Approach(brake,brakeDemand,dt*14f);
             return new Command{throttle=gas,brake=brake,steer=Clamp(deltaSteer,-1,1),autoDriver=true,analog=true};
         }

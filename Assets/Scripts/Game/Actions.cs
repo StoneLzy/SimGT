@@ -24,6 +24,8 @@ namespace SimGT
         public bool seekL,seekR,guide,lights,radar,route;
         internal bool quickStart,spacePressed,titlePressed;
         public int navX,navY,seatKey,radioKey;
+        internal bool teamHold,teamMenu;
+        internal PitWallInput teamAction;
         public bool recenter,lookHeld;
         bool grabbedCabin;
         public float wheel,push;
@@ -58,7 +60,7 @@ namespace SimGT
         readonly GamepadOutput output=new GamepadOutput();
         float repeat,stickHeld,refresh;
         int oldX,oldY;
-        bool lockSouth,lockShift,lastThrottle,lastBrake;
+        bool lockSouth,lockShift,lastThrottle,lastBrake,padHeld;
         public void BlockButtons(){lockSouth=lockShift=true;}
         public void ResetNav(){navX=navY=0;press=accept=released=false;repeat=.31f;}
         static bool PadButtonDown(Gamepad p)=>
@@ -98,6 +100,7 @@ namespace SimGT
             // every frame so explicit inspection commands are single-shot.
             var k=scripted?trialKeys:Keyboard.current;
             var p=Choose(dt,monitor,scripted?trialPad:Gamepad.current);
+            if(replay)StopFeedback();
             var m=scripted?trialMouse:Mouse.current;
             bool Hold(Key t)=>k!=null&&k[t].isPressed;
             bool Tap(Key t)=>k!=null&&k[t].wasPressedThisFrame;
@@ -114,9 +117,10 @@ namespace SimGT
             press=m!=null&&m.leftButton.wasPressedThisFrame;
             // A fresh press is required. Device changes, analogue drift and
             // menu repeat events must never dismiss the idle title screen.
-            titlePressed=press||(k!=null&&k.anyKey.wasPressedThisFrame)||
-                (pad&&(PadButtonDown(p)||p.dpad.up.wasPressedThisFrame||p.dpad.down.wasPressedThisFrame||
-                       p.dpad.left.wasPressedThisFrame||p.dpad.right.wasPressedThisFrame));
+            bool keyPressed=k!=null&&k.anyKey.wasPressedThisFrame;
+            bool padPressed=pad&&(PadButtonDown(p)||p.dpad.up.wasPressedThisFrame||p.dpad.down.wasPressedThisFrame||
+                       p.dpad.left.wasPressedThisFrame||p.dpad.right.wasPressedThisFrame);
+            titlePressed=press||keyPressed||padPressed;
             released=m!=null&&m.leftButton.wasReleasedThisFrame;
             drag=m!=null&&m.leftButton.isPressed&&!press;
             if(press)grabbedCabin=point.y<695;
@@ -128,7 +132,14 @@ namespace SimGT
             if(!rs)discChord=false;
             stickHeld=rs?stickHeld+dt:0;
             seatKey=Tap(Key.Digit1)?1:Tap(Key.Digit2)?2:Tap(Key.Digit3)?3:Tap(Key.Digit4)?4:0;
-            radioKey=Tap(Key.Digit5)?5:seatKey;
+            radioKey=Tap(Key.Digit6)?6:Tap(Key.Digit5)?5:seatKey;
+            teamMenu=Tap(Key.Space)||pad&&p.leftShoulder.wasPressedThisFrame;
+            bool shoulder=pad&&p.rightShoulder.isPressed;
+            teamHold=shoulder||Hold(Key.LeftShift)||Hold(Key.RightShift);
+            teamAction=shoulder?new PitWallInput(p.buttonNorth.isPressed,p.buttonSouth.isPressed,
+                p.rightTrigger.ReadValue(),p.leftTrigger.ReadValue(),p.dpad.left.isPressed?-1:p.dpad.right.isPressed?1:0)
+                :teamHold?new PitWallInput(Hold(Key.E),Hold(Key.Q),Hold(Key.W)?1:0,Hold(Key.S)?1:0,
+                    Hold(Key.A)||Hold(Key.LeftArrow)?-1:Hold(Key.D)||Hold(Key.RightArrow)?1:0):default;
             pointed=movement.sqrMagnitude>.05f||glance.sqrMagnitude>.05f||press||m!=null&&m.scroll.ReadValue().sqrMagnitude>.01f;
             bool native=(Application.platform==RuntimePlatform.WindowsPlayer||Application.platform==RuntimePlatform.WindowsEditor)
                 &&InputSystem.settings.scrollDeltaBehavior==InputSettings.ScrollDeltaBehavior.KeepPlatformSpecificInputRange;
@@ -150,10 +161,17 @@ namespace SimGT
             rawStop=pad?Mathf.Clamp01(p.leftTrigger.ReadValue()):0;
             float rt=gas=tune.Pedal(rawGas),lt=stop=tune.Pedal(rawStop);
             bool activity=Active(p);
-            if(activity){withPad=padActive=true;}
-            else if(steerL||steerR||keyGas||keyBrake||keyHandbrake||Hold(Key.Q)||Hold(Key.E))
-                withPad=padActive=false;
-            else if(pointed||k!=null&&k.anyKey.wasPressedThisFrame)withPad=false;
+            bool driveKeys=steerL||steerR||keyGas||keyBrake||keyHandbrake||Hold(Key.Q)||Hold(Key.E);
+            if(activity)padActive=true;
+            else if(driveKeys)padActive=false;
+            // The prompt follows fresh input, independently of pedal
+            // ownership. A held trigger must not steal keyboard labels
+            // back on the frame immediately after a key press.
+            if(padPressed||replay&&activity)withPad=true;
+            else if(keyPressed||press||wheel!=0)withPad=false;
+            else if(activity&&!padHeld)withPad=true;
+            else if(!activity&&(pointed||driveKeys))withPad=false;
+            padHeld=activity;
             if(!pad||!p.buttonSouth.isPressed)lockSouth=false;
             if(!pad||!p.rightShoulder.isPressed&&!p.leftShoulder.isPressed)lockShift=false;
             bool throttleAxis=pad&&!keyGas&&(rt>0||padActive||lastThrottle);
@@ -228,13 +246,17 @@ namespace SimGT
             repeat-=dt;
             if((x!=0||y!=0)&&(x!=oldX||y!=oldY||repeat<=0)){
                 navX=x;navY=y;
+                if(stickNav&&!keyPressed&&!press&&(x!=oldX||y!=oldY))withPad=true;
                 repeat=x!=oldX||y!=oldY?.345f:.086f;
             }
             oldX=x;oldY=y;
         }
-        public bool CanFeel(Pilot pilot)=>padActive&&padDevice!=null&&pilot.feedback&&pilot.padStrength>0;
-        public void Sense(Vehicle v,PadTuning tune)=>feel.Sample(v,tune);
-        public void Feedback(Pilot pilot,float dt)=>output.Send(padDevice,feel.Current,pilot.padStrength*.01f,dt);
+        public bool CanFeel(Pilot pilot)=>padActive&&pilot.feedback&&pilot.padStrength>0&&GamepadOutput.Ready(padDevice);
+        public void Sense(Vehicle v,PadTuning tune,int ticks=1)=>feel.Sample(v,tune,ticks);
+        public void Feedback(Pilot pilot,float dt){
+            if(!CanFeel(pilot)){StopFeedback();return;}
+            output.Send(padDevice,feel.Current,pilot.padStrength*.01f,dt);
+        }
         public void StopFeedback(){output.Stop();feel.Reset();}
     }
 }

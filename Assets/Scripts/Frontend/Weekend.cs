@@ -25,7 +25,9 @@ namespace SimGT
                 var r=courses[i];var map=maps[i]=new Miniature();
                 var min=new Vector2(9000,9000);var max=-min;
                 map.p=new Vector2[r.length];
-                float angle=(i switch{0=>6,1=>8,2=>9,7=>-15,8=>-5,_=>-29})*Mathf.Deg2Rad;
+                // The Eifel survey is east/north. Use north up on both long
+                // loops so Döttinger Höhe runs diagonally to the lower left.
+                float angle=(i switch{0=>6,1=>8,2=>9,7=>-15,8=>-5,13 or 15=>0,14=>35,_=>-29})*Mathf.Deg2Rad;
                 float c=Mathf.Cos(angle),s=Mathf.Sin(angle);
                 for(int k=0;k<r.length;k++){
                     var n=r.nodes[k];
@@ -90,7 +92,8 @@ namespace SimGT
             float tw=Mathf.Min(w,h*map.aspect),th=tw/map.aspect;
             x+=(w-tw)*.5f;y+=(h-th)*.5f;
             Image(map.white,x,y+3,tw,th,Shade(.96f));
-            Image(large?map.sectors:map.white,x,y,tw,th,large?frost:Snow(.793f));
+            if(large)Photo(map.sectors,x,y,tw,th,frost);
+            else Image(map.white,x,y,tw,th,Snow(.793f));
             var r=new Rect(x,y,tw,th);
             var p=map.Where(0,r);
             if(large){
@@ -99,8 +102,8 @@ namespace SimGT
             }else{Dot(p.x,p.y,6,ink);Dot(p.x,p.y,4,acid);}
             return r;
         }
-        static readonly string[] Venues={"Tsukuba Circuit","Laguna Seca","Suzuka Circuit","Fuji Speedway","Brands Hatch GP","Monza","Spa-Francorchamps","Red Bull Ring","Imola","Yas Marina Circuit","Tokyo  /  Shiodome","Phillip Island GP","Daytona Tri-Oval"};
-        static readonly string[] Nations={"JP","US","JP","JP","GB","IT","BE","AT","IT","AE","JP","AU","US"};
+        static readonly string[] Venues={"Tsukuba Circuit","Laguna Seca","Suzuka Circuit","Fuji Speedway","Brands Hatch GP","Monza","Spa-Francorchamps","Red Bull Ring","Imola","Yas Marina Circuit","Tokyo  /  Shiodome","Phillip Island GP","Daytona Tri-Oval","Nordschleife","Nürburgring GP","Nürburgring 24h"};
+        static readonly string[] Nations={"JP","US","JP","JP","GB","IT","BE","AT","IT","AE","JP","AU","US","DE","DE","DE"};
         static readonly string[] Modes={"Race","Clock","Repeat","Cups","Wheel"};
         // Serialized ids never change when adding a mode to the selector.
         static readonly Discipline[] EventTabs={Discipline.Sprint,Discipline.TimeTrial,Discipline.Endurance,Discipline.Free,Discipline.Cup};
@@ -141,6 +144,7 @@ namespace SimGT
                 venue=LobbyCourse;sky=LobbySky;period=LobbyHour;
             }
 #endif
+            else if(source==Page.Career){venue=CareerRace.venue;sky=CareerRace.weather;period=Weather.ClockFor(sky,CareerRace.hour);}
             else if(source==Page.Academy){
                 var lesson=DrivingSchool.Lessons[lessonFocus];
                 venue=lesson.course;sky=lesson.sky;period=Weather.ClockFor(sky,lesson.period);
@@ -174,7 +178,7 @@ namespace SimGT
         }
         void Flag(string code,float x,float y,float size){
             var flag=Motif("Nation"+code);
-            if(flag)Image(flag,x,y,size*1.5f,size,porcelain);
+            if(flag)Photo(flag,x,y,size*1.5f,size,porcelain);
         }
         void DrawRoute(int venue,float x,float y,float w,float h,float age,bool animated=true){
             var map=maps[venue];
@@ -340,7 +344,7 @@ namespace SimGT
             Toggle(x-5,501,w+25,58,"仪表制动提示",ref pilot.braking);
             WeatherPanel(p,catalogueCar.tyre,x,w);
             Word("不限圈数，暂停后选择「结束试驾」返回展厅。",x+7,776,19,mistGrey);
-            if(Button(x+4,851,w,73,"开始试驾",true))StartDrive();
+            if(Button(x+4,851,w,73,"开始试驾",true,shortcut:LaunchKey))StartDrive();
             KeyHint(282,1013,controls.withPad?"LB RB":"Q  E","切换赛道",77);
             LaunchFoot("开始试驾");
         }
@@ -378,7 +382,7 @@ namespace SimGT
             Type("干净圈最佳",x+8,229,118,59,18.6f,mistGrey);
             Timing(Clock(rec.best),x+114,229,166,59,21,porcelain,Align.R);
             Box(x+300,245,1,25,Snow(.21f));
-            Type("碰撞 / 出界",x+318,229,129,59,18,mistGrey);
+            Type("非标准圈最佳",x+318,229,129,59,18,mistGrey);
             Timing(Clock(rec.markedBest),x+435,229,157,59,21,pearl,Align.R);
             WeatherChooser(x-6,294,w+30,ref p.sky,ref p.period);
             var keep=opacity;var m=GUI.matrix;
@@ -427,7 +431,7 @@ namespace SimGT
         void ChampionBadge(float x,float y,float size,float phase){
             float k=BackEase(phase/.585f);
             float lift=EaseOut(phase/.489f);
-            Stamp("Laurel",x,y,size*(.59f+.41f*k),Snow(lift),(lift-1)*27);
+            Stamp("Laurel",x,y,size*(.59f+.41f*k),Snow(lift),(lift-1)*27,artwork:true);
             Stamp("Season",x,y+13*(1-lift),size*(.57f+.16f*k),Snow(lift));
             float sparkle=Mathf.Pow(Mathf.Max(0,Mathf.Cos(phase*1.71f-1.24f)),15);
             Stamp("Spark",x-size*.235f,y-size*.403f,size*.32f,Snow(sparkle*lift),phase*41);
@@ -443,7 +447,7 @@ namespace SimGT
             CourseName(Clock(rec.best),68,267,896,116,98,frost);
             Word(rec.best>0?rec.date+"      "+Tyres[rec.tyre]:"尚未在此条件下完成干净圈",80,395,19,cloud);
             Box(80,436,711,1,Snow(.25f));
-            Type("碰撞 / 出界最佳",80,446,202,50,19.3f,mistGrey);
+            Type("非标准圈最佳",80,446,202,50,19.3f,mistGrey);
             Timing(Clock(rec.markedBest),284,446,206,50,26,pearl);
             if(rec.markedBest>0)Type(rec.markedDate+"    "+Tyres[rec.markedTyre],472,446,323,50,18,cloud,Face.Medium,Align.R);
             DrawRoute(recordCourse,72,514,739,269,Mathf.Min(pageAge,interfaceClock-changeStamp));

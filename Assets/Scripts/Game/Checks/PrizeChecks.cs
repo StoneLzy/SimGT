@@ -10,7 +10,7 @@ namespace SimGT
             if(!Pilot.Trial)yield break;
             pilot.quality=3;rig.SetQuality(3);FramePacer.Set(60);
             OpenAcademy();SetLesson(0);StartLesson(0);
-            yield return WaitPage(Page.Run,1500);
+            yield return WaitStudy();
             if(page!=Page.Run)yield break;
             inspectionDt=.1f;
             for(int n=0;n<128&&!started;n++)yield return null;

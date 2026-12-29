@@ -11,12 +11,15 @@ namespace SimGT
         const int Count=8,Stride=8;
         internal bool nominalEnvelope;
         readonly Vector4[] mask=new Vector4[86],entries=new Vector4[Count*Stride],clearance=new Vector4[Count];
+        readonly Vector4[] passage=new Vector4[Count/4];
+        static readonly int fade=Shader.PropertyToID("_GripFade");
         static readonly int tiles=Shader.PropertyToID("_GripTiles"),
             shapes=Shader.PropertyToID("_GripShapes"),belly=Shader.PropertyToID("_BellyPlane"),active=Shader.PropertyToID("_GripEnabled");
         internal void Bind(ComputeShader test){
             test.SetFloat(active,1);
             test.SetVectorArray(tiles,mask);
             test.SetVectorArray(shapes,entries);test.SetVectorArray(belly,clearance);
+            test.SetVectorArray(fade,passage);
         }
         public void Upload(RoadCar[] field,bool studio,string test){
             bool use=!studio&&field!=null&&test!="Pads";
@@ -29,6 +32,7 @@ namespace SimGT
                 if(car==null||!car.root||car.ghost)continue;
                 car.GroundReceiver(use&&i<Count);
                 if(!visible||i>=Count||!car.root.activeInHierarchy)continue;
+                passage[i>>2][i&3]=car.passage;
                 var p=car.pose;
                 var m=car.model;
                 var f=p.Forward;
@@ -83,6 +87,7 @@ namespace SimGT
             if(visible){
                 Shader.SetGlobalVectorArray(tiles,mask);
                 Shader.SetGlobalVectorArray(shapes,entries);Shader.SetGlobalVectorArray(belly,clearance);
+                Shader.SetGlobalVectorArray(fade,passage);
             }
         }
     }

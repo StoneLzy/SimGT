@@ -11,7 +11,12 @@ namespace SimGT
         bool gridCameras,gridSkipped;
         bool StartView=>gridCameras&&!gridSkipped&&!started&&Director.GridShot(countdown,DrivingLens)>0;
         // Skipping only changes the lens, never the spacing of the cues.
-        int StartCount=>gridCameras?Director.GridDigit(countdown):Mathf.CeilToInt(countdown);
+        bool studyWaiting;
+        int studyReadyFrame;
+        float studyAmbient;
+        bool CinematicGrid=>gridCameras||InStudy;
+        float StartClock=>!started&&!gridSkipped&&(InStudy||race.rolling&&!race.directing)?countdown:-1;
+        int StartCount=>CinematicGrid?Director.GridDigit(countdown):Mathf.CeilToInt(countdown);
         int RaceRow=>factoryRun?Chassis:series!=null&&plan?.mode==Discipline.Cup?pilot.Row(Chassis,series.vin):pilot.Parked;
         void StartWeekend(bool exhibition=false){
             entryEnergy=-1;plan=pilot.plan.Copy();
@@ -35,9 +40,21 @@ namespace SimGT
             Begin(false);
         }
         void Restart(){
-            if(race!=null&&(!InCup||!scored))Begin(race.demo);
+            if(race!=null&&(!InCup||!scored))Begin(race.demo,true);
         }
-        void Begin(bool demo){
+        int skySerial;
+        void Begin(bool demo,bool restart=false){
+            if(!restart){
+                // Keep lessons and their demonstrations on a repeatable
+                // reference sky. Inspection runs opt into named variants.
+#if SIMGT_ONLINE
+                if(onlineTrip&&lan.Active)skySerial=SkyVariation.Online(lan.Seed,lan.Round);
+                else
+#endif
+                if(InStudy)skySerial=0;
+                else if(inspecting&&inspectionSky>=0)skySerial=inspectionSky;
+                else skySerial=pilot.weatherSerial=SkyVariation.Next(pilot.weatherSerial);
+            }
             Save();
             StartCoroutine(LoadWeekend(demo));
         }
@@ -74,10 +91,10 @@ namespace SimGT
                 if(extra!=null&&!extra.asset)throw new InvalidOperationException("Missing scenery "+Tracks.Code[Venue]);
             }
             loadAmount=.184f;
-            rig.Conditions(Venue,plan.sky,plan.TimeOfDay);
+            rig.Conditions(Venue,plan.sky,plan.TimeOfDay,skySerial);
             if(stage==null){
                 var pack=(ModelAsset)scenery.asset;
-                stage=new Scenery(transform,Venue,true);
+                stage=new Scenery(transform,Venue,true,rig.camera);
                 int done=0,total=pack.parts.Length+(extra==null?0:((ModelAsset)extra.asset).parts.Length);
                 for(int index=0;index<(extra==null?1:2);index++){
                     if(index==1)pack=(ModelAsset)extra.asset;
@@ -100,7 +117,10 @@ namespace SimGT
             multiplayer=onlineTrip&&lan.Active;
 #endif
             race=new Session(road,submitted,observe?Instructor.Controls:pilot.DriverSettings(submitted),plan.mode,plan.sky,plan.Length,plan.level,demo,multiplayer?plan.grid:plan.Count,plan.TimeOfDay,plan.mode==Discipline.Cup?series.cup:0,drySelection,entryEnergy,pilot.card.name,plan.directing&&!factoryRun,
-                plan.startMode>0,Session.SpacingChoice(plan.startMode),!multiplayer&&!demo&&!InStudy&&!factoryRun?pilot.team:null,plan.freeFly,plan.freeConsumption,multiplayer){suggestWet=pilot.automaticWet};
+                plan.startMode>0,Session.SpacingChoice(plan.startMode),!multiplayer&&!demo&&!InStudy&&!factoryRun?pilot.team:null,plan.freeFly,plan.freeConsumption,multiplayer,
+                startPosition:!multiplayer&&!demo&&!InStudy&&!factoryRun&&plan.commandRound==0?plan.startPosition:0,
+                noContact:multiplayer?plan.noContact:!demo&&!InStudy&&!factoryRun&&!plan.OpenLaps&&plan.noContact,
+                openGrid:!multiplayer&&!demo&&!InStudy&&!factoryRun&&plan.commandRound==0){suggestWet=pilot.automaticWet};
 #if SIMGT_ONLINE
             if(onlineTrip&&lan.Active)race.PlaceDrivers(lan);
             else
@@ -166,19 +186,22 @@ namespace SimGT
             tape=new Replay(race);
             subject=0;scored=false;started=false;award=0;
             mapKeyStamp=-5;lastEcho=-2;slowDown=0;displaySpeed=shiftNeedle=0;
-            countdown=race.FreeRun?0:race.TimeTrial?1.85f:race.rolling?race.StartDelay:Director.GridSeconds;
+            studyWaiting=InStudy;
+            studyAmbient=0;
+            countdown=InStudy?Director.GridSeconds:race.FreeRun?0:race.TimeTrial?1.85f:race.rolling?race.StartDelay:Director.GridSeconds;
             hit=0;lastKm=0;lastBest=InStudy?0:Record.best;hud=true;
             accumulator=0;elapsedToast=0;hold=0;
             director.ResetHead();director.Cut();loadAmount=.93f;
             gridSkipped=false;
             gridCameras=!race.OpenLaps&&!race.rolling&&!race.directing&&director.PlanStart(road,now[0],cars[0]);
             director.Track(road,now[0],cars[0],pilot,race.directing?coachLens:DrivingLens,false,.016f,launch:gridCameras?countdown:0,
-                formation:race.rolling?countdown:0);
+                formation:race.rolling?countdown:0,startClock:StartClock,study:InStudy);
             yield return null;
             loadAmount=1;
             yield return null;
             EndPassage();
             Change(Page.Run);
+            studyReadyFrame=Time.frameCount;
 #if SIMGT_ONLINE
             if(onlineTrip){lan.Ready(Time.realtimeSinceStartupAsDouble);yield break;}
 #endif
@@ -187,12 +210,13 @@ namespace SimGT
             if(race.FreeRun){
                 started=true;
                 tape.RecordInitial(race);
-            }else sound.Cue(gridCameras?MotorDSP.Digit(StartCount):ClubCue.Ready);
+            }else if(!studyWaiting)sound.Cue(gridCameras?MotorDSP.Digit(StartCount):ClubCue.Ready);
             if(inspecting)Debug.Log($"READY {plan.mode} {road.code} {plan.sky} {Chassis} {n}");
         }
         void ClearTrack(){
+            EndPassing();
             CancelGuide();
-            if(rig!=null)rig.field=null;
+            if(rig!=null){rig.field=null;rig.film.edges.Guide(false,false);}
             if(cars!=null)foreach(var car in cars)car?.Dispose();
             techs?.Dispose();effects?.Dispose();ghost?.Dispose();
             cars=null;techs=null;effects=null;ghost=null;
@@ -200,7 +224,33 @@ namespace SimGT
             frame=last=now=null;
         }
         void LeaveEvent(){StartCoroutine(ReturnToClub());}
-        IEnumerator ReturnToClub(){
+        bool CanReconfigure{
+            get{
+#if SIMGT_ONLINE
+                if(onlineTrip)return false;
+#endif
+                return race!=null&&!race.demo&&!InStudy&&!factoryRun&&!scored&&!race.Ended;
+            }
+        }
+        void AskReconfigure(){
+            if(!CanReconfigure)return;
+            RequestConfirmation("返回发车设定？","本次行驶将结束，已记录的圈速和已完成的轮次会保留。可以重新选择起步用胎和载油量。",
+                "返回发车设定",()=>{if(CanReconfigure)StartCoroutine(ReturnToClub(true));else Back();});
+        }
+        IEnumerator ReturnToClub(bool prepare=false){
+            bool toCareer=InTeamEvent;
+            prepare&=CanReconfigure;
+            if(prepare){
+                // Never restore a worn set, mid-race fuel or the previous
+                // round's podium. Recreate the entered grid, not the garage.
+                bool same=gridPlan==plan&&gridCar!=null;
+                gridFrom=toCareer?Page.Career:InCup?Page.Cup:Page.Races;
+                gridPlan=plan.Copy();gridSeries=series;
+                gridCar=(same?gridCar:submitted).Copy();
+                gridTyre=submitted.tyre;
+                gridEnergy=entryEnergy<0?Model.All[submitted.car].EnergyCapacity:entryEnergy;
+                gridSpecs=null;
+            }
             Save();ShowPassage(true);
             loadAmount=.16f;
             yield return null;
@@ -229,13 +279,22 @@ namespace SimGT
                 yield break;
             }
 #endif
-            if(InStudy)StudyExit();
+            if(prepare){
+                if(gridFrom==Page.Cup){
+                    cupBuild=null;cupStamp=interfaceClock;
+                    cupCar=gridSeries.car;cupVin=gridSeries.vin;
+                }
+                changeStamp=cycleStamp=interfaceClock;
+                Change(Page.Grid);
+            }else if(toCareer)OpenCareer();
+            else if(InStudy)StudyExit();
             else if(factoryRun){
                 factoryRun=false;RestoreTestModel();
                 Change(Page.Dealer,1);
             }else Change(Page.Home);
         }
         void RaceKeys(){
+            if(InStudy&&StudyKeys())return;
             scoreboard=controls.rank;
             if(controls.route){pilot.mapView=Roll(pilot.mapView,1,MapViews.Length);mapKeyStamp=interfaceClock;}
             if(controls.radar){echoLevel=(echoLevel+1)%4;lastEcho=-2;radarStamp=interfaceClock;}
@@ -247,7 +306,7 @@ namespace SimGT
             }
             if(started&&(controls.route||controls.radar))sound.Cue(ClubCue.Adjust);
             if(race.directing){TeamKeys();return;}
-            if(StartView&&(controls.camera||controls.reverse||controls.seatKey>=2)){
+            if((StartView||Director.CountdownShot(StartClock,InStudy,DrivingLens)>0)&&(controls.camera||controls.reverse||controls.seatKey>=2)){
                 gridSkipped=true;
                 // A manual cut can interrupt the continuous chase move,
                 // whose two endpoints normally share the same lens ID.
@@ -286,7 +345,7 @@ namespace SimGT
             if(controls.recover&&started&&!Player.Guided&&hold<=0){
                 race.Reposition(Player);
                 director.Cut();hold=1.1f;
-                Notice(race.OpenLaps?"已返回赛道":"赛道救援   +3.000 s");
+                if(race.OpenLaps)Notice("已返回赛道");
             }
         }
         void PitRequest(){
@@ -327,10 +386,8 @@ namespace SimGT
             var rec=Record;
             rec.laps++;
             clean=e.previous==Invalid.None;
-            if(!e.lastEligible){
-                if(race.ShortGrid&&e.completed==1)Notice("发车圈    "+Clock(e.last),2.3f);
-                currentLap=NewLap();Save();return;
-            }
+            if(!e.lastEligible){currentLap=NewLap();Save();return;}
+            if(e.previous==Invalid.ShortStart)Notice("发车圈    "+Clock(e.last),2.3f);
             if(clean){
                 pilot.cleanLaps++;
                 if(rec.split1<=0||e.split1<rec.split1)rec.split1=e.split1;
@@ -352,7 +409,7 @@ namespace SimGT
                 Notice((improved?"个人最佳    ":"单圈完成    ")+Clock(e.last)+compared,3.7f);
                 sound.Cue(improved?ClubCue.Record:ClubCue.Split);
             }else if(rec.markedBest<=0||e.last<rec.markedBest){
-                // A separate reference for laps with contact or an excursion.
+                // Keep all completed non-standard laps in the existing save slot.
                 // Never replace the clean record, its sectors or a saved ghost.
                 rec.markedBest=e.last;rec.markedTyre=(int)Machine.tyre;
                 rec.markedDate=DateTime.Now.ToString("yyyy.MM.dd");rec.markedReason=e.previous;
@@ -366,6 +423,12 @@ namespace SimGT
             if(onlineTrip){LanDrive(dt);return;}
 #endif
             if(inspecting&&holdGuidePose)return;
+            // Advance only the environment during the ready shot. This also
+            // holds a flying start at its specified station AND entry speed.
+            if(studyWaiting){
+                studyAmbient+=dt;
+                return;
+            }
             Command cmd=controls.drive;
             if(inspecting)InspectionInput(ref cmd,ref dt);
             if(!started&&race.rolling){
@@ -447,21 +510,26 @@ namespace SimGT
                     if(series.round==4&&series.Position(0)==1)pilot.titles++;
                 }
                 pilot.team.Settle(race,InCup&&series.round==4);
+                if(InTeamEvent)SettleTeamEvent();
                 Save();
             }
         }
         bool skipVerge;
         void Present(float dt){
-            if(Parade){ParadeView(dt);return;}
+            if(Parade){EndPassing();ParadeView(dt);return;}
             bool cutaway=page==Page.Finish&&flagFilm;
             bool replay=ReplayView||cutaway;
             float clipTime=cutaway?FlagClock:reelTime;
             bool drive=OnTrack;
-            int id=Watch;
+            // The team radio stays with Player. The listener, weather,
+            // camera and cockpit all use the selected live car instead.
+            bool broadcast=race.directing&&!replay&&page!=Page.Finish;
+            int id=broadcast?BroadcastTarget:Watch;
             var lens=Lens;
             float launch=StartView&&!replay&&page!=Page.Photo?countdown:0;
             var cameraMode=lens;
-            if(launch>0)lens=Viewpoint.Free;
+            float startClock=!replay&&page!=Page.Photo?StartClock:-1;
+            if(launch>0||Director.CountdownShot(startClock,InStudy,cameraMode)>0)lens=Viewpoint.Free;
             float f=Mathf.Clamp01((float)(accumulator/SMath.Step));
             for(int i=0;i<cars.Length;i++){
                 frame[i]=replay?tape.At(clipTime,i):Motion.Interpolate(last[i],now[i],f);
@@ -474,9 +542,14 @@ namespace SimGT
                 cars[i].Pose(frame[i].pose);
             }
             PresentGuide(replay);
+            // A translucent student reference has no motion vectors and
+            // must not inherit the road's reprojection under its silhouette.
+            bool passing=PresentPassing(id,replay?clipTime:race.time+(f-1)*SMath.Step,replay);
+            bool guideVisible=passing||ghost!=null&&ghost.root.activeInHierarchy;
+            rig.film.edges.Guide(guideVisible,guideVisible&&!drive);
             if(FramePacer.measuring)ViewTrace.current.pose=Time.realtimeSinceStartupAsDouble;
             float skyTime=replay?clipTime:race.time;
-            float animationTime=!started&&!replay&&!race.rolling?-Mathf.Max(0,countdown):skyTime;
+            float animationTime=!started&&!replay&&!race.rolling?-Mathf.Max(0,countdown)+studyAmbient:skyTime+(InStudy&&!replay?studyAmbient:0);
             stage.Animate(animationTime);
             rig.film.inkTime=animationTime;
             rig.film.travelling=lens==Viewpoint.Free||lens==Viewpoint.Trackside?0:Mathf.Abs(frame[id].pose.speed);
@@ -490,16 +563,26 @@ namespace SimGT
             rig.AdvanceSky(climate,climate.water,roof);
             effects.ShowSurface(tape,replay,skyTime);
             techs.Show(cars,frame,rig.camera);
-            bool backwards=drive&&controls.reverse;
+            bool backwards=drive&&!studyWaiting&&controls.reverse;
             bool tips=started&&launch<=0&&!race.Forming&&!observe&&!replay&&drive&&!race.directing&&hud&&!backwards&&
                 !Player.Guided&&(!InStudy||!exercise.Stop);
             effects.Run(tips&&pilot.guide,replay,skyTime,pilot.brakeLine,tips&&pilot.brakeArea,pilot.guideStyle,pilot.goldGuide);
-            if((drive||page==Page.Playback)&&lens.CanLook())
+            // Keep the selected driving lens for the handover. Until then
+            // the listener and spray belong to the external pit camera.
+            if(!replay&&frame[id].serviceLane&&page!=Page.Photo&&launch<=0&&!race.Forming&&lens!=Viewpoint.Free){
+                lens=Viewpoint.Trackside;rig.film.travelling=0;
+            }
+            if(!studyWaiting&&(drive||page==Page.Playback)&&lens.CanLook())
                 director.Head(controls,lens,page==Page.Playback||race.directing,page==Page.Playback?hidden:!hud,dt,pilot.mouseLook*.01f);
             if(FramePacer.measuring)ViewTrace.current.scene=Time.realtimeSinceStartupAsDouble;
-            director.Track(race.road,frame[id],cars[id],pilot,cameraMode,backwards,dt,page==Page.Photo,drive?hit:0,
+            float impact=broadcast&&id!=0?frame[id].pose.impact:hit;
+            if(broadcast&&lens==Viewpoint.Trackside)impact=0;
+            director.Track(race.road,frame[id],cars[id],pilot,cameraMode,backwards,dt,page==Page.Photo,drive?impact:0,
                 page!=Page.Photo&&(!replay||lens==Viewpoint.Trackside),ReplayView?tape:null,id,launch,
-                race.Forming&&!replay?countdown:0);
+                race.Forming&&!replay?countdown:0,broadcast,startClock,InStudy,
+                replay?clipTime:started&&!race.Forming?Mathf.Max(0,race.time+(f-1)*SMath.Step):-1);
+            effects.Corners(rig.camera,pilot.cornerCues,tips&&!frame[id].serviceLane&&
+                lens!=Viewpoint.Free&&lens!=Viewpoint.Trackside,frame[id].station);
             effects.spray.Draw(frame,tape,skyTime,rig.roadFilm,rig.camera,rig.quality,lens==Viewpoint.Trackside);
             effects.rain?.Draw(frame,id,lens,rig.climate,frame[id].pit>=0);
             effects.haze.Draw(tape,skyTime,rig.camera);

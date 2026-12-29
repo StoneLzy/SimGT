@@ -39,7 +39,7 @@ namespace SimGT
                 }
             }
             Word("色卡独立保存。跨车型应用时，请检查图案位置和车身比例。",Bed,765,17.3f,mistGrey);
-            if(Button(Bed,819,290,51,"返回涂装",false,true,18))DeskChange(Desk.None);
+            if(Button(Bed,819,290,51,libraryFrom==Desk.None?"返回涂装":"返回贴花",false,true,18,BackKey))BackDesk();
             if(Button(376,819,296,51,"编辑贴花",true,true,18))OpenMarks(a);
         }
         void MarkBar(){

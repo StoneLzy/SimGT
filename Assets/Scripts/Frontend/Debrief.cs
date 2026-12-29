@@ -12,7 +12,8 @@ namespace SimGT
             Dark(.194f);
             Image(fadeRight,-edgeX,-edgeY,1148+edgeX,1080+2*edgeY,Shade(.941f));
             Image(fadeUp,-edgeX,668,1920+edgeX*2,412+edgeY,Shade(.746f));
-            Chrome("暂停",TrackLatin[Venue]+"     /     "+EventEnglish[(int)race.mode],false);
+            Chrome("暂停",TrackLatin[Venue]+"     /     "+(InLesson?
+                (lessonIndex>=AcademyBookSize?"MASTER LICENCE":"DRIVING ACADEMY"):EventEnglish[(int)race.mode]),false);
             float a=opacity;
             float title=Reveal(0,.47f);
             var m=GUI.matrix;
@@ -23,11 +24,14 @@ namespace SimGT
             Word(TrackNames[Venue]+"    ·    "+(InStudy?exercise.title:EventNames[(int)race.mode]),84,319,22,pearl);
             GUI.matrix=m;
             bool playerStrip=music.External||!InStudy&&!race.demo;
+            bool prepare=CanReconfigure;
             int idx=0;
-            bool Choice(string label,string icon,bool enabled=true){
+            bool Choice(string label,string icon,bool enabled=true,string shortcut=null){
                 float u=Reveal(.061f+idx*.041f,.32f);
-                bool compact=playerStrip&&ghost!=null&&race.TimeTrial&&!observe;
-                float x=80-43*(1-u),y=413+idx*(compact?66:playerStrip?78:83),w=506,h=compact?59:68;
+                bool extra=ghost!=null&&race.TimeTrial&&!observe||InStudy&&observe;
+                bool compact=playerStrip&&(extra||prepare);
+                float step=compact?(prepare&&extra?61:67):playerStrip?78:83;
+                float x=80-43*(1-u),y=(compact?397:413)+idx*step,w=506,h=compact?step-7:68;
                 bool top=idx==0;
                 idx++;
                 bool submit=Hit(new Rect(x,y,w,h),out bool warm,false,enabled);
@@ -40,22 +44,30 @@ namespace SimGT
                 if(k>.01f)Rim(x-4,y-4,w+8,h+8,h*.5f+4,Snow(.43f*k));
                 Stamp(icon,x+51+k*3,y+h*.5f,31,tint);
                 Type(label,x+97+8*k,y,342,h,23,tint,k>.66f?Face.DisplayCN:Face.Medium);
-                Stamp("East",x+w-52+12*k,y+h*.5f,28,A(tint,.212f+.788f*k));
+                if(top||shortcut!=null||enabled&&warm&&keyboard)
+                    InlineKey(shortcut??(top?controls.withPad?"MENU":"ESC":ConfirmKey),x+w-64,y+h*.5f,k>.5f);
+                else Stamp("East",x+w-52+12*k,y+h*.5f,28,A(tint,.212f+.788f*k));
                 opacity=a;
                 return submit;
             }
-            if(Choice("继续驾驶","Wheel")){Back();return;}
-            if(Choice("重新开始","Race")){
+            bool demoStudy=InStudy&&observe;
+            if(Choice(demoStudy?"继续示范":"继续驾驶","Wheel")){Back();return;}
+            if(Choice(demoStudy?"重新示范":"重新开始","Race")){
                 if(InStudy){Restart();return;}
                 RequestConfirmation("重新开始","本场将从头开始，已完成的两类圈速都会保留。","重新开始",Restart);
+            }
+            if(demoStudy&&(Choice("直接挑战","Flag",shortcut:controls.withPad?"X":"R")||
+               controls.recover&&inputEntry!=Time.frameCount)){
+                TakeStudy();return;
             }
             if(Choice("即时回放","Repeat",tape.written>1)){StartReplay();return;}
             if(ghost!=null&&race.TimeTrial&&!observe&&Choice(ReferenceOn?"隐藏幽灵车":"显示幽灵车","Wheel")){ToggleReference();return;}
             if(Choice("拍照模式","Camera")){PhotoMode();return;}
             if(Choice("设置与操作说明","Cog")){OpenSettings();return;}
-            if(Choice(InLesson?"返回驾照学院":StandardRun?"退出基准挑战":factoryRun?"结束试驾":race.FreeRun?"结束自由模式":race.TimeTrial?"结束计时":"返回首页","GarageDoor")){
+            if(prepare&&Choice("返回发车设定","Race")){AskReconfigure();return;}
+            if(Choice(InLesson?"返回驾照学院":StandardRun?"退出基准挑战":factoryRun?"结束试驾":race.FreeRun?"结束自由模式":race.TimeTrial?"结束计时":InTeamEvent?"返回指挥生涯":prepare?"退出到首页":"返回首页","GarageDoor")){
                 if(race.OpenLaps||race.demo)LeaveEvent();
-                else RequestConfirmation("退出本场比赛","本场成绩不计入排名。已完成的锦标赛轮次和圈速会保留。","返回首页",LeaveEvent);
+                else RequestConfirmation("退出本场比赛","本场成绩不计入排名。已完成的锦标赛轮次和圈速会保留。",InTeamEvent?"返回指挥生涯":"返回首页",LeaveEvent);
                 return;
             }
             if(playerStrip)MusicStrip(80,892,687);
@@ -72,7 +84,7 @@ namespace SimGT
                 Word(key,u,t,17.5f,mistGrey);
                 Type(value,u,t+29,269,43,cn?22:27,color,cn?Face.Medium:Face.Timing);
             }
-            Metric(x,y+121,race.OpenLaps?"模式":"名次",InLesson?DrivingSchool.Code(lessonIndex):race.FreeRun?"FREE":race.TimeTrial?"TT":"P"+Player.rank,frost);
+            Metric(x,y+121,InLesson?"考题":race.OpenLaps?"模式":"名次",InLesson?DrivingSchool.Code(lessonIndex):race.FreeRun?"FREE":race.TimeTrial?"TT":"P"+Player.rank,frost);
             Metric(x+164,y+121,"圈数",lap,pearl);
             Metric(x+420,y+121,InStudy?"目标用时":"本场干净圈最佳",Clock(InStudy?TargetTime:Player.best),honey);
             Metric(x,y+213,v.spec.model.Electric?"电量":"油量",v.spec.model.Electric?(v.Remaining*100).ToString("F1")+" %":v.fuel.ToString("F1")+" L",frost);
@@ -94,7 +106,7 @@ namespace SimGT
                 ExplainSchool(exercise.tip,x,y+552,w,20,pearl);
                 Word("借用车设定固定，转向及制动引导暂停使用。",x,y+695,18,mistGrey,w);
                 opacity=a;Box(73,983,1775,1,Snow(.218f));
-                KeyHint(79,1013,controls.withPad?"B":"ESC","继续驾驶",54);Foot();
+                KeyHint(79,1013,controls.withPad?"B":"ESC",demoStudy?"继续示范":"继续驾驶",54);Foot();
                 return;
             }
             bool available=!Player.Guided&&!race.demo&&(race.OpenLaps||Player.completed+1<race.laps);
@@ -105,7 +117,11 @@ namespace SimGT
             string water=amount>.73f?"积水":amount>.403f?"湿滑":amount>.065f?"潮湿":"干燥";
             string info=available?"预计出站时路面"+water+"    /    建议"+Tyres[(int)race.Suggested(Player)]:
                 Player.Guided?"自动进站中":race.demo?"观摩模式":"最后一圈，可直接驶入";
-            Word(info,x+167,y+495,18.8f,available?ice:mistGrey,w-167,Align.R);
+            if(available&&race.NeedsPit){
+                var strategy=race.TeamStrategy();
+                if(strategy.Stop)info=StrategyLabel(strategy,v.spec.model.Electric);
+            }
+            Word(info,x+167,y+495,FitLabel(info,19,w-171,Face.CN),available?ice:mistGrey,w-167,Align.R);
             bool canEdit=available||!race.demo&&Player.service==Service.Entry;
             int dx=Cycle(x-15,y+528,w+30,56,"进站轮胎",Player.keepSet?"保留原胎":Tyres[(int)Player.order],canEdit);
             if(dx!=0)NextTyre(dx);
@@ -128,6 +144,7 @@ namespace SimGT
         static readonly float[] ResultX={650,752,951,1216,1449,1605};
         float finishStamp=-10;
         void StandingsScreen(){
+            ReadPenalties();
             Frost(-edgeX,-edgeY,1920+2*edgeX,1080+2*edgeY,A(nightInk,.63f),.62f);
             Image(fadeRight,-edgeX,-edgeY,887+edgeX,1080+edgeY*2,Shade(.856f));
             Chrome("赛事结果",TrackLatin[Venue]+"     /     "+EventEnglish[(int)race.mode],false);
@@ -157,9 +174,11 @@ namespace SimGT
             Type(message,x,362,473,50,30,frost,Face.Medium);
             if(ready&&InCup)Word(series.round==4?"锦标赛总排名    P"+series.Position(0):
                 "锦标赛积分    +"+Series.Table[e.rank-1]+"    /    "+series.points[0],x,430,20,honey);
+            else if(ready&&InTeamEvent)Word(CareerResult,x,428,19,honey);
             else if(race.demo)Word("观摩比赛不计个人成绩与奖金",x,428,19,mistGrey);
-            else if(e.penalty>=60&&race.NeedsPit&&e.stops==0)Word("未履行规定进站    +60 秒",x,428,19,sun);
+            else if(e.penalty>0)Word("罚时已计入总用时    "+penaltyTotal,x,428,19,sun);
             else if(ready&&e.contacts==0&&e.resets==0)Word("无碰撞完赛    ·    奖金加成 25%",x,429,20,honey);
+            if(e.penalty>0)Type(penaltyDetails,x,461,438,33,FitLabel(penaltyDetails,18,438,Face.Medium),sun,Face.Medium);
             void Stat(int j,string key,string result,Color color){
                 float k=Reveal(.133f+j*.06f,.32f),y=508+j*83+21*(1-k);
                 opacity=a*k;
@@ -223,7 +242,7 @@ namespace SimGT
             opacity=a;
             if(ready&&!race.demo)CreditLine(1520,812);
             if(Button(604,866,365,76,"观看回放",false,ready)){showClosing=false;StartReplay();return;}
-            if(Button(984,866,373,76,InCup?"锦标赛积分榜":"返回首页",false,ready)){
+            if(Button(984,866,373,76,InCup?"锦标赛积分榜":InTeamEvent?"返回指挥生涯":"返回首页",false,ready)){
                 if(InCup)StartCoroutine(AfterSeason());else LeaveEvent();
             }
             if(Button(1372,866,473,76,InCup?series.round<4?"进入下一站":"结束赛季":"再赛一场",true,ready)){
@@ -233,7 +252,7 @@ namespace SimGT
             if(Button(604,794,177,50,"重看颁奖",false,ready,18)){Encore();return;}
             if(ownFlag!=null&&Button(792,794,210,50,"末车冲线回放",false,ready,18)){showClosing=true;StartReplay();return;}
             Box(75,984,1770,1,Snow(.161f));
-            KeyHint(78,1014,controls.withPad?"B":"ESC","返回首页",53);
+            KeyHint(78,1014,controls.withPad?"B":"ESC",InTeamEvent?"返回指挥生涯":"返回首页",53);
             Foot();
         }
         System.Collections.IEnumerator AfterSeason(){
@@ -293,6 +312,7 @@ namespace SimGT
         void ReviewScreen(){
             if(inspecting&&showTravel)TravelTrace();
             if(hidden)return;
+            if(TapeLabels)DriverNameplates();
             Image(fadeUp,-edgeX,685,1920+2*edgeX,395+edgeY,Shade(.976f));
             Image(fadeUp,-edgeX,757,1920+2*edgeX,323+edgeY,Shade(.857f));
             Image(fadeDown,-edgeX,-edgeY,1920+2*edgeX,169+edgeY,Shade(.727f));
@@ -313,7 +333,7 @@ namespace SimGT
             Digits(Mathf.RoundToInt(p.speed*3.6f).ToString(),79,735,128,74,51,frost,Align.L);
             Letter("km/h",210,753,75,49,19,pearl);
             Box(294,758,1,30,Snow(.494f));
-            Title(p.gear==0?"R":model.Electric?"D":p.gear.ToString(),323,745,65,54,33,frost);
+            Title(model.GearText(p.gear),323,745,65,54,33,frost);
             Letter(Mathf.RoundToInt(p.rpm)+" rpm",387,746,153,55,19,pearl);
             if(pilot.showInputs){
                 void Feed(float y,string s,float val,Color tint){
@@ -329,17 +349,20 @@ namespace SimGT
             Digits(TapeTime(reelTime),1412,746,236,53,26,frost,Align.R);
             Letter("/    "+TapeTime(tape.End),1657,748,184,52,20,pearl,Align.R);
             TimeBar(83,839,1757);
-            if(Button(81,893,183,64,play?"暂停":"播放",true))ToggleReplay();
-            int dr=Cycle(290,892,345,65,"速度",rate.ToString("0.##")+"×");
+            if(Button(81,893,183,64,play?"暂停":"播放",true,shortcut:controls.withPad?"MENU":"SPACE"))ToggleReplay();
+            bool names=cars.Length>1&&!InStudy;
+            int dr=Cycle(290,892,names?264:345,65,"速度",rate.ToString("0.##")+"×");
             if(dr!=0)rate=PlaybackRates[Roll(Array.IndexOf(PlaybackRates,rate),dr,PlaybackRates.Length)];
-            int dc=Cycle(676,892,414,65,"镜头",CameraNames[playAngle]);
+            int dc=Cycle(names?581:676,892,names?331:414,65,"镜头",CameraNames[playAngle]);
             if(dc!=0)SelectAngle(dc);
-            int ds=Cycle(1133,892,442,65,"车手",race.field[subject].name,cars.Length>1);
+            int ds=Cycle(names?941:1133,892,names?414:442,65,"车手",race.field[subject].name,cars.Length>1);
             if(ds!=0)SelectSubject(ds);
-            if(Button(1613,893,227,64,"拍照模式"))PhotoMode();
+            if(names&&Button(1381,893,204,64,pilot.replayNameplates?"名牌   开启":"名牌   关闭",pilot.replayNameplates))
+                pilot.replayNameplates=!pilot.replayNameplates;
+            if(Button(1613,893,227,64,"拍照模式",shortcut:PhotoKey))PhotoMode();
             KeyHint(79,1016,controls.withPad?"B":"ESC","返回",59);
             KeyHint(372,1016,controls.withPad?"LT RT":"左右键","快进与倒带",83);
-            KeyHint(756,1016,controls.withPad?"LB RB":"Q  E","切换车辆",82);
+            if(cars.Length>1)KeyHint(756,1016,controls.withPad?"LB RB":"Q  E","切换车辆",82);
             KeyHint(1135,1016,controls.withPad?"Y":"C","切换镜头",58);
             KeyHint(1515,1016,controls.withPad?"↓":"H","隐藏界面",53);
         }
@@ -379,8 +402,12 @@ namespace SimGT
             Parameter("水平",ref director.offset.x,-200,200,100," cm");
             Parameter("垂直",ref director.offset.y,-140,140,100," cm");
             opacity=Reveal(.139f,.292f);
-            if(Button(x,693,178,58,"重置",false,true,21))director.PhotoDefault();
-            if(Button(x+190,693,232,58,"保存照片",true,true,21))SavePhoto();
+            if(controls.withPad){
+                KeyHint(817,51,"LS","平移相机",52);
+                KeyHint(1054,51,"D-PAD","选择或调整",81);
+            }
+            if(Button(x,693,178,58,"重置",false,true,21,controls.withPad?"Y":"C"))director.PhotoDefault();
+            if(Button(x+190,693,232,58,"保存照片",true,true,21,controls.withPad?"X":"SPACE"))SavePhoto();
             if(Button(x,769,422,56,"打开照片文件夹",false,true,19))OpenFolder(storage);
             KeyHint(79,1013,controls.withPad?"B":"ESC","返回",57);
             KeyHint(348,1013,controls.withPad?"RS":"拖动","环绕车辆",65);

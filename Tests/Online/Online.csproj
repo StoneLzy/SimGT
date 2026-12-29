@@ -9,8 +9,10 @@
   <ItemGroup>
     <Compile Include="../../Assets/Scripts/Simulation/**/*.cs"/>
     <Compile Include="Loopback.cs"/>
+    <Compile Include="NoContact.cs"/>
     <Compile Include="FullLap.cs"/>
     <Compile Include="Impairment.cs"/>
+    <Compile Include="Formation.cs"/>
     <Compile Include="Networks.cs"/>
     <Compile Include="Paddock.cs"/>
   </ItemGroup>

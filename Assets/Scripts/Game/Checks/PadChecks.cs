@@ -90,6 +90,8 @@ namespace SimGT
                 Verify(page==Page.Setup&&controls.withPad,"Menu opens options");
                 if(page!=Page.Setup)yield break;
                 yield return Tap(lb);
+                Verify(optionTab==6,"LB to team controls");
+                yield return Tap(lb);
                 Verify(optionTab==5,"LB to pad");
                 yield return WaitFrames(22);
                 for(int j=0;j<=16;j++){
@@ -103,7 +105,20 @@ namespace SimGT
                 yield return Tap(down);int before=pilot.pad.steeringDead;
                 yield return Tap(right);
                 Verify(pilot.pad.steeringDead==before+1,"down right change deadzone");
-                yield return Tap(left);yield return Tap(rb);yield return Tap(b);
+                yield return Tap(left);
+                bool oldFeedback=pilot.feedback;int oldStrength=pilot.padStrength,oldGrip=pilot.pad.grip;
+                pilot.feedback=true;pilot.padStrength=62;
+                for(int i=0;i<3;i++)yield return Tap(down);
+                yield return Tap(right);
+                Verify(pilot.padStrength==85&&pilot.pad.grip==oldGrip,"custom to strong, retain channels");
+                yield return Tap(left);
+                Verify(pilot.padStrength==60,"standard vibration");
+                yield return Tap(down);yield return Tap(right);
+                Verify(pilot.padStrength==65,"master fine adjustment");
+                yield return Tap(up);yield return Tap(up);yield return Tap(right);
+                Verify(!pilot.feedback&&pilot.padStrength==65,"mute remembers strength");
+                pilot.feedback=oldFeedback;pilot.padStrength=oldStrength;
+                yield return Tap(rb);yield return Tap(b);
                 Verify(page==Page.Home,"return map");
                 yield return Expose("Pad-Map",27);
                 int map=selected;yield return Tap(right);
@@ -224,7 +239,13 @@ namespace SimGT
                 if(!atFuel)yield break;
                 yield return Tap(left);
                 Verify(gridEnergy==energy-1,"change grid fuel by one litre");
-                yield return Tap(down);yield return Tap(a);yield return WaitPage(Page.Run);
+                yield return Tap(down);
+                if(GridOpponents){
+                    Verify(selected==GridRule&&!gridPlan.noContact,"contact choice after fuel, default solid");
+                    yield return Tap(down);
+                }
+                Verify(selected==GridLaunch,"launch reachable with D-pad");
+                yield return Tap(a);yield return WaitPage(Page.Run);
                 if(page!=Page.Run)yield break;
                 Verify(!race.directing&&(int)Machine.tyre==plannedTyre&&Mathf.Abs(Machine.Stored-gridEnergy)<.06f,"manual grid reaches race with selected tyres and fuel");
                 inspectionDt=1/60f;countdown=0;started=true;

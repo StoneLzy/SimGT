@@ -77,13 +77,17 @@ namespace SimGT
             }
             if(Button(1218,670,158,67,"空格",false,true,19))AddLetter(' ');
             bool free=composition.Length==0;
-            if(Button(546,784,138,70,"取消",false,true,21)){FinishName(false);return;}
+            if(Button(546,784,138,70,"取消",false,true,21,free?BackKey:null)){FinishName(false);return;}
             if(Button(698,784,138,70,"清空",false,free,21)){entry="";MoveCaret(0);}
             if(Button(850,784,138,70,"删除",false,free,21))EraseName();
             if(Button(1002,784,138,70,"粘贴",false,free,21))InsertName(NameClipboard);
-            if(Button(1154,784,220,70,"确定",true,free&&entry.Trim().Length>0,22)){FinishName(true);return;}
+            if(Button(1154,784,220,70,"确定",true,free&&entry.Trim().Length>0,22,controls.withPad?null:"ENTER")){FinishName(true);return;}
             string command=Application.platform==RuntimePlatform.OSXPlayer||Application.platform==RuntimePlatform.OSXEditor?"Cmd":"Ctrl";
-            Word(free?command+" + A 全选      "+command+" + V 粘贴      Enter 确认":"请在系统输入法中选字，上屏后再确认。",548,877,18,cloud,805);
+            if(free&&controls.withPad){
+                KeyHint(548,872,"LS / D-PAD","选择字符",117);
+                KeyHint(841,872,"A","确定选项");
+                KeyHint(1096,872,"B","取消编辑");
+            }else Word(free?command+" + A 全选      "+command+" + V 粘贴      Enter 确认":"请在系统输入法中选字，上屏后再确认。",548,877,18,cloud,805);
         }
         void ChooseDye(string title,float y,ref int channel){
             DriverLabel(title,1088,y,310,38,21,porcelain);
@@ -146,6 +150,7 @@ namespace SimGT
             KeyHint(288,1013,controls.withPad?"RS":"拖动","旋转",72);
             KeyHint(542,1013,controls.withPad?"LT RT":"滚轮","缩放",102);
             KeyHint(823,1013,controls.withPad?"LB RB":"Q  E","切换分类",108);
+            Foot();
         }
     }
 }

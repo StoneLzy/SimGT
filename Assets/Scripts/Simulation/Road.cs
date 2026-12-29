@@ -52,15 +52,32 @@ namespace SimGT
         // superspeedway. A tangent join rounds the foot of the banking
         // into the level apron and the flat pit lane. Blender uses the
         // identical section in SourceArt/speedway.py.
-        internal bool oval;
+        internal bool oval,carousel;
+        // Same concrete trough profile as SourceArt/eifel.py. The wheel
+        // near the inner seam rides a different crossfall from its partner.
+        static float Trough(float slope,float x){
+            float weight=SMath.Sat((-slope-.134f)/.059f);
+            if(weight==0)return 0;
+            if(x>=0)return -.054f*Min(x,5.2f)*weight;
+            float s=Sin(PI*SMath.Sat(1+x/4.4f));
+            return -.196f*s*s*weight;
+        }
         internal float bankRate;
         public float Elevation(float offset){
+            if(carousel&&bank<-.134f)return height-bank*offset+Trough(bank,offset);
             if(!oval||offset>=-width)return height-bank*offset;
             float u=SMath.Sat(1+(offset+width)/1.24f);
             return height+bank*(width+.62f-.62f*u*u);
         }
-        public float Crossfall(float offset)=>oval?bank*SMath.Sat(1+(offset+width)/1.24f):bank;
+        public float Crossfall(float offset){
+            if(carousel&&bank<-.134f)return bank-(Trough(bank,offset+.08f)-Trough(bank,offset-.08f))/.16f;
+            return oval?bank*SMath.Sat(1+(offset+width)/1.24f):bank;
+        }
         public float Longitudinal(float offset){
+            if(carousel){
+                float dh=bank<-.133f?(Trough(bank+bankRate,offset)-Trough(bank-bankRate,offset))*.5f:0;
+                return (grade-bankRate*offset+dh)/Max(.42f,1-k*offset);
+            }
             if(!oval)return grade;
             float run=Max(.33f,1-k*offset);
             if(offset>=-width)return (grade-bankRate*offset)/run;
@@ -142,6 +159,7 @@ namespace SimGT
             return false;
         }
         public readonly int entryOpen,entryDivider,exitDivider,exitOpen;
+        public readonly int limitIn,limitOut;
         // Centre of the car must cross the edge into the painted branch.
         // Two tyres brushing a white line or a kerb on the racing line
         // must never steal control. At a late turn-in the legal strip
@@ -150,7 +168,11 @@ namespace SimGT
             float d=lateral*side;
             if(d<sample.width+.51f)return false;
             float s=Signed(station);
-            if(s<entryOpen||s>=entryDivider-1.5f)return false;
+            // A gap in the crash barrier can extend past the speed board.
+            // End the entry funnel upstream, leaving room for assisted
+            // braking even on a last-moment turn. Collision geometry is
+            // independent of this test and stays open over the whole gap.
+            if(s<entryOpen||s>=Min(entryDivider-1.5f,limitIn-16f))return false;
             float lane=sample.lane*side;
             float wall=side>0?sample.right:sample.left;
             float inside=Min(lane-2.5f,wall-.84f);
@@ -172,9 +194,8 @@ namespace SimGT
         }
         public readonly bool Superspeedway;
         public bool ClubApron => code=="TC";
-        public float GridLine=>code=="SZ"?300:code=="FJ"?307:code=="SP"?124:code=="MN"?309:code=="RB"?121:code=="IM"?218:code=="YM"?115:code=="TK"?82:code=="PI"?88:0;
+        public float GridLine=>code=="NN"?104:code=="NG"||code=="NE"?260:code=="SZ"?300:code=="FJ"?307:code=="SP"?124:code=="MN"?309:code=="RB"?121:code=="IM"?218:code=="YM"?115:code=="TK"?82:code=="PI"?88:0;
         public float GridPitch=>code=="FJ"?8.05f:GridLine>0?8:8.7f;
-        public float PitSpeed => Superspeedway?55*.44704f:code=="PI"?40/3.6f:ClubApron||code=="BH"?13.89f:16.67f;
         public float MergeHold => ClubApron?26:code=="LS"?32:69;
         // Short endurance events compress distance. A longer event on
         // the same course must not extend the life of each set of tyres.
@@ -220,21 +241,6 @@ namespace SimGT
             grade=SMath.Lerp(a.grade,b.grade,x-i);
             bank=SMath.Lerp(a.bank,b.bank,x-i);
         }
-        public float LaneLimit(float s){
-            float limit=PitSpeed;
-            if(code=="SP"){
-                limit-=6.2f*SMath.Smooth((s-282)/55)*SMath.Smooth((500-s)/61);
-                limit-=6.9f*SMath.Smooth((s+234)/22)*SMath.Smooth((-117-s)/48);
-            }else if(code=="RB"){
-                limit-=5.65f*SMath.Smooth((s+421)/62)*SMath.Smooth((-225-s)/76);
-                limit-=8.47f*SMath.Smooth((s-349)/78)*SMath.Smooth((533-s)/56);
-            }else if(code=="YM"){
-                limit-=10.26f*SMath.Smooth((s+213)/64)*SMath.Smooth((-58-s)/50);
-                limit-=8.44f*SMath.Smooth((s-380)/52)*SMath.Smooth((509-s)/42);
-            }else if(code=="BH")
-                limit-=5.9f*SMath.Smooth((s+357)/37)*SMath.Smooth((-212-s)/50);
-            return limit;
-        }
         readonly byte[] basins;
         // Bilinear sampling of the 50 cm drainage field. The paint shader
         // uses the same source on its G channel, with fine aggregate added.
@@ -262,6 +268,7 @@ namespace SimGT
             if(format!=0x32544753&&format!=0x33544753) throw new InvalidDataException("Wrong road format");
             length=r.ReadInt32(); side=r.ReadInt32();entry=r.ReadInt32();exit=r.ReadInt32();
             (entryOpen,entryDivider,exitDivider,exitOpen)=PitOpenings(code,entry,exit);
+            (limitIn,limitOut)=PitRegulations.Lines(code,entry,exit);
             box=r.ReadInt32();sector1=r.ReadInt32();sector2=r.ReadInt32();
             if(drainage!=null&&drainage.Length!=length*128)throw new InvalidDataException("Wrong drainage grid");
             basins=drainage;
@@ -275,8 +282,9 @@ namespace SimGT
                 left=r.ReadSingle(),right=r.ReadSingle(),lane=r.ReadSingle(),laneScale=r.ReadSingle(),
                 line=r.ReadSingle(),lineK=r.ReadSingle()
             };
-            if(Superspeedway)for(int i=0;i<length;i++){
-                nodes[i].oval=true;
+            if(Superspeedway||code=="NN"||code=="NE")for(int i=0;i<length;i++){
+                nodes[i].oval=Superspeedway;
+                nodes[i].carousel=!Superspeedway;
                 nodes[i].bankRate=.5f*(nodes[Index(i+1)].bank-nodes[Index(i-1)].bank);
             }
             if(format==0x33544753){
@@ -298,7 +306,8 @@ namespace SimGT
             strips=BuildStrips();
             pitArc=new float[Math.Max(2,exit-entry+1)];
             for(int i=1;i<pitArc.Length;i++)
-                pitArc[i]=pitArc[i-1]+(ServicePoint(entry+i,nodes[Index(entry+i)].lane)-ServicePoint(entry+i-1,nodes[Index(entry+i-1)].lane)).Length;
+                pitArc[i]=pitArc[i-1]+(PitPath(entry+i)-PitPath(entry+i-1)).Length;
+            pitBendSpeed2=PitBends();
         }
         public int Index(int i) { if(i>=length)i%=length;else if(i<0)i=(i%length+length)%length;return i; }
         public float Wrap(float s) => SMath.Wrap(s,length);
@@ -316,7 +325,7 @@ namespace SimGT
                 p=a.p*v+b.p*u, t=a.t*v+b.t*u,
                 height=a.height*v+b.height*u,bank=a.bank*v+b.bank*u,
                 grade=a.grade*v+b.grade*u,k=a.k*v+b.k*u,
-                oval=Superspeedway,bankRate=a.bankRate*v+b.bankRate*u,
+                oval=Superspeedway,carousel=a.carousel,bankRate=a.bankRate*v+b.bankRate*u,
                 left=a.left*v+b.left*u,right=a.right*v+b.right*u,
                 width=a.width*v+b.width*u,lane=a.lane*v+b.lane*u,
                 laneScale=a.laneScale*v+b.laneScale*u,line=a.line*v+b.line*u,lineK=a.lineK*v+b.lineK*u

@@ -59,6 +59,19 @@ namespace SimGT
         // Saved independently of spoke design and colour. 0 preserves the
         // original material recipe on pre-existing cars and style sheets.
         public int rimFinish;
+        public bool team69;
+        public bool SupportsTeam69=>(uint)car<(uint)Model.All.Length&&Model.All[car].file=="FerrariGT3";
+        public bool Team69=>team69&&SupportsTeam69;
+        public void SelectTeamWrap(bool use69){
+            if(!SupportsTeam69||team69==use69)return;
+            team69=use69;
+            // The printed race number is part of the wrap. Reset conflicting
+            // base paint/stripes only when choosing a different base skin.
+            // Independent decal layers and the wheel finish are preserved.
+            paint=MotorPool.Paint[car-MotorPool.First];
+            enamel=bonnet=canopy=stripes=0;
+            number=use69?69:MotorPool.Number[car-MotorPool.First];
+        }
         public const int RimFinishCount=5;
         public const int MaxMarks=48;
         public Mark[] marks=Array.Empty<Mark>();
@@ -72,6 +85,7 @@ namespace SimGT
             }
         }
         public void NormaliseDesign(){
+            team69=Team69;
             for(int i=0;i<6;i++)Ink(i,Ink(i));
             if((uint)rimFinish>=RimFinishCount)rimFinish=0;
             flake=Limit(flake,0,101);clear=Limit(clear,-35,35);
@@ -84,9 +98,10 @@ namespace SimGT
             for(int i=0;i<Layers;i++)if(!marks[i].Equals(b.marks[i]))return false;
             return true;
         }
-        public bool SameDesign(Setup b)=>enamel==b.enamel&&pearl==b.pearl&&alloy==b.alloy&&rimFinish==b.rimFinish&&
+        public bool SameDesign(Setup b)=>team69==b.team69&&enamel==b.enamel&&pearl==b.pearl&&alloy==b.alloy&&rimFinish==b.rimFinish&&
             caliper==b.caliper&&bonnet==b.bonnet&&canopy==b.canopy&&flake==b.flake&&clear==b.clear&&SameMarks(b);
         public void ApplyDesign(Setup src){
+            team69=src.Team69&&SupportsTeam69;
             paint=src.paint;accent=src.accent;rimPaint=src.rimPaint;rimFinish=src.rimFinish;stripes=src.stripes;
             finish=src.finish;number=src.number;flake=src.flake;clear=src.clear;
             for(int i=0;i<6;i++)Ink(i,src.Ink(i));

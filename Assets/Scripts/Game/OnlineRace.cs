@@ -28,7 +28,7 @@ namespace SimGT
             lastRoomResult=null;
             lan.Open(ip,port,Tracks.Code.Length,p.course,p.laps,p.sky,p.TimeOfDay,pilot.card.name,
                 vehicle,pilot.DriverSettings(vehicle),Time.realtimeSinceStartupAsDouble,ip==null?lobbyBots:0,
-                lobbyDifficulty,route,local,lobbyMode,lobbyGarage,lobbyCup,!inspecting,hostRules,lobbyLoan);
+                lobbyDifficulty,route,local,lobbyMode,lobbyGarage,lobbyCup,!inspecting,hostRules,lobbyLoan,noContact:lobbyNoContact);
         }
         void LanStart(){
             if(!onlineTrip&&page==Page.Lobby)lan.Start(Time.realtimeSinceStartupAsDouble);
@@ -58,7 +58,7 @@ namespace SimGT
             series=null;entryEnergy=-1;drySelection=-1;
             playingRound=lan.Round;roundScored=false;
             plan=new WeekendPlan{mode=lan.Mode==RoomEvent.Free?Discipline.Free:Discipline.Sprint,course=lan.Course,sky=lan.Weather,
-                period=lan.Period,laps=lan.Laps,grid=lan.Total,level=lan.Difficulty};
+                period=lan.Period,laps=lan.Laps,grid=lan.Total,level=lan.Difficulty,noContact=lan.NoContact};
             submitted=lan.Tune(lan.Slot);
             Begin(false);
         }
@@ -92,7 +92,7 @@ namespace SimGT
                 Player.MoveLights(dt);
                 lan.Submit(cmd,Player.lowBeam,controls.recover&&started&&!Player.done,clock);
             }
-            if(!lan.Running)return;
+            if(!lan.Running){controls.StopFeedback();return;}
             if(!lanRolling){lanRolling=true;sound.Cue(gridCameras?MotorDSP.Digit(StartCount):ClubCue.Ready);}
             int before=StartCount;
             bool tactile=controls.CanFeel(pilot)&&started&&!Player.done;
@@ -116,6 +116,7 @@ namespace SimGT
                 }
                 lan.Publish(race,countdown,clock);
             }else{
+                int beforePrediction=lan.prediction.Ticks;
                 countdown=lan.Receive(race,clock,cmd,dt);
                 Snapshot(now);
                 for(int i=0;i<now.Length;i++){
@@ -129,16 +130,17 @@ namespace SimGT
                     pose.pitch=ride.pitch;pose.roll=ride.roll;
                     pose.center.y=ride.height+pose.pitch*race.field[i].car.bodyCenter;
                     pose.heights+=Vector4.one*ride.rise;
-                    now[i]=new Motion(pose,ride.station,sample.pit,sample.serviceLane,sample.feeding);
+                    now[i]=new Motion(pose,ride.station,sample.pit,sample.serviceLane,sample.feeding,sample.serviceClock,sample.stall,sample.rank);
                 }
                 Array.Copy(now,last,now.Length);
-                if(tactile)controls.Sense(Machine,pilot.pad);
+                if(tactile)controls.Sense(Machine,pilot.pad,lan.prediction.Ticks-beforePrediction);
             }
             if(!started&&before!=StartCount)sound.Cue(MotorDSP.Digit(StartCount));
             started=countdown<=0;
             for(int i=1;i<cars.Length;i++)if(lan.Gone(lan.Index(i))&&cars[i].root.activeSelf)
                 cars[i].root.SetActive(false);
-            if(tactile)controls.Feedback(pilot,dt);else controls.StopFeedback();
+            if(tactile&&started&&!Player.done&&!race.Classified&&(lan.Host||!lan.WaitingForHost))controls.Feedback(pilot,dt);
+            else controls.StopFeedback();
             if(Player.done&&!lanFlag){lanFlag=true;sound.Cue(ClubCue.Finish);}
             if(race.Classified&&lanFinal==0){
                 if(lan.Touring&&!roundScored){

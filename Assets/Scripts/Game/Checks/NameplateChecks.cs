@@ -9,20 +9,19 @@ namespace SimGT
             if(!Pilot.Trial)yield break;
             var oldPilot=JsonUtility.FromJson<Pilot>("{\"version\":10,\"rivals\":false}");
             oldPilot.Validate();
-            Verify(!oldPilot.soloNameplates&&!oldPilot.hideOnlineNameplates&&!oldPilot.rivals,
+            Verify(oldPilot.soloNameplates&&!oldPilot.hideOnlineNameplates&&!oldPilot.rivals,
                    "v10 profiles gain independent nameplate defaults");
             OpenSettings();optionTab=2;
             yield return Expose("Options",34);
+            Verify(pilot.soloNameplates&&!pilot.hideOnlineNameplates&&!pilot.replayNameplates,"solo and online on, replay opt-in");
+            yield return DialogClick(794,262+14.5f*DrivingRowHeight);
 #if SIMGT_ONLINE
-            yield return DialogClick(794,768);
-            yield return DialogClick(794,809);
-            Verify(pilot.hideOnlineNameplates&&pilot.soloNameplates,"two independent network and solo switches");
-            yield return DialogClick(794,809);
-#else
-            yield return DialogClick(794,794);
+            yield return DialogClick(794,262+15.5f*DrivingRowHeight);
+            Verify(pilot.hideOnlineNameplates&&!pilot.soloNameplates,"two independent network and solo switches");
+            yield return DialogClick(794,262+15.5f*DrivingRowHeight);
 #endif
             var stored=JsonUtility.FromJson<Pilot>(JsonUtility.ToJson(pilot));stored.Validate();
-            Verify(stored.soloNameplates&&!stored.hideOnlineNameplates&&stored.rivals,
+            Verify(!stored.soloNameplates&&!stored.hideOnlineNameplates&&stored.rivals,
                    "driver label switches persist without changing standings");
             Back();pilot.soloNameplates=true;pilot.view=0;
             pilot.plan=new WeekendPlan{course=3,mode=Discipline.Sprint,sky=Sky.Day,grid=8,period=DayPart.Noon};
@@ -38,13 +37,14 @@ namespace SimGT
             pilot.soloNameplates=false;
             inspectionDt=1/60f;
             yield return Expose("Disabled",8);
-            Verify(!ShowDriverNames&&visibleRoofs==0,"offline default off");
+            Verify(!ShowDriverNames&&visibleRoofs==0,"offline opt-out");
             pilot.soloNameplates=true;
             yield return Expose("Chase",18);
             Verify(visibleRoofs>0&&visibleRoofs<=4,"near opponents tagged after green");
             for(int i=0;i<visibleRoofs;i++){
                 int id=roofOrder[i];var label=roofLabels[id];
                 Verify(id>0&&label.depth>0&&label.depth<LabelRange(Machine.Speed)&&label.text==race.field[id].name&&
+                    label.rank==race.field[id].rank&&label.number==label.rank.ToString()&&
                     label.rect.xMin>=24-edgeX&&label.rect.xMax<=1896+edgeX&&label.rect.yMin>=190&&label.rect.yMax<=704,
                     "visible driver inside HUD bounds");
                 if(i>0)Verify(label.priority>=roofLabels[roofOrder[i-1]].priority,"closest stable labels first");
@@ -71,9 +71,25 @@ namespace SimGT
             Change(Page.Pause);yield return WaitFrames(2);
             Verify(!LiveLabels&&visibleRoofs==0,"paused labels hidden");
             StartReplay();yield return WaitFrames(2);
-            Verify(page==Page.Playback&&!LiveLabels&&visibleRoofs==0,"replay labels hidden");
+            Verify(page==Page.Playback&&!LiveLabels&&visibleRoofs==0,"replay labels hidden by default");
+            SetAngle(Viewpoint.Chase);Scrub(tape.End-.02f);
+            yield return WaitFrames(14);
+            yield return DialogClick(1477,920);
+            yield return Expose("Replay",18);
+            Verify(pilot.replayNameplates&&TapeLabels&&visibleRoofs>0,"opt-in replay tags");
+            for(int i=0;i<visibleRoofs;i++){
+                int slot=roofOrder[i];
+                Verify(slot!=subject&&roofLabels[slot].rank==tape.At(reelTime,slot).rank,"recorded position");
+            }
+            hidden=true;yield return WaitFrames(2);
+            Verify(visibleRoofs==0,"clean replay hides labels");
+            hidden=false;
+            float savedTime=reelTime;
+            Scrub(tape.Start);yield return WaitFrames(3);
+            Verify(visibleRoofs==0,"no replay labels before GO");
+            Scrub(savedTime);yield return WaitFrames(5);
             PhotoMode();yield return WaitFrames(2);
-            Verify(page==Page.Photo&&!LiveLabels&&visibleRoofs==0,"photo labels hidden");
+            Verify(page==Page.Photo&&!LiveLabels&&!TapeLabels&&visibleRoofs==0,"photo labels hidden");
             Back();Back();Back();
             pilot.view=0;director.Cut();yield return WaitFrames(18);
             Verify(page==Page.Run&&LiveLabels,"label layer resumes with live driving");

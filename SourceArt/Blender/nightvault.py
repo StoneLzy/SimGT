@@ -16,7 +16,9 @@ root=Path(__file__).resolve().parents[2]
 dst=root/'Assets/Resources/Radiance'
 courses=root/'Assets/Resources/Courses'
 catalog='https://raw.githubusercontent.com/aduboisforge/Bright-Star-Catalog-JSON/master/BSC.json'
-codes='TC LS SZ FJ BH MN SP RB IM YM TK PI DY'.split()
+# Physical fields in file order. The two Nordschleife layouts and GP
+# occupy exactly the same Eifel field at slot 13.
+codes='TC LS SZ FJ BH MN SP RB IM YM TK PI DY NG'.split()
 
 def hour(s):
     h,m,v=map(float,s.lstrip('+-').split(':'))
@@ -75,6 +77,10 @@ def scatter(code):
         warm=np.frombuffer(b,dtype='<f4',offset=28+n*32,count=n*4).reshape(-1,4)[:,3]
     else:
         warm=np.full(n,.47 if code in ('DY','LS','TC') else .21)
+    return skyglow(code,light,axes,warm)
+
+def skyglow(code,light,axes,warm):
+    n=len(light)
     z,x=np.mgrid[:128,:128]
     base=np.column_stack(((x.ravel()+.5)*196-12544,(z.ravel()+.5)*196-12544))
     lum=np.zeros((len(base),4),'f')
@@ -95,16 +101,36 @@ def scatter(code):
     assert lum.max()<1.
     return np.rint(255*np.sqrt(lum)).clip(0,255).astype('u1')
 
-def build(data):
-    raw=atlas(data).tobytes()+b''.join(scatter(code).tobytes() for code in codes)
+def store(raw):
+    if len(raw)!=512*512*4+len(codes)*128*128*4:raise ValueError('Unexpected sky field size')
     c=zlib.compressobj(9,wbits=-15)
     path=dst/'NightVault.bytes'
-    path.write_bytes(struct.pack('<4sII',b'SGK1',len(codes),len(raw))+c.compress(raw)+c.flush())
+    payload=struct.pack('<4sII',b'SGK1',len(codes),len(raw))+c.compress(raw)+c.flush()
+    if not path.exists() or path.read_bytes()!=payload:
+        temp=path.with_suffix('.partial')
+        temp.write_bytes(payload)
+        temp.replace(path)
     meta=path.with_suffix('.bytes.meta')
     if not meta.exists():meta.write_text('fileFormatVersion: 2\nguid: '+uuid4().hex+'\n')
     print(path.name,path.stat().st_size)
 
+def eifel(field=None):
+    """Refresh only the Eifel slice, keeping the stars and other sites exact."""
+    data=(dst/'NightVault.bytes').read_bytes()
+    tag,count,size=struct.unpack_from('<4sII',data)
+    old=zlib.decompress(data[12:],-15)
+    if tag!=b'SGK1' or count not in (13,14) or size!=len(old) or size!=512**2*4+count*128**2*4:
+        raise ValueError('Invalid source vault')
+    if field is None:field=scatter('NG')
+    store(old[:512**2*4+13*128**2*4]+field.tobytes())
+
+def build(data):
+    store(atlas(data).tobytes()+b''.join(scatter(code).tobytes() for code in codes))
+
 if __name__=='__main__':
+    if sys.argv[1:]==['--eifel']:
+        eifel()
+        sys.exit(0)
     if len(sys.argv)>1:items=json.load(open(sys.argv[1]))
     else:
         with urlopen(catalog,timeout=25) as stream:items=json.load(stream)

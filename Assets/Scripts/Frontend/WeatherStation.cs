@@ -80,7 +80,10 @@ namespace SimGT
                     }
                     int p=Mathf.Clamp((int)(q*127.5f+.5f),0,255);
                     var c=echoPalette[(p<<5)+echoTicks[k]];
-                    c.a=echoAlpha[k];echoPixels[k]=c;
+                    // Empty air is transparent. Only the range marks
+                    // and actual returns need the full radar contrast.
+                    float strength=Mathf.Clamp01(Mathf.Max(echoTicks[k]*(1f/17),q*7));
+                    c.a=(byte)Mathf.RoundToInt(echoAlpha[k]*(.16f+.84f*strength));echoPixels[k]=c;
                 }
             }
             var samples=race.road.nodes;
@@ -114,16 +117,15 @@ namespace SimGT
             var p=v.Mid;
             var clock=plan.TimeOfDay;
             if(echoLevel==3){
-                if(interfaceClock-radarStamp<2.25f)
-                    DropType("天气雷达已收起",x+106,y+128,320,53,18,pearl,Face.CN,Align.R);
+                if(interfaceClock-radarStamp<2.25f){
+                    Type("天气雷达已收起",x+106,y+128,320,53,18,pearl,Face.CN,Align.R);
+                }
                 return;
             }
             var radius=Ranges[echoLevel];
             if(!echoMap||Mathf.Abs(race.time-lastEcho)>=.22f||race.time<lastEcho||lastEcho<0)
                 SweepMap(new Vector2(p.x,p.z),radius);
             float k=EaseOut((interfaceClock-radarStamp)/.265f);
-            Image(pool,x-172,y-136,840,523,Shade(.945f));
-            Image(pool,x-61,y-95,709,445,Shade(.881f));
             float r=108-7*(1-k);
             float cx=x+78,cy=y+119;
             Image(echoMap,cx-r,cy-r,2*r,2*r,Color.white);
@@ -134,25 +136,31 @@ namespace SimGT
             Letter((controls.withPad?"L3 + ↓":"M")+"    "+(radius/1000).ToString("0")+" km",x-19,y+225,195,29,15,k<1?honey:pearl,Align.C);
             float ux=x+220;
             string hour=LocalTime(Weather.LocalHour(clock,race.time));
-            Word("天气预报",ux,y+11,18.1f,pearl);
+            Type("天气预报",ux,y+5,94,36,18.5f,pearl,Face.Medium);
             Letter(hour,ux+81,y+5,123,36,18.4f,frost,Align.R);
             Box(ux,y+47,204,1,Snow(.37f));
             for(int j=0;j<4;j++){
                 float u=ux+24+j*52;
                 var w=Weather.At(race.sky,race.time+PredictionDelta[j],race.road.Temperate,clock,p.x,p.z);
+                rig.outlook.Apply(race.sky,ref w);
                 var c=w.heavy>.263f?sun:w.shower>.061f?ice:frost;
-                Stamp(NowCast(w),u,y+76,34,c);
-                Type(PredictionLabels[j],u-28,y+95,56,24,14.6f,j==0?frost:mistGrey,j==0?Face.CN:Face.Inter,Align.C);
+                string icon=NowCast(w);
+                foreach(var axis in CircleInk)
+                    Stamp(icon,u+axis.x*2.85f,y+76.75f+axis.y*2.85f,34,Shade(.29f));
+                Stamp(icon,u-1.25f,y+76,34,Shade(.87f));Stamp(icon,u+1.25f,y+76,34,Shade(.87f));
+                Stamp(icon,u,y+74.75f,34,Shade(.87f));Stamp(icon,u,y+77.25f,34,Shade(.87f));
+                Stamp(icon,u,y+76,34,c);
+                Type(PredictionLabels[j],u-28,y+95,56,24,15.1f,j==0?frost:cloud,j==0?Face.Medium:Face.Inter,Align.C);
             }
             float film=0;
             for(int j=0;j<4;j++)film+=v.wheels[j].contact.Saturation*.25f;
             var tyre=race.Forecast(Player,race.time+15,p.x,p.z);
-            Word("路面积水",ux,y+134,15.4f,mistGrey);
+            Type("路面积水",ux,y+128,91,32,16.4f,cloud,Face.Medium);
             Letter(Mathf.RoundToInt(film*100)+"%",ux+74,y+128,130,32,16.5f,frost,Align.R);
-            Box(ux,y+162,204,4,Snow(.294f));
+            HudTrack(ux,y+162,204,4);
             Box(ux,y+162,204*Mathf.Clamp01(film),4,film>.736f?ice:frost);
-            Word("建议用胎",ux,y+184,15.4f,mistGrey);
-            Word(Tyres[(int)tyre],ux+74,y+182,17.2f,Compound.All[(int)tyre].rain?ice:pearl,130,Align.R);
+            Type("建议用胎",ux,y+176,91,32,16.4f,cloud,Face.Medium);
+            Type(Tyres[(int)tyre],ux+74,y+176,130,32,17.2f,Compound.All[(int)tyre].rain?ice:pearl,Face.Medium,Align.R);
             for(int i=0;i<6;i++)Box(ux+i*34,y+219,32,3,A(Returns[i],.79f));
         }
     }

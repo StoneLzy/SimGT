@@ -14,6 +14,8 @@ import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"SourceArt"))
 from sky_moments import rotate, decode
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"SourceArt/Blender"))
+from circuitlight import sites, light_sites, physical_course
 
 
 def data(path):
@@ -25,7 +27,7 @@ def data(path):
 
 def inspect(folder,baseline):
     fields=sorted(folder.glob('??Bounce.bytes'))
-    assert len(fields)==13
+    assert {p.name[:2] for p in fields}==set(light_sites(sites))
     for path in fields:
         head,size,raw=data(path)
         if baseline:
@@ -61,7 +63,7 @@ def compare(folder,captures):
             size=struct.unpack('<i',f.read(4))[0]
             x,z,r,g,b,elevation,haze,cloud,cover,night=struct.unpack('<10f',f.read(40))
             obs=np.fromfile(f,dtype=[('index','<i4'),('a','<f4'),('b','<f4')])
-        _,width,raw=data(folder/(path.name[:2]+'Bounce.bytes'))
+        _,width,raw=data(folder/(physical_course(path.name[:2])+'Bounce.bytes'))
         assert size==width
         ij=raw[:,0]
         flat=(ij&65535)+(ij>>16)*width

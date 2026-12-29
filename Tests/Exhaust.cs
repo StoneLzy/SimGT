@@ -13,6 +13,8 @@ partial class Probe
             File.ReadAllBytes("Assets/Resources/Audio/Trackside.bytes"));
         string dest=".work/qa/music/exhaust";
         Directory.CreateDirectory(dest);
+        EngineTakeTests(orders,dest);
+        if(Array.IndexOf(Environment.GetCommandLineArgs(),"scenes")>=0)PrintFieldPass(orders,Path.Combine(dest,"scenes"));
         using var summary=new StreamWriter(dest+"/sound.csv");
         summary.WriteLine("id,model,cylinders,pulses,stockDb,peak,modifiedDb,cabinDb,highRatio,modifiedDeltaDb");
         float Db(double x)=>10*Log10((float)x+1e-16f);
@@ -49,7 +51,8 @@ partial class Probe
                 Check(center>-29&&center<-15,spec.file+" combustion mix");
             }else Check(difference<-100&&count==0,spec.file+" no combustion");
             if(EngineOrders.TwinRotor(spec))Check(count==4,spec.file+" two rotor timing");
-            if(new[]{0,1,2,5,6,11,23,29,32,36,37}.Contains(id))WritePcm(dest+"/"+spec.file+".wav",stock,hz,1);
+            if(EngineOrders.FourRotor(spec))Check(count==8,spec.file+" four rotor timing");
+            WritePcm(dest+"/"+spec.file+".wav",stock,hz,1);
         }
         Complete();
     }

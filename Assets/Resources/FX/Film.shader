@@ -42,7 +42,7 @@ Shader "SimGT/Film"
         }
         static const float3 Y709=float3(.2126,.7152,.0722);
         float4 _MainTex_TexelSize, _Finish, _FilmControls, _SpeedRay;
-        float _Exposure, _BloomPower, _Defocus, _RainView,_Pupil,_TrialSkipRainTag;
+        float _Exposure, _BloomPower, _Defocus, _RainView,_Pupil,_TrialSkipRainTag,_GuideVisible;
         // Operate on source radiance, ahead of tone mapping. The knee
         // prevents a glint crossing the threshold from switching abruptly.
         float3 wings(float3 colour){
@@ -330,6 +330,20 @@ Shader "SimGT/Film"
             float r=length(p*float2(1.,.78));
             return (a>.743?p:0.)*(1.-smoothstep(.092,.134,r))*(.31+b);
         }
+        float3 toRec709(float3 c,bool p3){
+            if(p3){
+                // The P3 red vertex just crosses the blue=0 plane of
+                // BT.2020. Constrain only that sliver before conversion.
+                c.b=max(c.b,.001231*c.r-.017895*c.g);
+                // The native Metal HDR pass transforms signed linear
+                // Rec.709 to BT.2020 and applies ST 2084. A clamp after
+                // this matrix clips the perimeter back to sRGB.
+                c=mul(float3x3(1.22494018,-.22494018,0.,
+                    -.04205696,1.04205696,0.,
+                    -.01963756,-.07863605,1.09827361),c);
+            }
+            return c;
+        }
         ENDCG
         Pass
         {
@@ -383,9 +397,13 @@ Shader "SimGT/Film"
                 float4 scene=tex2D(_MainTex,uv);
                 float3 col=scene.rgb;
                 float droplet=smoothstep(.006,.032,-scene.a)*(1.-_TrialSkipRainTag);
+                // Transparent guides move independently of the depth
+                // buffer. Suppress the background velocity on their actual
+                // samples, including partly covered MSAA edge pixels.
+                float guide=_GuideVisible*step(0.,scene.a)*(1.-smoothstep(.04,.31,scene.a));
                 if(_SignedRadii.x>0.)col=receiveFocus(uv,scene);
                 else{
-                    col=sampleFrame(uv,col,droplet);
+                    col=sampleFrame(uv,col,max(droplet,guide));
                     float visibility=occlusion(uv);
                     float bright=saturate(.49*max(col.r,max(col.g,col.b)));
                     col*=lerp(visibility,1.,bright*bright);
@@ -424,23 +442,13 @@ Shader "SimGT/Film"
                 c+=(FilmNoise(floor(uv*_ScreenParams.xy))-.5)*_FilmControls.z*grain;
                 #endif
                 c=clamp(c,0.,_Headroom);
-                if(p3){
-                    // The P3 red vertex just crosses the blue=0 plane of
-                    // BT.2020. Constrain only that sliver before conversion.
-                    c.b=max(c.b,.001231*c.r-.017895*c.g);
-                    // The native Metal HDR pass transforms signed linear
-                    // Rec.709 to BT.2020 and applies ST 2084. A clamp after
-                    // this matrix clips the perimeter back to sRGB.
-                    c=mul(float3x3(1.22494018,-.22494018,0.,
-                        -.04205696,1.04205696,0.,
-                        -.01963756,-.07863605,1.09827361),c);
-                }
+                c=toRec709(c,p3);
                 // Preserve depth with this colour before an intermediate
                 // target loses the native camera texture orientation.
                 float depth=1.;
                 // A private marker in the sign bit of linear eye depth.
                 // Neither colour nor the magnitude of depth is repacked.
-                [branch]if(_SpeedRay.z>.5)depth=eyeDepthAt(uv)*(droplet>.228?-1.:1.);
+                [branch]if(_SpeedRay.z>.5)depth=eyeDepthAt(uv)*(max(droplet,guide)>.228?-1.:1.);
                 return half4(c,depth);
             }
             ENDCG
@@ -663,6 +671,74 @@ Shader "SimGT/Film"
                 float removal=(1.-visibility)*(1.-bright*bright);
                 scene.rgb-=max(0.,scene.rgb-air)*removal;
                 return scene;
+            }
+            ENDCG
+        }
+        // Pass 18. Like the physical mirrors, the optional HUD mirror
+        // receives scene radiance from the rear camera. Use the main eye's
+        // meter, white balance and shoulder once, with no extra readback.
+        Pass
+        {
+            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
+            CGPROGRAM
+            #pragma target 3.5
+            #pragma vertex filmVertex
+            #pragma fragment rearGlass
+            float _MirrorBlend;
+            float4 _GlassSize;
+            float3 rearSample(float2 uv){
+                // A 704-wide feed can cover more than two source pixels
+                // per HUD pixel. Filter the reduced image in scene light,
+                // leaving a native or enlarged feed on one bilinear tap.
+                float2 footprint=1./_GlassSize.xy;
+                if(footprint.x<=1.04*abs(_MainTex_TexelSize.x))
+                    return tex2Dlod(_MainTex,float4(uv,0.,0.)).rgb;
+                float2 a=min(.25*footprint,.74*abs(_MainTex_TexelSize.xy));
+                float2 b=float2(a.x,-a.y);
+                return .25*(tex2Dlod(_MainTex,float4(uv+a,0.,0.)).rgb+
+                            tex2Dlod(_MainTex,float4(uv-a,0.,0.)).rgb+
+                            tex2Dlod(_MainTex,float4(uv+b,0.,0.)).rgb+
+                            tex2Dlod(_MainTex,float4(uv-b,0.,0.)).rgb);
+            }
+            half4 rearGlass(FrameUV i):SV_Target{
+                // Work in HUD units. The original 478 x 116 view maps 1:1
+                // inside the new shell, with only its very corners rounded.
+                float2 pos=(i.uv-.5)*(_GlassSize.xy+2.*_GlassSize.z)*_GlassSize.w;
+                float2 halfGlass=.5*_GlassSize.xy*_GlassSize.w;
+                float2 uv=saturate(float2(-.5,.5)*pos/halfGlass+.5);
+                float radius=10.5;
+                float2 q=abs(pos)-halfGlass+radius;
+                float2 corner=max(q,0.);
+                float d=length(corner)+min(0.,max(q.x,q.y))-radius;
+                float aa=max(.28,.58*fwidth(d));
+                float glass=1.-smoothstep(-aa,aa,d);
+                // Broad graphite moulding, soft outer roll and a recessed
+                // inner seal. None of these values pass through auto exposure.
+                float ny=sign(pos.y)*corner.y/max(.001,length(corner));
+                float side=ny*.5+.5;
+                float thickness=7.3-.85*ny;
+                float outside=d-thickness;
+                float shell=1.-smoothstep(-aa,aa,outside);
+                float shade=.006+(.006+.015*side)*smoothstep(1.,3.5,d);
+                shade+=lerp(.024,.089,side)*(1.-smoothstep(.12,1.45+aa,abs(outside+1.24)));
+                shade+=lerp(.059,.009,side)*(1.-smoothstep(.08,1.+aa,abs(d-1.68)));
+                shade*=1.-.65*smoothstep(-1.,.2,outside);
+                float3 casing=shade*float3(.87,.95,1.07);
+                float shadow=.36*(1.-smoothstep(-2.,6.4,outside+ny*2.3));
+                float coverage=shell+(1.-shell)*shadow;
+                float2 t=uv-.5;
+                float3 rgb=rearSample(uv)*float3(.789,.862,.914);
+                rgb*=max(0.,_Exposure*(1.-.249*dot(t,t)));
+                if(_Auto>.001)rgb=whiteBalance(rgb,lerp(1.,tex2Dlod(_Adaptation,float4(.25,.5,0,0)).rgb,_Auto));
+                float3 c=film(max(0.,rgb*_Finish.rgb));
+                bool p3=_Headroom>1.&&_UseVolume>.5;
+                float grey=dot(c,p3?float3(.22897456,.69173852,.07928692):Y709);
+                c=lerp(grey,c,_FilmControls.x);
+                float3 base=saturate(c);
+                c+=.348*_FilmControls.y*base*(1.-base)*(2.*base-1.);
+                float3 image=toRec709(clamp(c,0.,_Headroom),p3);
+                float3 result=lerp(casing,image,glass)*shell/max(coverage,.0001);
+                return half4(result,coverage*_MirrorBlend);
             }
             ENDCG
         }

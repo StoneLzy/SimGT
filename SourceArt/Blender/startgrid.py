@@ -7,7 +7,7 @@ time trials continue to use the normal fixed course cameras.
 """
 import sys
 import numpy as np
-from broadcast import Director, folder, norm
+from broadcast import Director, folder, norm, eifel_codes
 
 # (timing offset, cuts from start line, preferred lens stations, preferred side)
 schedule = {
@@ -24,6 +24,9 @@ schedule = {
     'RB': (121, [-80,70,178],    [-109,149], [-1,-1]),
     'SP': (124, [-80,61,176],    [-103,159], [-1,-1]),
     'FJ': (307, [-80, 66,264],   [-109,243], [-1,1]),
+    'NN': (104, [-80, 67,225],   [-106,214], [-1,1]),
+    'NG': (260, [-80, 72,220],   [-112,213], [-1,1]),
+    'NE': (260, [-80, 72,220],   [-112,213], [-1,1]),
 }
 def solve(track,a,b,station,side,index):
     # A clear view to a low centre line is not enough. Keep other cars'
@@ -78,6 +81,10 @@ def solve(track,a,b,station,side,index):
 
 def build(code):
     d=Director(code)
+    if code in eifel_codes:
+        from eifellens import grid_for
+        grid_for(d).tofile(folder/(code+'Grid.bytes'))
+        return
     origin,cuts,station,sign=schedule[code]
     angles=np.zeros((384,4),'<f4')
     for i,(a,b) in enumerate(zip(cuts,cuts[1:])):

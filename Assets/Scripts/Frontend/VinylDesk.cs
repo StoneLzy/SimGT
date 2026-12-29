@@ -141,8 +141,8 @@ namespace SimGT
                 }
             }
             Word("选定投射面后添加图形。左右侧默认同步，文字保持正向。",Bed+1,736,17.1f,mistGrey);
-            if(Button(Bed,819,290,51,"返回",false,true,19))DeskChange(a.Layers>0?Desk.Layers:Desk.None);
-            if(Button(376,819,296,51,"车库涂装库",false,true,19)){flatSheet=false;DeskChange(Desk.Library);}
+            if(Button(Bed,819,290,51,"返回",false,true,19,BackKey))BackDesk();
+            if(Button(376,819,296,51,"车库涂装库",false,true,19))DeskChange(Desk.Library);
         }
         void MarkLayerPanel(Setup a){
             if(a.Layers==0){DeskChange(Desk.Add);return;}
@@ -200,7 +200,7 @@ namespace SimGT
             }
             DrawMarkGuide(a);
             if(Button(Bed,819,188,51,"添加图层",false,a.Layers<Setup.MaxMarks,18))DeskChange(Desk.Add);
-            if(Button(269,819,192,51,"涂装库",false,true,18)){flatSheet=false;DeskChange(Desk.Library);}
+            if(Button(269,819,192,51,"涂装库",false,true,18))DeskChange(Desk.Library);
             if(Button(471,819,201,51,"完成贴花",true,true,18))DeskChange(Desk.None);
         }
     }

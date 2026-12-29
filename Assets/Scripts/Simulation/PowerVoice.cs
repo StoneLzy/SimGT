@@ -3,6 +3,46 @@ using static SimGT.SMath;
 
 namespace SimGT
 {
+    // Motor current is signed, and is recorded separately from boost.
+    // A stationary or stopped petrol engine does not make induction noise.
+    struct HybridSound
+    {
+        ElectricVoice rotor;
+        float speed,phase,load,target,amps;
+        bool road,front,initial;
+        public float combustion;
+        public void Setup(Model model,Trackside set){
+            road=model.eCVT;front=model.frontERS;initial=true;
+            rotor.Setup(road?set:null,.14f);
+            speed=phase=load=0;combustion=road?0:1;
+        }
+        public void Set(float rpm,float current){
+            target=Clamp(Abs(rpm),0,20000);
+            amps=Clamp(current,-1,1);
+            // Selecting a moving replay subject must not wind up its motor from zero.
+            if(initial){speed=target;load=amps;initial=false;}
+        }
+        public float Mix(float sound,float dt,float rpm,float pitch,float air,float cabin=0){
+            speed+=dt*48*(target-speed);
+            load+=dt*39*(amps-load);
+            float turn=speed*pitch*dt/120;
+            phase+=turn;phase-=Floor(phase);
+            // Keep the winding continuous during engine cranking. Suppress
+            // slowed-down combustion grains well below firing speed. A
+            // short release follows real stop events, including regen.
+            float effort=Abs(load);
+            float level=(front?.279f:.247f)*effort;
+            if(road){
+                float fire=Smooth((rpm-360)/1130);
+                combustion+=dt*(fire>combustion?13:42)*(fire-combustion);
+                if(combustion<.00001f&&fire==0)combustion=0;
+                level=.365f+.17f*effort;
+            }
+            var winding=rotor.Read(dt,turn,phase,speed,Sat(speed/13500),Sat(load),load,air);
+            return sound*combustion+level*winding*(1-.23f*cabin);
+        }
+    }
+
     // Continuous crank and manifold state. Harmonics are in shaft orders,
     // with under-load induction noise and a short, lossy exhaust reflection.
     sealed class PowerVoice
@@ -15,24 +55,40 @@ namespace SimGT
         float red,engineTarget,open,scale,throttleFall,trim;
         public EngineOrders residual;
         RecordedMotor recorded;
-        public float induction=>recorded.active?recorded.inlet:0;
-        public float exhaustWave=>recorded.active?recorded.pipe:0;
+        ElectricVoice motor;
+        HybridSound assist;
+        bool integrated;
+        EngineState state;
+        float pitch,carry,release,last;
+        public float induction=>recorded.active?recorded.inlet*(integrated?assist.combustion:1):0;
+        public float exhaustWave=>recorded.active?recorded.pipe*(integrated?assist.combustion:1):0;
         int family,lastPulse=-1;
         float phaseRatio,record,imbalance,burn,pressureRise,casing,gate,variance,bright;
         float pipeTone,ringNoise,port,blast,cut;
         Resonator scavenging,headNoise,peripheralPort,velocityStack;
         float rotorFace,lowBeat,edgeRattle;
-        bool rotary,flat,vee,electric,highCam,hybrid,competition,large,american;
+        bool rotary,fourRotor,flat,vee,electric,highCam,hybrid,competition,large,american;
         Resonator intake,muffler,block,spool;
         const float Tau=2*PI;
         static float S(float p)=>Sin(p*Tau);
-        public void Set(Model model,int id,float speed,float pedal,float charge,float dt,int exhaust,int induction,bool fitted){
-            if(car!=id){
+        public void Set(Model model,int id,float dt,MotorDSP source){
+            var setup=new EngineState(model,source.doppler,source.redline,source.micAxis,source.speed,
+                                      source.turbo,source.turboStage,source.antiLag,source.built3S);
+            engineTarget=Clamp(source.rpm,model.Direct?0:645,34800);
+            open=Sat(source.throttle);boostTarget=Clamp(source.boost,-1,1.6f);
+            if(car!=id||state.built!=setup.built){
+                carry=last;release=car<0?0:1;
                 car=id;
-                recorded.Setup(residual?.field,model,id,0);
+                rpm=engineTarget;pitch=setup.pitch;load=open;boost=boostTarget;
+                phase=record=rotorFace=throttleFall=compressor=coast=cut=0;
+                recorded.Setup(residual?.field,model,id,0,setup.built);
+                if(model.Electric)motor.Setup(residual?.field,.125f);
+                integrated=model.eCVT||model.PrototypeERS;
+                if(integrated)assist.Setup(model,residual?.field);
                 string code=model.engine;
-                cyl=EngineOrders.Events(model);red=1f/model.limit;electric=model.Electric;
-                rotary=EngineOrders.TwinRotor(model);
+                cyl=EngineOrders.Events(model);electric=model.Electric;
+                fourRotor=EngineOrders.FourRotor(model);
+                rotary=fourRotor||EngineOrders.TwinRotor(model);
                 family=EngineOrders.Family(model);
                 phaseRatio=EngineOrders.Ratio(cyl,family);
                 lastPulse=-1;burn=pressureRise=casing=gate=0;
@@ -43,23 +99,29 @@ namespace SimGT
                 american=model.file=="Stingray"||model.file=="Mustang"||model.file=="FordGT";
                 large=american||model.file=="LeMans"||model.file=="GT1";
                 uneven=american?.348f:flat?.258f:cyl==5?.213f:rotary?.146f:vee?.185f:model.year<1987?.161f:.098f;
-                range=(model.file=="SVJ"?.72f:rotary?1.16f:large?1.02f:model.Competition?1.09f:1f);
+                range=(model.file=="SVJ"?.72f:fourRotor?1.053f:rotary?1.16f:large?1.02f:model.Competition?1.09f:1f);
                 float torque=Sat(model.peakTorque/630);
                 radiator=93+94*(1-torque)+(competition?26:0);
                 bottom=(model.drive==Drive.RR?65:78)+36*(1-torque);
                 throat=(large?322:rotary?716:flat?398:450)+205*(1-torque);
                 body=(model.drive==Drive.FR||model.drive==Drive.FF?.0059f:.0039f)+.0011f*torque;
                 trim=1f-.025f*Max(0,cyl-6);
-                bright=(rotary?1.26f:highCam?1.14f:american?.92f:model.year<1983?.82f:1);
+                bright=(fourRotor?1.08f:rotary?1.26f:highCam?1.14f:american?.92f:model.year<1983?.82f:1);
                 pipeTone=(rotary?1247:american?663:flat?778:vee?926:1035)+(1-torque)*141;
                 variance=model.year<1988?.33f:rotary?.245f:american?.26f:competition?.19f:.154f;
             }
-            engineTarget=Max(electric?0:645,speed);
-            open=Sat(pedal);boostTarget=Clamp(charge,-1,1.6f);turbo=fitted||model.Turbo?1:0;
-            pipeGain=Sat(exhaust/3f);inlet=Sat(induction/3f);
+            state=setup;recorded.Configure(state);
+            if(integrated)assist.Set(source.rotorSpeed,source.electrical);
+            red=1/state.limit;turbo=state.turbo?1:0;
+            pipeGain=Sat(source.exhaust/3f);inlet=Sat(source.intake/3f);
             taps=Limit((int)(body*(1-.18f*pipeGain)/dt+.5f),1,pipe.Length-1);
             scale=Min(.985f,dt*13423);
-            if(rpm==0)rpm=engineTarget;
+        }
+        float Blend(float sample,float dt){
+            // A replay subject change must not make a step in the output.
+            release*=1-dt*156;
+            if(release<.00001f)release=0;
+            return last=Lerp(sample,carry,release);
         }
         public float Step(float dt,float n,float grain,float inside){
             float old=load;
@@ -71,22 +133,13 @@ namespace SimGT
             jitter+=dt*148*(n-jitter);
             chaos+=dt*492*(grain-chaos);
             float wander=1+jitter*(.072f-.042f*rev)+chaos*.012f;
-            float turn=dt*hz*.5f*wander;
+            pitch+=dt*49*(state.pitch-pitch);
+            float turn=dt*hz*.5f*wander*pitch;
             phase+=turn;phase-=Floor(phase);
             breath+=scale*(n-breath);
             rattle+=dt*1817*(breath-rattle);
             float air=breath-rattle;
-            if(electric){
-                // Current-dependent stator and reduction gear orders, including
-                // regeneration. There is no stationary hum or exhaust on an EV.
-                float moving=Sat(rpm*.0014f);
-                float flux=Sat(Abs(boost)+load*.32f);
-                float meshing=S(phase*8+.035f*jitter);
-                float regen=Sat(-boost);
-                return moving*((.024f+.038f*flux)*(.72f*S(12*phase+.022f*meshing)+.29f*meshing
-                    +.17f*S(24*phase)*Sat(3-3*rev)+.24f*S(phase*2)+regen*.27f*S(6*phase))
-                    +(.024f+.018f*load)*air+.014f*chaos);
-            }
+            if(electric)return Blend(motor.Read(dt,turn,phase,rpm,rev,load,boost,air),dt);
             float crank=S(phase*2),cycle=S(phase);
             float order=phase*cyl+.048f*uneven*cycle+.016f*jitter;
             float fire=S(order);
@@ -101,7 +154,7 @@ namespace SimGT
             float mechanical=crank*.182f+cycle*.134f+bank*(.215f+uneven);
             if(american)mechanical+=.28f*S(phase*2+.076f*bank)+.17f*S(phase*5+.13f);
             else if(flat)mechanical+=.27f*S(phase*3+.036f*crank)+.18f*S(phase*(cyl-1));
-            else if(rotary)mechanical+=.196f*S(phase*6+.045f)+.133f*S(phase*10+.137f)*rev;
+            else if(rotary)mechanical+=.196f*S(phase*(cyl+2)+.045f)+.133f*S(phase*(2*cyl+2)+.137f)*rev;
             else if(cyl==5)mechanical+=.215f*S(phase*3)+.151f*S(phase*8+.134f);
             else if(vee||cyl>=8)mechanical+=.21f*S(phase*(cyl/2)+.102f*bank);
             // Per-firing amplitude and a finite valve opening give a
@@ -142,8 +195,8 @@ namespace SimGT
             float release=Max(0,old-load)*Sat(boost)*turbo;
             throttleFall=Min(1,throttleFall*(1-7*dt)+2.1f*release);
             compressor+=dt*9*(turbo*Sat(boost)-compressor);
-            blower+=dt*(431+rev*458+compressor*763);blower-=Floor(blower);
-            whistle=compressor*compressor*(.008f*S(blower+.031f*chaos)+.057f*air);
+            blower+=dt*pitch*(431+rev*458+compressor*(763-83*state.stage));blower-=Floor(blower);
+            whistle=compressor*compressor*(1+.21f*state.stage)*(.007f*S(blower+.031f*chaos)+.051f*air);
             float vent=spool.Band(n,Min(.53f,dt*PI*(766+693*throttleFall)),.83f);
             whistle+=throttleFall*(.13f*vent+.074f*air)*(recorded.active?.231f:1);
             if(hybrid)whistle+=.009f*load*S(phase*12);
@@ -170,8 +223,8 @@ namespace SimGT
                 +click*pressureRise*(.147f+.161f*bark)+.061f*(slap-blast)
                 +.38f*ringNoise*(port+.34f*edge)*(.52f+load);
             float textureGain=detail*(.153f+.33f*load+.081f*pipeGain+.077f*cam+.044f*boost);
-            // Two rotors produce four exhaust events per two shaft
-            // revolutions. The three chamber faces return more slowly.
+            // Each rotor contributes two events per two shaft revolutions.
+            // The three chamber faces return more slowly.
             // Port opening is sharp, with a broader, raspier release.
             float signature=0;
             if(rotary){
@@ -184,7 +237,14 @@ namespace SimGT
                 float rasp=S(2*order+.24f+.093f*face+.2f*chaos)+.39f*S(3*order+.192f*bank);
                 signature=portTone*(.22f+.22f*load)+.076f*rasp*(.47f+load*rev)
                     +(.5f+.5f*load)*(1-rev)*(.061f*face+.49f*(rumble-lowBeat)*edge);
-                textureGain*=.51f;
+                if(fourRotor){
+                    // Avoid imposing a V8 residual on the four-rotor note.
+                    // Favour the tuned intake as the ports open at high revs.
+                    float stack=velocityStack.Band(opening+flow*.14f,
+                        Min(.72f,dt*PI*(1120+rev*669)),.47f);
+                    signature=signature*.78f+stack*bark*(.13f+.21f*rev);
+                    textureGain*=.19f;
+                }else textureGain*=.51f;
             }else if(highCam){
                 float horn=velocityStack.Band(pressure+.62f*air,dt*PI*(635+rev*398),.346f);
                 edgeRattle+=dt*1426*(chaos-edgeRattle);
@@ -203,7 +263,8 @@ namespace SimGT
             head+=Min(.97f,dt*5157)*(sound-head);
             tail+=Min(.97f,dt*1852)*(head-tail);
             float cab=Lerp(sound,.249f*sound+.484f*head+.316f*tail,inside);
-            return cab/(1+.89f*Abs(cab))+whistle*(1-.49f*inside);
+            float result=cab/(1+.89f*Abs(cab))+whistle*(1-.49f*inside);
+            return Blend(integrated?assist.Mix(result,dt,rpm,pitch,air,inside):result,dt);
         }
 
     }

@@ -102,8 +102,9 @@ namespace SimGT
             compound=Compound.All[(int)car.tyre];
             weight=car.Mass;
             float pressure=213+314.325f*(compound.ideal-25)*.00235f;
-            float air=.6125f*(1-.24f*car.draft)/weight;
-            aero=air*spec.clA;drag=air*spec.cdA;
+            float air=.6125f/weight;
+            aero=air*Wake.Load(car.draft)*spec.clA;
+            drag=air*Wake.Drag(car.draft)*spec.cdA;
             var setup=spec.setup;
             for(int i=0;i<4;i++){
                 var w=car.wheels[i];

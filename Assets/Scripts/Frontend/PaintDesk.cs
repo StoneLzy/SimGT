@@ -8,7 +8,8 @@ namespace SimGT
     public sealed partial class ClubGame
     {
         enum Desk{None,Mix,Layers,Add,Letters,Library,Code}
-        Desk desk;
+        Desk desk,libraryFrom;
+        bool libraryFlat;
         static readonly string[] TintZone={"车身","辅助色","轮圈","卡钳","机盖","车顶"};
         static readonly string[] InkDisplay={"HSV","RGB"};
         int inkZone,inkSource=-1,hue,saturation,brightness,colourSpace;
@@ -26,6 +27,10 @@ namespace SimGT
                 // A swatch or a pad often sits over a different finish on
                 // the parent page. Hover must resume with a new movement.
                 paintReturning=true;paintReturnPoint=controls.pointer;
+            }
+            if(target==Desk.Library){
+                libraryFrom=desk==Desk.Add||desk==Desk.Layers?desk:Desk.None;
+                libraryFlat=flatSheet;flatSheet=false;
             }
             desk=target;inkSource=-1;lastPreview=suggestion=null;inputEntry=Time.frameCount;
             if(!Mixing)inkDraft=null;
@@ -95,7 +100,14 @@ namespace SimGT
         }
         void BackDesk(){
             if(desk==Desk.Code)DeskChange(Desk.Mix);
-            else if(desk==Desk.Letters||desk==Desk.Add||desk==Desk.Mix&&inkZone==6)DeskChange(Desk.Layers);
+            else if(desk==Desk.Library){
+                flatSheet=libraryFlat;
+                DeskChange(libraryFrom==Desk.Layers&&bench.Edit.Layers==0?Desk.Add:libraryFrom);
+            }
+            // With an empty design there is no layer list to go back to.
+            // The list itself opens Add immediately when it has no rows.
+            else if((desk==Desk.Letters||desk==Desk.Add||desk==Desk.Mix&&inkZone==6)&&bench.Edit.Layers>0)
+                DeskChange(Desk.Layers);
             else DeskChange(Desk.None);
         }
         static int WebColour(Color c){
@@ -127,7 +139,7 @@ namespace SimGT
             Image(fadeRight,x,y,w,h,Color.white);
             Image(fadeUp,x,y,w,h,Color.black);
             Border(x,y,w,h,Snow(.245f));
-            Image(hueRail,x,y+h+gap,w,20,Color.white);
+            Photo(hueRail,x,y+h+gap,w,20,Color.white);
             bool change=false;
             var m=controls.pointer;
             if(!controls.withPad){
@@ -234,11 +246,13 @@ namespace SimGT
                 if(code)PasteHex();else typeBuffer=Mark.Caption((NameClipboard??"").Trim());
             }
             if(code){
-                Word("支持键盘输入或粘贴六位色值，按回车预览",Bed,912,19,cloud);
+                if(controls.withPad)KeyHint(Bed,907,"A","输入字符或确定选项");
+                else Word("支持键盘输入或粘贴六位色值，按回车预览",Bed,912,19,cloud);
                 if(typeBuffer.Length==6)Panel(584,321,69,46,13,VFX.Hex(int.Parse(typeBuffer,NumberStyles.HexNumber,CultureInfo.InvariantCulture)));
             }
-            if(Button(Bed,818,262,50,"取消",false,true,19)){BackDesk();return;}
-            if(Button(346,818,326,50,code?"预览颜色":"应用",true,code?typeBuffer.Length==6:!string.IsNullOrWhiteSpace(typeBuffer),19)){
+            if(Button(Bed,818,262,50,"取消",false,true,19,BackKey)){BackDesk();return;}
+            if(Button(346,818,326,50,code?"预览颜色":"应用",true,code?typeBuffer.Length==6:!string.IsNullOrWhiteSpace(typeBuffer),19,
+                code&&!controls.withPad?"ENTER":null)){
                 if(code){SetHex();return;}
                 else a.marks[markIndex].text=typeBuffer.Trim();
                 BackDesk();

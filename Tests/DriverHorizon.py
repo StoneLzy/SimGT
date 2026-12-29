@@ -15,7 +15,8 @@ import numpy as np
 from embreex import rtcore_scene
 from embreex.mesh_construction import TriangleMesh
 
-from MixedForest import species,root,sites
+from MixedForest import species,root
+from circuitlight import sites,site_meshes
 from broadcast import folder
 
 NAMES=['sky','canopy','terrain','ranges','bank','stand','city','other','water']
@@ -49,13 +50,19 @@ def trunks(p,coord,tint,code,crowns,label):
     return np.concatenate([first,second]).reshape(-1,3,3)
 
 
-def kind(label,surface):
+def kind(label,surface,eifel=False):
     s=label.lower()
     if surface in ('Mark','Mesh','CanopyAO','Light','LampGlass','Uniform','Flag','Lattice','Crowd','MetroPanel'):return None
     if surface in ('Strait','Water'):return 'water'
     if surface=='Ranges':return 'ranges'
     if surface in ('Field','Paddock','Asphalt','Gravel','Escarpment','SafetySurface','Kerb'):return 'terrain'
     if surface in ('Branch','Wood','Grove') or 'palms' in s:return 'canopy'
+    if eifel:
+        if 'steel upright' in s:return 'bank'
+        if 'country lanes' in s:return 'terrain'
+        if any(t in s for t in ('tribuene','tribüne','terrasse ','boxengasse','fahrerlager',
+            'rennleitung','zeitnahme','pressehaus','observation deck','open back straight stand')):return 'stand'
+        if any(t in s for t in ('villages •','nürburg •','boulevard','hillside bridge','eifel crossing')):return 'city'
     if surface in ('CityWall','CurtainWall','Landmark') or any(t in s for t in (
         'hotel','ward ','apartment','residential','office','tunnel','interchange','rail corridor','viaduct')):return 'city'
     if any(t in s for t in ('stadium','stands','stand ','grandstand','pavilion','suite','roof','canopy','terrace',
@@ -67,9 +74,12 @@ def kind(label,surface):
 
 def geometry(code,crowns,surrounds):
     groups=[];limits=[];ids=[]
-    model=sites[code][0]
+    # The layout order follows Tracks.Code and Scenery's mask bits, not
+    # circuitlight's ordering of physical sites.
+    route={'NN':1,'NG':2,'NE':4}.get(code)
     dtype=np.dtype([('position','<f4',3),('normal','<f4',3),('tint','u1',4),('uv','<f4',2)])
-    models=[model,code+'Surrounds'] if surrounds else [model]
+    models=site_meshes(code)
+    if not surrounds:models=models[:1]
     for model in models:
         with (root/'Assets/Resources/Models'/(model+'.sgmesh')).open('rb') as f:
             def read(fmt):return struct.unpack('<'+fmt,f.read(struct.calcsize('<'+fmt)))
@@ -78,7 +88,11 @@ def geometry(code,crowns,surrounds):
             for _ in range(read('i')[0]):
                 label,surface=word(),word()
                 x,y,z,n,m=read('fffii')
-                category=kind(label,surface)
+                category=kind(label,surface,route is not None)
+                if route and label.startswith('@'):
+                    mask=int(label[1])
+                    assert 1<=mask<=7,label
+                    if not mask & route:category=None
                 if category is None:
                     f.seek(n*36+m*12,1)
                     continue

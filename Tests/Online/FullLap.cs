@@ -7,7 +7,7 @@ static partial class Loopback
 {
     // Drive a full lap without moving the cars to a checkpoint. Each pilot
     // reads only its own locally rendered session, including network latency.
-    static void FullLap(int port,int bots=0){
+    static void FullLap(int port,int bots=0,bool noContact=false){
         byte[] Track(string part)=>File.ReadAllBytes("Assets/Resources/Courses/TC"+part+".bytes");
         var road=new Road(Track(""),"TC",Track("Drain"),Track("Space"));
         int[] models={5,55,2,1};
@@ -27,7 +27,7 @@ static partial class Loopback
             for(int i=0;i<4;i++){
                 var room=rooms[i]=new LanRoom();
                 room.Open(i==0?null:"127.0.0.1",port,Tracks.Count,0,1,Sky.Day,DayPart.Noon,
-                    "车手 "+i,Setup.Factory(models[i]),new Assists(),now,bots,3);
+                    "车手 "+i,Setup.Factory(models[i]),noContact?Instructor.Controls:new Assists(),now,bots,3,noContact:i==0&&noContact);
                 Require(room.Active,room.Status);
             }
             var host=rooms[0];
@@ -41,6 +41,7 @@ static partial class Loopback
                 var race=views[i]=new Session(road,room.Tune(room.Slot),room.Aid(room.Slot),
                     Discipline.Sprint,room.Weather,room.Laps,room.Difficulty,entries:room.Total,driverName:room.Name(room.Slot));
                 race.PlaceDrivers(room);
+                Require(race.noContact==noContact,"wrong contact rule");
                 room.Ready(now);
             }
             var live=views[0];
@@ -57,7 +58,15 @@ static partial class Loopback
             for(int frame=0;frame<180*60;frame++){
                 for(int i=0;i<4;i++){
                     var p=views[i].player;
-                    inputs[i]=p.done?default:p.ai.Race(dt,p,views[i].field);
+                    inputs[i]=p.done?default:p.ai.Race(dt,p,views[i].field,views[i].noContact);
+                    if(noContact){
+                        // The server never accepts autoDriver from guests. Match the
+                        // instructor's stick curve so both ends drive the same controls.
+                        float rack=inputs[i].steer,x=rack;
+                        for(int j=0;j<4;j++)x-=(x*(.63f+.37f*x*x)-rack)/(.63f+1.11f*x*x);
+                        inputs[i].steer=x;inputs[i].autoDriver=false;
+                        inputs[i].directBrake=inputs[i].directThrottle=true;
+                    }
                     if(i!=0)rooms[i].Submit(inputs[i],p.lowBeam,false,now);
                 }
                 Poll();
@@ -76,6 +85,7 @@ static partial class Loopback
             foreach(var p in live.field){
                 Console.WriteLine($"TC {p.name} {p.car.spec.model.file} P{p.rank} {p.finish:F3}s, {p.completed} lap");
                 Require(p.done&&p.completed==1&&p.finish>30&&p.finish<180,"invalid finish");
+                if(noContact)Require(p.contacts==0&&p.resets==0&&p.car.wallHits==0,"contact, reset or barrier");
                 ranks|=1<<p.rank;
             }
             Require(ranks==(2<<host.Total)-2,"duplicate positions");
@@ -90,7 +100,7 @@ static partial class Loopback
                         local.completed==original.completed,"finish mismatch "+i+"/"+j);
                 }
             }
-            Console.WriteLine($"LAN 4+{bots} full lap passed, all four scoreboards match, max {host.LargestPacket} bytes");
+            Console.WriteLine($"LAN 4+{bots} noContact={noContact} full lap passed, all four scoreboards match, max {host.LargestPacket} bytes");
         }finally{foreach(var room in rooms)room?.Dispose();}
     }
 }

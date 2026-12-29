@@ -67,7 +67,7 @@ namespace SimGT
             t.toeF=turns||shortRun?-6:top?0:-3;
             t.toeR=rear?12:traction?5:8;
             t.lsd=Limit(t.lsd+(shortRun?12:turns||loose?8:stance?0:4),0,78);
-            if(m.drive==Drive.AWD&&!m.hasKers&&(turns||loose)){
+            if(m.drive==Drive.AWD&&!m.ElectricFront&&(turns||loose)){
                 t.centre=1;t.driveSplit=loose?48:35;
             }
             if(arch>0&&traction)t.sectionF=Math.Min(t.MaxSection(true),t.sectionF+5);

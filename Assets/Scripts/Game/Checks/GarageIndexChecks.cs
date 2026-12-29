@@ -17,7 +17,13 @@ namespace SimGT
             ChangeCar(2);collectionMode=1;Change(Page.Garage,3);
             yield return Expose("Garage",42);
             yield return DialogClick(1685,135);
-            Verify(InGarageIndex&&CasePages>2&&caseRows.Count==pilot.slots.Length,"overview opens at all VINs");
+            int expected=0;
+            for(int row=0;row<pilot.slots.Length;row++){
+                bool listed=!Model.All[pilot.ChassisOf(row)].TunerOnly||pilot.Owned(row);
+                if(listed)expected++;
+                Verify(caseRows.Contains(row)==listed,"garage eligibility for VIN row "+row);
+            }
+            Verify(InGarageIndex&&CasePages>2&&caseRows.Count==expected,"overview contains each available VIN exactly once");
             if(!InGarageIndex)yield break;
             yield return Expose("Index",14);
             int first=casePage;
@@ -39,10 +45,10 @@ namespace SimGT
             foreach(var manufacturer in caseMakes){
                 int cell=MarqueOf(manufacturer.title);
                 if(cell<0)continue;
-                Verify(cell<16&&(found&(1<<cell))==0,"distinct maker badge "+manufacturer.title);
+                Verify(cell<=16&&(found&(1<<cell))==0,"distinct maker badge "+manufacturer.title);
                 found|=1<<cell;
             }
-            Verify(found==0xffff,"all sixteen existing badges in garage");
+            Verify(found==0x1ffff&&MarqueOf("MITSUBISHI")==16,"sixteen atlas badges plus the IX MR badge");
             int n=1+caseMakes.FindIndex(b=>b.title=="NISSAN");
             yield return DialogClick(247+356.6f*(n%5),281+151*(n/5));
             Verify(caseMake?.title=="NISSAN"&&caseRows.Contains(2)&&caseRows.Contains(custom),"Nissan filter includes independent VINs");

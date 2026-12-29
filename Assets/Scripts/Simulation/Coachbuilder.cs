@@ -84,6 +84,17 @@ namespace SimGT
             "GT3RS"    =>new(CircuitRoom,"北环试车日","松针绿双层翼与淡金轮圈，高速弯强化后轴稳定性",Circuit,1,0,2,12,1,-13,102,0x165549,0xe5b656,0xb69357,49,92),
             "M3Comp"   =>new(Pass,"蓝岭公路","淡紫蓝双腰线配碳黑车顶，双涡轮偏重中段响应",Bend,2,1,1,14,2,-29,106,0x606ac3,0xdeebb9,0x444651,68,80),
             "SLS"      =>new(Classic,"银翼巡游","冰银车身配红色细线与复古圆形车号，保留自吸八缸",Bend,1,0,1,12,1,-21,103,0xb5c2c9,0xb6272e,0x454b51,68,71),
+            "Mazda787B"=>new(CircuitRoom,"四转子长夜","炭灰底与明橙鼻翼，长挡传动与耐久硬胎",Long,0,0,0,0,0,-4,96,0x232a33,0xf26c17,0xb09d75,24,55),
+            "Ferrari499P"=>new(CircuitRoom,"山谷红线","深红主色与浅金翼面，高速弯强化前部下压力",Circuit,0,0,0,0,0,-8,104,0x8a101b,0xe7c575,0xb0aeaa,18,50),
+            "Porsche963"=>new(CircuitRoom,"南堤晨雾","冰蓝底与深蓝短条，后轴牵引与长程制动设定",Long,0,0,0,0,0,-4,95,0x91bfcf,0x082e47,0x405256,40,5),
+            "Z432"=>new(Classic,"橙色直六","橙色车身配黑机盖与双腰线，保留六缸的高转特性",Bend,2,0,0,4,1,-19,109,0xf28a2a,0x22252a,0x565350,8,32),
+            "Z240"=>new(Classic,"港湾青蓝","午夜蓝宽轮眉与淡金轮圈，白色门号和低位细线",Sprint,2,0,0,11,0,-20,104,0x103358,0xebdeae,0xb3915b,30,24),
+            "AZ1"=>new(Pass,"小翼夜行","白色车顶与红色腰线，改善轻量中置车的重心转移",Bend,1,1,1,4,1,-12,105,0xeff1e9,0xcc1832,0x292f3c,13,1),
+            "Prius"=>new(City,"湖蓝通勤","细密银色轮圈配双蓝腰线，降低车高并改善横向支撑",Street,1,0,0,5,0,-21,102,0xe8ece5,0x216681,0x969da4,24,30),
+            "Evo3"     =>new(Classic,"雪原三号","白底绯红车侧与白色多辐轮圈，短终传配等比分配四驱",Rally,1,1,0,4,0,10,106,0xf0eee5,0xb72521,0xeeefef,8,3),
+            "Evo9"     =>new(Pass,"榛名九号","琥珀黄与熏黑轮圈，密齿六挡和提前介入的增压",Bend,2,1,0,12,1,-22,105,0xf7ae18,0x262a33,0x454650,33,9),
+            "EvoX"     =>new(City,"最后一程","深红珍珠漆与黑色车顶，五挡长终传保留公路巡航能力",Street,2,1,0,0,0,-16,96,0x991f22,0xb6b8ba,0x504e4e,62,10),
+            "Evo9Wide" =>new(CircuitRoom,"筑波宽体","专属宽体车壳、深唇轮圈与加宽后轮距，强化增压与散热",Sprint,3,3,0,0,0,-9,96,0x11546e,0x98e7d0,0xb6bcc1,68,91),
             "GRSupra"  =>new(Pass,"箱根拂晓","钛银车身配绯红双线，八挡街车为山路出弯调校增压",Bend,2,1,1,12,1,-28,106,0xbec4c9,0xc61631,0x45484f,56,90),
             "AMGGT16"  =>new(City,"黑森林夜行","深青金属漆配暖金腰线，拉长七挡降低巡航转速",Street,2,1,0,11,1,-22,99,0x103b3b,0xd4ad70,0x947857,60,16),
             _=>throw new ArgumentOutOfRangeException(nameof(key),key,"No coachbuilt specification")
@@ -93,6 +104,32 @@ namespace SimGT
         public static string Detail(int car)=>For(Model.All[car].file).detail;
         public static string Collection(int car)=>For(Model.All[car].file).group;
 
+        public static bool HasAttack(int car)=>Model.All[car].file=="Altezza";
+        public const string AttackGroup=CircuitRoom;
+        public const string AttackName="咬地鲨";
+        public const string AttackDetail="锻造 3S 高增压套件，长一挡与加宽后胎改善出弯牵引";
+        public static Setup Attack(int car){
+            if(!HasAttack(car))throw new ArgumentException("SXE10 required",nameof(car));
+            var t=new Suggestion(AttackName,AttackDetail,Sprint,3,3,2,11,3,-28,87,3,1).Assemble(car);
+            t.forged3S=true;t.turboBand=2;t.cooling=3;t.antiLag=1;
+            t.gear1=83;t.gear2=94;t.gear3=101;t.gear4=97;t.gear5=93;t.gear6=86;
+            t.tyre=(int)Tyre.RaceMedium;t.sectionF=45;t.sectionR=65;t.seatR=-2;
+            t.camberF=25;t.camberR=18;t.toeF=-3;t.toeR=14;t.bias=66;t.pads=2;
+            t.downforce=84;t.frontAero=42;t.lsd=40;t.driveLock=10;t.coastLock=-9;t.clutchLsd=1;
+            t.springF=132;t.springR=123;t.barR=-6;t.reboundR=7;t.response=41;
+            t.number=70;t.enamel=0x17354f+1;t.pearl=0xb8e1ee+1;t.alloy=0xc5cbd0+1;
+            t.finish=1;t.flake=56;t.clear=4;t.caliper=0xff683d+1;t.canopy=0x101c28+1;
+            void Side(Stencil shape,int rgb,int x,int y,int w,int h,int angle=0,string label=""){
+                t.AddMark(new Mark{side=(int)PlaneSide.Left,pair=true,shape=(int)shape,
+                    x=x,y=y,w=w,h=h,angle=angle,rgb=rgb,alpha=100,text=label});
+            }
+            Side(Wedge,0x528395,140,-154,690,153,9);
+            Side(Band,0xbae9f5,130,-191,720,10,8);
+            Side(Band,0xfd693a,130,-206,720,5,8);
+            Side(Plate,White,-47,-63,97,210,0,"70");
+            Side(Stencil.Type,White,113,-93,174,35,0,"SXE10");
+            t.NormaliseSpec();return t;
+        }
         public static Setup Make(int car){
             var model=Model.All[car];var edition=For(model.file);
             var t=edition.recipe.Assemble(car);
@@ -360,6 +397,54 @@ namespace SimGT
                     Top(a,129,302,24,345);Top(Ink,147,302,6,345);
                     Line(a,-252,13,0,419,-12);Line(Ink,-270,5,0,419,-12);
                     Roundel(Cream,Ink,-35,-42,79);break;
+                case "Mazda787B":
+                    t.cooling=2;t.reboundR=3;t.downforce=42;
+                    Top(a,217,262,19,415,9);Top(White,230,266,4,415,9);
+                    Line(a,-220,12,2,403,137);break;
+                case "Ferrari499P":
+                    t.cooling=2;t.frontAero=14;t.downforce=67;t.toeR=11;
+                    Top(a,-256,323,17,268,-13);Top(White,-270,325,5,268,-13);
+                    Line(a,-229,11,4,445,-72);break;
+                case "Porsche963":
+                    t.cooling=2;t.downforce=45;t.coastLock=-5;t.bumpR=-4;
+                    Top(a,234,283,48,345,8);Top(White,201,283,7,345,8);
+                    Line(a,-265,13,-4,573,11);break;
+                case "Z432":
+                    Hood(Ink);Kit(1,1,1);t.lsd=32;t.caliper=Coal+1;
+                    Line(a,-176,28);Line(a,-144,6);
+                    Roundel(Cream,Ink,-37,-40,99);break;
+                case "Z240":
+                    Kit(1,1,1);t.lsd=36;t.cooling=1;t.toeR=12;
+                    Line(a,-237,12);Line(White,-252,4);
+                    Roundel(White,Ink,-38,-41,110);break;
+                case "AZ1":
+                    Kit(1,1,1);t.lsd=23;t.turboBand=1;t.cooling=1;Roof(White);
+                    Line(a,-198,28,-4,797,-32);Line(Ink,-219,6,-4,797,-32);
+                    Top(a,188,277,36,263,-5);Top(Ink,214,277,7,263,-5);break;
+                case "Prius":
+                    Kit(1,1,1);t.lsd=14;t.caliper=Steel+1;
+                    Line(a,-219,23,5,843,-26);Line(0x70babf,-192,8,5,843,-26);
+                    Top(a,-259,317,12,291,7);break;
+                case "Evo3":
+                    t.centre=1;t.driveSplit=50;t.turboBand=1;t.cooling=2;t.antiLag=1;
+                    Panel(Wedge,a,135,-98,715,207,10);Line(Ink,-201,16,10,638,137);
+                    Roundel(White,Ink,-55,-63,95);Top(a,-212,278,41,298,12);break;
+                case "Evo9":
+                    Kit(1,1,1);t.centre=1;t.driveSplit=41;t.turboBand=1;t.cooling=2;t.frontLock=-8;t.lsd=38;
+                    Roof(Ink);Line(a,-212,20,1,647,-5);Line(White,-230,5,1,647,-5);
+                    Panel(Band,a,-292,-135,28,122,-17);break;
+                case "EvoX":
+                    Kit(1,1,1);t.centre=1;t.driveSplit=44;t.cooling=2;t.turboBand=1;
+                    Roof(Ink);Line(a,-197,9,2,675,-17);Line(Coal,-214,13,2,675,-17);
+                    Top(a,217,288,10,230,-7);break;
+                case "Evo9Wide":
+                    // This car already carries the artist's flares, splitter,
+                    // skirts and diffuser. Do not stack a procedural kit on it.
+                    Kit(0,0,0);t.centre=1;t.driveSplit=38;t.turboBand=2;t.cooling=3;
+                    t.tyre=(int)Tyre.RaceMedium;t.brakes=3;t.camberF=24;t.camberR=21;t.toeR=13;t.lsd=44;
+                    Roof(Ink);Line(a,-197,17,2,522,-15);Line(White,-215,5,2,522,-15);
+                    Top(a,-217,298,25,305,7);Top(White,-196,299,6,305,7);
+                    Tag(White,Ink,-47,-62,107,213);break;
                 case "GRSupra":
                     Kit(1,1,2);t.cooling=2;t.turboBand=1;t.toeR=12;t.lsd=39;t.caliper=a+1;
                     Roof(Ink);Top(a,248,321,24,348,-6);Top(Ink,225,321,6,348,-6);

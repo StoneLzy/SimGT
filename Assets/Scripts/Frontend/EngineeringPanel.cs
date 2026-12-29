@@ -67,12 +67,12 @@ namespace SimGT
                     Adjust(ref a.coastLock,"减速锁止",-60,80,lockable);
                     if(Current.drive==Drive.AWD){
                         Adjust(ref a.frontLock,"前轴锁止修正",-60,100,lockable);
-                        Choice(ref a.centre,Current.hasKers?"混动前轴":"四驱控制",Current.hasKers?Deployment:Centres);
+                        Choice(ref a.centre,Current.ElectricFront?"混动前轴":"四驱控制",Current.ElectricFront?Deployment:Centres);
                         if(a.centre==0)Dial(ref a.response,"前轴介入强度",y,0,100," %",null,true,h);
-                        else Dial(ref a.driveSplit,Current.hasKers?"前轴电驱上限":"前轴扭矩分配",y,5,75," %",null,true,h);
+                        else Dial(ref a.driveSplit,Current.ElectricFront?"前轴电驱上限":"前轴扭矩分配",y,5,75," %",null,true,h);
                     }else{
                         Word(Current.drive==Drive.FF?"前轴驱动":"后轴驱动",Bed+4,625,18,cloud);
-                        Word("收油和降挡影响减速锁止。较高预紧力会更早限制轮速差。",Bed+4,669,18.2f,pearl);
+                        Word(Current.eCVT?"松油时前桥回收动能，较高预紧力会更早限制轮速差。":"收油和降挡影响减速锁止。较高预紧力会更早限制轮速差。",Bed+4,669,18.2f,pearl);
                     }
                     help=lockable?"提高锁止可减少内侧轮空转，但可能影响入弯。":"限滑强度为零，左右车轮可以自由差速。";
                     break;

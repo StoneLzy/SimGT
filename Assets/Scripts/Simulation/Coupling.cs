@@ -16,7 +16,7 @@ namespace SimGT
         }
         public void Advance(Vehicle v,float dt){
             Spec s=v.spec;
-            if(s.model.drive!=Drive.AWD||s.model.hasKers||s.setup.centre==1)return;
+            if(s.model.drive!=Drive.AWD||s.model.ElectricFront||s.setup.centre==1)return;
             var w=v.wheels;
             bool modern=s.setup.car==5||s.model.file=="SVJ";
             float speed=Abs(v.vf);
@@ -76,7 +76,7 @@ namespace SimGT
         // sum to the gearbox output. Damping can only remove relative work.
         public void Deliver(Spec spec,float output,float frontOmega,float rearOmega){
             float bias=output*pressure;
-            if(!spec.model.hasKers&&spec.model.drive==Drive.AWD&&spec.setup.centre==0){
+            if(!spec.model.ElectricFront&&spec.model.drive==Drive.AWD&&spec.setup.centre==0){
                 float bound=Min(.105f,pressure)*Abs(output);
                 float drag=Clamp((rearOmega-frontOmega)*19f,-bound,bound);
                 bias=Clamp(bias+drag,Min(0,output*.5f),Max(0,output*.5f));

@@ -47,12 +47,14 @@ namespace SimGT
         readonly Road road;
         readonly float[] line,curve,step,cap;
         readonly int n;
+        readonly Coaching coaching;
         readonly float wet,output,launch,fast,touring;
         float friction,check,throttle,brake;
-        float cautionAt,cautionSpeed;
+        float cautionAt,cautionSpeed,previousAt,previousSpeed;
 
-        public ProDriver(Vehicle car)
+        public ProDriver(Vehicle car,Coaching coaching=default)
         {
+            this.coaching=coaching;
             v=car;road=v.road;n=road.length;
             launch=v.s;wet=Sat(.66f*v.rain+.34f*v.flood);
             output=v.spec.hp/v.Mass;
@@ -65,6 +67,20 @@ namespace SimGT
                 var p=road.nodes[i];
                 float edge=p.width-1.035f-margin;
                 float dry=road.ProLine[i];
+                var lesson=coaching.task;
+                if(lesson!=null){
+                    // Blend the long racing arc with the lesson's marked
+                    // path. Meet a car staged on the road's usual line
+                    // without making an abrupt lateral step at GO.
+                    float w=coaching.route;
+                    if(!lesson.Lap)w*=Smooth((i-launch)/Clamp(v.Speed*1.41f,24,66));
+                    dry=Lerp(p.line,dry,w);
+                    foreach(int gate in lesson.gates){
+                        float span=1-Smooth((Abs(i-gate)-4)/48f);
+                        dry=Lerp(dry,p.line,span*.84f);
+                    }
+                    edge+=.18f;
+                }
                 line[i]=Clamp(dry,-edge,edge);
                 q[i]=p.Point(line[i]);
             }
@@ -95,10 +111,24 @@ namespace SimGT
         // For an extreme tune, a previously missed exit can be rehearsed
         // with a local speed constraint. Replan both approach and departure
         // so a retry still uses the same pedal and steering controller.
-        public void EarlierLift(float station,float speed)
+        public void EarlierLift(float station,float speed,float priorStation,float priorSpeed)
         {
+            previousAt=road.Wrap(priorStation);previousSpeed=priorSpeed;
             cautionAt=road.Wrap(station);cautionSpeed=speed;
+            // Overlapping windows, including across the line, are one
+            // hazard. Keep the newest correction without multiplying a cap.
+            float gap=Abs(previousAt-cautionAt);
+            if(Min(gap,n-gap)<=112+46)previousSpeed=0;
             Build(Pace.Estimate(v));
+        }
+        void Constrain(float station,float speed)
+        {
+            if(speed<=0)return;
+            for(int j=-112;j<=46;j++){
+                int i=road.Index((int)station+j);
+                float w=Smooth((j+112)/59f)*Smooth((46-j)/40f);
+                cap[i]=Lerp(cap[i],Min(speed,.884f*cap[i]),w);
+            }
         }
         void Build(float mu)
         {
@@ -110,6 +140,7 @@ namespace SimGT
             float supported=v.spec.setup.tyre==(int)Tyre.Rain&&v.spec.model.Competition
                 ?cautious*fast*Smooth((v.spec.clA*1000/v.Mass-.71f)/.59f):0;
             float lateral=mu*(.808f-.094f*cautious-.043f*fast+.048f*touring*cautious+.034f*supported);
+            if(coaching.task!=null)lateral*=coaching.lateral;
             float downforce=.535f*v.spec.clA/v.Mass*(1-.069f*fast);
             float top=Min(105,v.spec.SpeedInGear(v.spec.model.Gears,v.spec.limit*.98f));
             float brakes=v.spec.braking/(v.Mass*v.spec.model.radius);
@@ -120,13 +151,8 @@ namespace SimGT
                 float k=Abs(curve[i])*Max(.21f,1-lateral*camber)+lateral*(Min(.006f,crown)*.71f-downforce);
                 cap[i]=Min(top,Sqrt(Max(1,G*(lateral+camber))/Max(.00055f,k)));
             }
-            if(cautionSpeed>0){
-                for(int j=-112;j<=46;j++){
-                    int i=road.Index((int)cautionAt+j);
-                    float w=Smooth((j+112)/59f)*Smooth((46-j)/40f);
-                    cap[i]=Lerp(cap[i],Min(cautionSpeed,.884f*cap[i]),w);
-                }
-            }
+            Constrain(previousAt,previousSpeed);
+            Constrain(cautionAt,cautionSpeed);
             // Backwards max deceleration pass using the remaining friction
             // ellipse, distance along the desired path and actual downhill.
             for(int j=n*2-1;j>=0;j--){
@@ -139,6 +165,7 @@ namespace SimGT
                 float reserve=Sat(Abs(curve[road.Index(i+(int)(cap[next]*.318f))])*v2/(load*lateral));
                 float used=Sat(Max(lateralDemand/(load*lateral),reserve*.829f));
                 float ability=Min(brakes*.91f,mu*load*(.735f-.098f*cautious-.041f*fast+.045f*touring*cautious+.025f*supported));
+                if(coaching.task!=null)ability=Min(brakes*.975f,ability*coaching.braking);
                 float decel=Max(.733f,ability*Sqrt(Max(.022f,1-used*used))*(1-.123f*used)+p.grade*G+v2*.52f*v.spec.cdA/v.Mass);
                 cap[i]=Min(cap[i],Sqrt(v2+2*step[i]*decel));
             }
@@ -176,6 +203,16 @@ namespace SimGT
             wheel+=Clamp(slip,-.3f,.3f)*(.375f-.162f*carry);
             float rear=Atan2(v.vr-v.yawRate*v.spec.rear,Max(6,speed));
             float instability=Smooth((Abs(rear)-.04f)/.069f);
+            // On a wet-to-dry retry, worn wets can hunt on a fast
+            // straight before the normal rear-slip threshold trips.
+            // Blend in the same damping as the tread approaches its wear knee.
+            if(cautionSpeed>0&&speed>23f&&v.Wear>.5f){
+                var tyre=Compound.All[(int)v.tyre];
+                if(tyre.rain){
+                    float heat=Smooth((v.Temp-tyre.High)/tyre.window);
+                    instability=Max(instability,heat*Smooth((v.Wear-.5f)/.15f)*Smooth((speed-23f)/15f));
+                }
+            }
             wheel+=instability*(rear*.46f+.032f*(yaw-v.yawRate));
             wheel-=Clamp(error,-2.5f,2.5f)*(.0041f+.0038f*fast)*(1-.79f*carry);
             return Clamp(wheel/(34*Rad),-1,1);
@@ -214,6 +251,7 @@ namespace SimGT
             float unwind=Smooth((slip-.027f)/.065f);
             float transfer=Sqrt(Max(.023f,1-1.15f*load*load));
             float maxBrake=Min(Min(.955f,.74f*pressure),(.751f-.068f*wet+.055f*touring*wet)*friction*pressure*G/torque)*transfer*(1-.31f*unwind);
+            if(coaching.task!=null)maxBrake=Min(1,maxBrake*coaching.braking);
             deceleration=Min(deceleration,maxBrake);
             float limit=Min(1,.117f+room*(1.22f-.37f*wet));
             // Predict outside drift against the route tangent. Hold off
