@@ -29,7 +29,7 @@ void academyPanel(){
             float y=351+j*69;if(j==academy.row){rect(103,y,1060,57,vec4(.02,.20,.23,1));rect(103,y,4,57,teal);}
             text(t[10+j],125,y+38,25,j==academy.row?teal:white,Medium);text(t[16+j],485,y+37,21,ice);
         }
-        text("↑ ↓ 难度    L / R 赛道    + 设置    R3 自由计时    B 返回",115,636,19,ice);
+        text("↑ ↓ 难度    L / R 赛道    − 设置    R3 自由计时    B 返回",115,636,19,ice);
         right("Y   观看示范       A   挑战",1152,636,22,teal,Medium);return;
     }
     text("驾照中心",113,105,42,white,Headline);right(t[1],1150,104,20,teal,Medium);
@@ -45,7 +45,7 @@ void academyPanel(){
     for(int j=0;j<4;j++)text(t[4+j],663,333+29*j,19,ice);
     text(t[8],663,486,fitSize(t[8],475,20,Medium),teal,Medium);
     text(t[9],663,531,fitSize(t[9],475,19),white);
-    text("↑ ↓   选课      L / R   级别      X   赛道基准      +   设置      B   返回",115,636,19,ice);
+    text("↑ ↓   选课      L / R   级别      X   赛道基准      −   设置      B   返回",115,636,19,ice);
     right(academy.flags&2?"Y   观看示范       A   挑战":"未解锁",1152,636,22,teal,Medium);
 }
 void academyDrive(const float* p,bool pause){
