@@ -2490,6 +2490,7 @@ extern "C" int drive_input(float *axes) {
         bench.advance=false;
         if (bench.pass==bench.passes()) {
             bench.done=true;
+            if(bench.test==live::M5)mode=1; // display the common completion screen after the garage-only test
             probes::stop();
             live::finish(true);
             hud::loading(1.f,"正在保存测试记录");

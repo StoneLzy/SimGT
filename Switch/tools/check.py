@@ -22,7 +22,7 @@ def region(data, start, size):
     return memoryview(data)[start:start+size] if size>=128*1024**2 else bytes(data[start:start+size])
 
 
-def check_managed(romfs, mid,linked=None):
+def check_managed(romfs, mid,linked=None,linked_name="base060.ref"):
     size, _, _, _, _, _, _, table, length, base = struct.unpack_from("<10Q", romfs)
     check(size == 80, "unexpected RomFS header")
     files = {}
@@ -39,9 +39,9 @@ def check_managed(romfs, mid,linked=None):
     packed = Path(os.environ.get("NX_WORK", fallback)) / "native/aot/romfs"
     expected={p.name for p in packed.iterdir()}
     if linked is not None:
-        check(mid=="Drive" and files.get("base060.ref")==linked and len(linked)==184,"wrong scene manifest")
+        check(mid=="Drive" and files.get(linked_name)==linked and len(linked)==184,"wrong scene manifest")
         expected.remove("circuits.pack")
-        del files["base060.ref"]
+        del files[linked_name]
     check(set(files)==expected,"unexpected RomFS content")
     for name, body in files.items():
         with (packed/name).open("rb") as stream:
@@ -101,7 +101,7 @@ def check_managed(romfs, mid,linked=None):
         check(name in symbols, "no symbol " + name)
 
 
-def verify(mid,linked=None):
+def verify(mid,linked=None,linked_name="base060.ref"):
     name = "SimGT-NX-" + mid
     file_name=name+("-Dev" if linked is not None else "")+".nro"
     with (out/file_name).open("rb") as stream:
@@ -127,7 +127,7 @@ def verify(mid,linked=None):
     version = VERSION.encode() if mid == "Drive" else b"0.1.1"
     check(title.startswith(expected) and nacp[0x3060:0x3070].split(b"\0")[0] == version, "metadata")
     if mid in ("M1","Drive"):
-        check_managed(region(nro, end + ro, rl), mid,linked)
+        check_managed(region(nro, end + ro, rl), mid,linked,linked_name)
     else:
         check(mid == "M0" and not rl, "bad M0")
     check(end + max(no + nl, ro + rl) == len(nro), "trailing data")

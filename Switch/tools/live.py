@@ -393,10 +393,11 @@ def run(address, test, rebuild=False, timeout=540):
     if not NX.is_file():raise FileNotFoundError(NX)
     folder=OUT/"live"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder.mkdir(parents=True)
-    quick=os.environ.get("NX_REUSE_060")=="1"
+    reuse0711=os.environ.get("NX_REUSE_0711")=="1"
+    quick=reuse0711 or os.environ.get("NX_REUSE_060")=="1"
     if quick:
         from linked import make
-        nro=make()
+        nro=make(reuse0711)
     else:nro=OUT/"SimGT-NX-Drive.nro"
     with nro.open("rb") as image:
         digest=hashlib.file_digest(image,"sha256").hexdigest()

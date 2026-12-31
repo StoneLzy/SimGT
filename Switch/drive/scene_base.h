@@ -1,22 +1,25 @@
 #pragma once
 #include "platform.h"
 
-// A normal release always uses its own RomFS. Only an explicitly linked
-// development NRO has a base060.ref. The filename is fixed to our own release.
+// A normal release always uses its own RomFS. Explicitly linked development
+// NROs use only the checked, fixed own release paths. Preserve the 060 base.
 #ifdef __SWITCH__
 #include <switch/nro.h>
 #endif
 namespace scenes {
 #ifdef __SWITCH__
 inline bool mounted=false;
-constexpr const char* source="sdmc:/switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro";
+constexpr const char* source060="sdmc:/switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro";
+constexpr const char* source0711="sdmc:/switch/SimGT-NX-Drive-0711/SimGT-NX-Drive-0711.nro";
 inline const char* path(){return mounted?"base060:/circuits.pack":"romfs:/circuits.pack";}
 inline void stop(){
     if(mounted)romfsUnmount("base060");
     mounted=false;
 }
 inline bool start(){
+    const char* source=source060;
     FILE *manifest=fopen("romfs:/base060.ref","rb");
+    if(!manifest){manifest=fopen("romfs:/base0711.ref","rb");source=source0711;}
     if(!manifest)return true;
     struct Reference { NroStart start; NroHeader header; NroAssetHeader assets; } expected{},actual{};
     static_assert(sizeof(Reference)==184);
