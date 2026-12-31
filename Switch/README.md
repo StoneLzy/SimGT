@@ -13,7 +13,7 @@
 
 1. 若正在用 Hekate 的 USB 大容量存储，先在访达推出 SD 卷，等卷消失、主机结束 USB 存储，再按平时的方式进入系统。不要在 eMMC 分区里找程序。[Apple 推出设备说明](https://support.apple.com/guide/mac-help/connect-storage-devices-mac-mchl027f1d66/mac)
 2. 按住右肩键 **R** 打开一款已安装、可正常启动的游戏。选择用户期间保持按住，看到 Sphaira 即可松开。Atmosphère 默认用 R 选择应用接管。相册入口通常给小程序内存，驾驶版要求完整应用。若整合包改了快捷键，以 M0 的 `APPLICATION` 为准。[Atmosphère 配置](https://github.com/Atmosphere-NX/Atmosphere/blob/master/config_templates/override_config.ini)
-3. 联机调试时停在自制软件列表。已在主机实测 **SimGT NX - Tsukuba 0.2.3**，路径为 `switch/SimGT-NX-Drive-023/SimGT-NX-Drive-023.nro`。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
+3. 联机调试时停在自制软件列表。已在主机实测 **SimGT NX - Tsukuba 0.2.4**，路径为 `switch/SimGT-NX-Drive-024/SimGT-NX-Drive-024.nro`。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
 4. 运行时和 ICU 初始化期间可能短暂黑屏，之后显示加载进度。正常进入车库可以按 Y 看示范，按 A 自驾。按 + 退出，Mono 版可能直接回 HOME。普通启动无需网络。只有使用 NXlink 传入测试参数时，程序才尝试连接发起测试的 Mac。相册和 Sphaira 自己可能记录截图和启动历史。
 
 | 场景 | 控制 |
@@ -30,6 +30,8 @@
 
 ## 日常联调
 
+已配对时可直接进入 [SimGT NX - Pad test](pad/README.md)，由 Mac 核对测试结果、HOME 焦点和列表，再完成下一次启动。跑圈时程序每 20 秒在前台报告活动，完成后恢复系统的空闲计时。测试等待页最多保活 15 分钟。未改全局亮度和休眠设置。
+
 1. Switch 和 Mac 接入同一可信局域网，保持供电和唤醒。Sphaira 按 **Y → 网络 → NXlink** 开启，按 B 回到自制软件列表。上方 Wi-Fi 或以太网右侧显示 IP。隐藏时用 **Y → 主题 → 显示 IP 地址**。确认没有“小程序模式”提示。无需开启 MTP、FTP、USB 安装或后台传输，也不用 HDMI。[Sphaira 文档](https://github.com/NaGaa95/sphaira#building-from-source) · [菜单实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/ui/menus/menu_base.cpp)
 2. 下面命令使用相邻开发环境提供的 [nxlink](https://github.com/switchbrew/switch-tools/blob/master/src/nxlink.c)。将示例地址换为主机**当前**的 IPv4。只定向发送到指定地址。首次创建该版本的目录，再次运行会替换同版本 NRO。不要在公共网络启用，结束后可以在 Sphaira 关闭 NXlink。
 3. 每条命令对应一次启动。主机会自行加载并显示 LIVE，Mac 端逐秒更新。跑完后停在 TEST COMPLETE。手动 + 退出一般回到 HOME。下一次更换 NRO 再按住 R 打开游戏回 Sphaira。保留 mono-nx 的退出配置，同一进程再次初始化 Mono 存在崩溃风险。[上游配置](https://github.com/exelix11/mono-nx/blob/rel-3/native/aot/romfs/aot_config.ini)
@@ -39,7 +41,7 @@
 caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --test laps
 # 一次启动跑四圈，第四圈会请求保存一个系统视频
 caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --test suite
-# 下一轮推荐。检查能否复用构建输入，跑六圈，最后请求一次系统录像
+# 检查能否复用构建输入，跑六圈，最后请求一次系统录像
 caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --fast --test profile
 ```
 
@@ -51,9 +53,9 @@ caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --fast --test profile
 | profile | A 540p、B 540p、B 720p、A 720p、B 540p 对照、B 540p 保存。约 8 分钟 | 最后一圈请求一次 |
 | preview | 540p 一圈，单独回传 320×180 小图，最多每秒四张，更新 latest.png | 不请求，读回影响计时 |
 
-profile 的 A 为旧绘制路径，B 细分可见范围并最后画天空。正常驾驶仍使用 A。结果页的 K TRIS 是计时范围内每帧平均的千三角形数。主机显示实测帧率和最长帧时，Mac 离屏测试留空。profile 仅在跑圈期间通过应用接口尝试防止自动休眠，完成、按 B 或正常退出时恢复，保留手动休眠。只查询时钟，未修改频率。[libnx 应用接口](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)
+profile 的 A 为旧绘制路径，B 细分可见范围并最后画天空。0.2.4 起正常驾驶和常规测试使用 B。结果页的 K TRIS 是计时范围内每帧平均的千三角形数。主机显示实测帧率和最长帧时，Mac 离屏测试留空。profile 仅在跑圈期间通过应用接口尝试防止自动休眠，完成、按 B 或正常退出时恢复，保留手动休眠。只查询时钟，未修改频率。[libnx 应用接口](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)
 
-普通计时没有像素读回，[程序](drive/lab.cpp)用 [libnx 回连](https://github.com/switchbrew/libnx/blob/master/nx/source/runtime/nxlink_stdio.c)发 CSV。Mac 在 Builds/NX/live/时间戳/ 保存 frames.csv、summary.csv 和 report.txt。若回传失败显示 LOCAL，不用马上退出。跑完后程序自动尝试在 SD 的 `config/SimGT-NX/nx0.2.3-*.csv` 新建备份（旧版为 nx022-*.csv），LOG FAILED 时按 + 重试。0.2.3 预分配缓冲保留最近 32,768 帧。未完成时 Mac 已收到的记录仍可读。不要在同一次测试里改变底座状态或进入 HOME。
+普通计时没有像素读回，[程序](drive/lab.cpp)用 [libnx 回连](https://github.com/switchbrew/libnx/blob/master/nx/source/runtime/nxlink_stdio.c)发 CSV。Mac 在 Builds/NX/live/时间戳/ 保存 frames.csv、summary.csv 和 report.txt。若回传失败显示 LOCAL，不用马上退出。跑完后程序自动尝试在 SD 的 `config/SimGT-NX/nx0.2.4-*.csv` 新建备份（旧版为 nx022-*.csv），LOG FAILED 时按 + 重试。0.2.4 预分配缓冲保留最近 32,768 帧。未完成时 Mac 已收到的记录仍可读。不要在同一次测试里改变底座状态或进入 HOME。
 
 录屏实验通过 [libnx 的系统请求](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)模拟长按截图键。capture_rc 为 0 表示请求受理，−1 表示没有请求，−2 表示 Mac 测试。保存结果以系统相册为准。若主机提示 UNAVAILABLE，可在提示出现后手动长按，并在实验记录中注明。系统录像通常覆盖按下前最多 30 秒，帧日志能覆盖保存过程。[任天堂说明](https://en-americas-support.nintendo.com/app/answers/detail/a_id/27540/~/how-to-capture-and-edit-gameplay-video-on-nintendo-switch)
 
