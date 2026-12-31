@@ -9,6 +9,9 @@
     <!-- Native-only edits must not change the managed assembly used as the AOT
          cache key. Release builds retain the Git revision next to the ELF. -->
     <IncludeSourceRevisionInInformationalVersion Condition="'$(NX)' == 'true'">false</IncludeSourceRevisionInInformationalVersion>
+    <!-- Source Link also embeds HEAD in the PDB whose ID is inside the DLL.
+         Keep the portable PDB with local file and line information. -->
+    <EnableSourceLink Condition="'$(NX)' == 'true'">false</EnableSourceLink>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
