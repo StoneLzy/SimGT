@@ -5,16 +5,21 @@
 ## 日常操作
 
 1. 按住 R 运行游戏，进入 Sphaira 的自制软件列表。打开 **SimGT NX - Pad test**。等到 RUNNING，停在这里就能接收 Mac 的单次测试。当前启动器在前台最多保活 15 分钟。切勿在测试期间查看私人页面，模块能读取当前屏幕。
-2. 在项目根目录使用下方命令。替换 Switch 的局域网地址。开始前先构建驾驶程序，首次使用的四张基准图见下文。脚本只跑完指定的一轮。选择 `--park` 时会重新启动测试页供下一轮使用。
+2. 在项目根目录使用下方命令。替换 Switch 的局域网地址。开始前先构建驾驶程序，首次使用的四张基准图见下文。脚本只跑完指定的一轮。选择 `--park` 时会在整批结束后回到等待页。这里叫 Park，便于继续开发。它只等待连接和确认画面，不跑一遍手柄按键测试。
 3. 完成后从测试页按 **B** 停止模块，或在 Mac 发 `stop`。按 **+** 仅退出测试页，保留联调。断开手柄不会停止模块。手柄无输入约 30 秒自动断开，模块无已认证请求约 30 分钟后退出。重启不会自动启动。联调结束后可在 Sphaira 关闭 NXlink。
 
 ```sh
 py=.work/nx/remote/venv/bin/python
 ip=192.168.1.10
 "$py" Switch/pad/client.py "$ip" status
-caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test laps --park
+# 只改了比赛逻辑通常只跑 race
+caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test race --park
+# 车型、比赛和抗锯齿一起变化才需下列整批
+caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test fleet race quality stills --park
 "$py" Switch/pad/client.py "$ip" stop
 ```
+
+从 Sphaira 列表直接开始时去掉 `--from-standby`。每项单独启动 NRO，每次核对结果再回列表。批内不进 Park。任一画面不匹配、帧流或图片不完整均停下检查。
 
 仅在需要第一次校准时才手动走一遍流程。用 `client.py "$ip" shot` 获取当前图像，检查本机 `.work/nx/pad/screen.jpg`，逐页执行 `cycle.py "$ip" --enroll 名称 --source .work/nx/pad/screen.jpg`。四个名称分别为 standby（模块运行的测试页）、sphaira（自制软件列表）、result（TEST COMPLETE 且 Frame log saved）、home（HOME 第一格已选中用户的 Sphaira 图标）。每份模板只保存局部像素，不覆盖已有文件。使用 `--verify 名称` 可单独检查。不同图标、主题、分辨率或焦点需要重新人工确认。超时先看屏幕。不要反复发按键。
 

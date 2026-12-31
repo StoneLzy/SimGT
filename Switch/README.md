@@ -1,34 +1,41 @@
 # SimGT NX
 
-一代 Switch 自制软件原型，目标是保留 SimGT 的车辆物理和驾驶手感。与桌面版共用 [Simulation](../Assets/Scripts/Simulation)，图形、输入、音频和启动层独立。 [开发依据与实机记录](BASELINES.md)
+一代 Switch 的个人自制软件移植项目。完整单机功能以 [SimGT v3.0.1](../README.md) 为准。与桌面版共用 [Simulation](../Assets/Scripts/Simulation)，图形、输入、音频和启动层独立。 [开发依据与实机记录](BASELINES.md)
 
 ## 项目目标
 
-1. **稳定的单机版**。在初代 Switch 上稳定运行，保留核心驾驶体验。最终实机比赛画面以初代 Switch 版《GRID Autosport》为基准，见[视觉对照方法](BASELINES.md#单机版的画面目标)。
+1. **稳定的单机版**。按[单机路线与验收](ROADMAP.md)覆盖桌面版的单机功能。最终实机比赛画面以初代 Switch 版《GRID Autosport》为基准，见[视觉对照方法](BASELINES.md#单机版的画面目标)。
 2. **与 PC 版互通的联机版**。Switch 和 PC 玩家可以加入同一场比赛。
 
-2026-12-31 记录。目前优先推进单机驾驶和实机验证。联机目标暂不做可行性评估或技术选型。性能测量与开发并行。比较画质时重点观察车身轮廓、护网、远处白线和运动闪烁，见[评测口径](BASELINES.md#帧节奏和抗锯齿)。
+2026-12-31 记录。目前推进比赛、车库与生涯存档。联机目标暂不做可行性评估或技术选型。性能测量与开发并行。比较画质时重点观察车身轮廓、护网、远处白线和运动闪烁，见[评测口径](BASELINES.md#帧节奏和抗锯齿)。
 
 ## 在主机上启动
 
 1. 若正在用 Hekate 的 USB 大容量存储，先在访达推出 SD 卷，等卷消失、主机结束 USB 存储，再按平时的方式进入系统。不要在 eMMC 分区里找程序。[Apple 推出设备说明](https://support.apple.com/guide/mac-help/connect-storage-devices-mac-mchl027f1d66/mac)
 2. 按住右肩键 **R** 打开一款已安装、可正常启动的游戏。选择用户期间保持按住，看到 Sphaira 即可松开。Atmosphère 默认用 R 选择应用接管。相册入口通常给小程序内存，驾驶版要求完整应用。若整合包改了快捷键，以 M0 的 `APPLICATION` 为准。[Atmosphère 配置](https://github.com/Atmosphere-NX/Atmosphere/blob/master/config_templates/override_config.ini)
-3. 联机调试时停在自制软件列表。手动玩时选 **SimGT NX - Tsukuba 0.2.8**，路径为 `switch/SimGT-NX-Drive-028/SimGT-NX-Drive-028.nro`。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
+3. 联机调试时停在自制软件列表。手动玩时选 **SimGT NX - Tsukuba 0.4.1**，路径为 `switch/SimGT-NX-Drive-041/SimGT-NX-Drive-041.nro`。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
 4. 运行时和 ICU 初始化期间可能短暂黑屏，之后显示加载进度。正常进入车库可以按 Y 看示范，按 A 自驾。按 + 退出，Mono 版可能直接回 HOME。普通启动无需网络。只有使用 NXlink 传入测试参数时，程序才尝试连接发起测试的 Mac。相册和 Sphaira 自己可能记录截图和启动历史。
 
 | 场景 | 控制 |
 |---|---|
 | 车库 | 左右摇杆旋转，右摇杆上下俯仰，按下右摇杆切自动转台，ZL/ZR 拉远或拉近，方向键左右循环车漆 |
 | 掌机性能档 | 车库按下左摇杆 L3 切 STANDARD 和 FAST。默认 STANDARD，选择仅在这次运行有效 |
-| 出发 | A 单车自由驾驶，Y 同车 AI 示范 |
+| 选车 | 车库按 − 打开 67 车列表。上下移动，左右或 L / R 翻页，A 选定，B 取消。X 查看价格，A 确认购买，B 取消。Y 切换同款车的不同车架 |
+| 出发 | R 循环自由驾驶、八车冲刺赛 1 / 2 / 3 圈、计时赛。A 亲自驾驶，Y 看 AI 示范。冲刺赛结算后 A 重赛，B 回车库 |
 | 驾驶 | 左摇杆转向，ZR 油门，ZL 刹车或停车后倒车，右摇杆上推油门、下拉刹车，L 手刹 |
 | 驾驶中 | R 循环三种视角，X 回赛道，− 暂停或继续，暂停时 A 重新开始，B 返回车库 |
-| 画质 | 方向键下切 960×540 或 1280×720，驾驶或示范中按方向键左切新版抗锯齿和原版滤镜。默认开启新版，仪表保持 720p |
+| 画质 | 方向键下循环 540p、720p、AUTO。驾驶或示范中按方向键左切 ON、HIGH、OFF。默认 ON，HIGH 需要两个渲染目标都支持 2× MSAA。HUD 固定 720p |
 | 诊断 | 方向键上显隐统计。短按截图键保存当前画面，+ 退出 |
 | 帧时间记录 | 普通驾驶中按方向键右打标，按 + 正常退出时导出 CSV。未打标不写日志 |
 | 离线测试 | 车库按 X 自动跑 540p 和 720p，0.2.10 起沿用所选性能档和抗锯齿。L + X 固定当前分辨率，跑对照圈和一次保存录像实验。B 中止或返回车库 |
 
-0.2.x 仅有 R34、晴天筑波、单车和 AI 示范。使用前向渲染、天空反射、静态日照阴影、简化接地阴影和项目的 MotorDSP。没有 Unity 的完整车漆、动态环境反射、全天候、对手、完整音频混合、存档或联机。NRO 内嵌本场资源。素材归属见 [来源](../Docs/Sources.md)、[录音](../Docs/Legal/Trackside.txt) 及 [权利说明](../NOTICE.md)。按个人实验使用。
+0.4.1 可在白天的筑波选车、试跑和参加八车比赛。自动示范使用同一个物理与排名系统。使用前向渲染、天空反射、静态日照阴影、简化接地阴影和项目的 MotorDSP。NRO 内嵌本场资源，所有原厂车均可试驾。已可另购车辆并按车架保留四种车漆选择。调校、赛历和其他赛道仍在移植。素材归属见 [来源](../Docs/Sources.md)、[录音](../Docs/Legal/Trackside.txt) 及 [权利说明](../NOTICE.md)。按个人实验使用。
+
+## 车手记录
+
+普通离线启动会载入 NX 专用车手记录。当前每张卡一个本地档，初始 175,000 CR。保存已选车辆、发车数、胜场、完成圈、有效圈和每款车在晴天筑波的个人最佳。冲刺赛以正式排名结算，奖金与桌面版共用 [ShowroomStock](../Assets/Scripts/Game/ShowroomStock.cs)。碰撞或复位会影响奖励。初始拥有 R34，LOAN CAR 为借用车。选车器用 X 打开购买确认，扣款和交付共用 [Pilot.Order](../Assets/Scripts/Game/Collection.cs)。余额不足不会扣款。同款原车编号为 0，额外交付使用独立编号。当前格式最多保留 371 辆额外交付，买车时立即保存并回读。
+
+两个交替文件为 `sdmc:/config/SimGT-NX/driver-0.zst` 和 `driver-1.zst`。出成绩、重开或切换驾驶状态、按 + 正常退出时才提交有变化的记录。驾驶中只更新内存，直接关进程可能丢掉尚未提交的变化。写完同步并回读校验。BACKUP LOADED 表示仅旧槽有效，READ ONLY 表示无法安全覆盖，SAVE FAILED 表示本次保存失败。遇到错误先备份两个文件。AI 示范不计成绩。通过 NXlink 运行测试时不读写玩家车手记录，体验存档请从列表正常启动。
 
 ## 掌机与底座对照
 
@@ -64,12 +71,17 @@ caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --fast --test profile
 | profile | A 540p、B 540p、B 720p、A 720p、B 540p 对照、B 540p 保存。约 8 分钟 | 最后一圈请求一次 |
 | power | 720p 原档、提 GPU、再提内存、540p 同档、720p 恢复原档。约 6 分 20 秒 | 不请求 |
 | aa | 540p 原档两圈、720p 快档两圈，每组原滤镜在前、新抗锯齿在后。再跑快档 540p 和恢复原档的 720p，均开新版。底座保持底座档 | 不请求 |
-| stills | 在护网直道、弯道和林荫直道分别冻结同一姿态，回传两档分辨率各两张 HUD 前无损图。打开结果目录中的 compare.html 拖动比较 | 不请求，整轮不计时 |
+| auto | 快档 540p、AUTO、720p、AUTO，再恢复原档 540p。仅测单车 | 不请求 |
+| fleet | 用独占临时目录验证购买、重复交付、颜色和重新载入，清理临时文件。按车库顺序试选所有车型，验证每辆都开始物理更新，回传五张图。每车只短暂启动 | 不请求，整轮不计时 |
+| race | 八车一圈冲刺，540p FAST，抗锯齿 ON，记录八车正式成绩 | 不请求 |
+| quality | 与 race 同条件，改用 HIGH。实测两档目标的采样数 | 不请求 |
+| grid | 同一场冲刺，在发车、途中和结算回传五张带 HUD 的图 | 不请求，整轮不计时 |
+| stills | 在护网直道、弯道和林荫直道分别冻结同一姿态，回传两档分辨率各两张 HUD 前无损图。0.3.2 起左边是 ON，右边是 HIGH。打开结果目录中的 compare.html 拖动比较 | 不请求，整轮不计时 |
 | preview | 540p 一圈，单独回传 320×180 小图，最多每秒四张，更新 latest.png | 不请求，读回影响计时 |
 
 profile 的 A 为旧绘制路径，B 细分可见范围并最后画天空。0.2.4 起正常驾驶和常规测试使用 B。结果页的 K TRIS 是计时范围内每帧平均的千三角形数。主机显示实测帧率和最长帧时，Mac 离屏测试留空。profile 仅在跑圈期间通过应用接口尝试防止自动休眠，完成、按 B 或正常退出时恢复，保留手动休眠。profile 只查询时钟。[libnx 应用接口](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)
 
-普通计时没有像素读回，[程序](drive/lab.cpp)用 [libnx 回连](https://github.com/switchbrew/libnx/blob/master/nx/source/runtime/nxlink_stdio.c)发 CSV。Mac 在 Builds/NX/live/时间戳/ 保存 frames.csv、summary.csv 和 report.txt。若回传失败显示 LOCAL，不用马上退出。跑完后程序自动尝试在 SD 的 `config/SimGT-NX/nx版本号-*.csv` 新建备份，LOG FAILED 时按 + 重试。固定缓冲最多占 7 MiB，保留最近 32,768 帧。未完成时 Mac 已收到的记录仍可读。不要在同一次测试里改变底座状态或进入 HOME。
+0.4.0 起全尺寸测试图采用 Zstandard 无损传输。Mac 使用 Python 3.14 自带的 compression.zstd，较早 Python 需安装构建环境已有的 zstandard。普通计时没有像素读回，[程序](drive/lab.cpp)用 [libnx 回连](https://github.com/switchbrew/libnx/blob/master/nx/source/runtime/nxlink_stdio.c)发 CSV。Mac 在 Builds/NX/live/时间戳/ 保存 frames.csv、summary.csv 和 report.txt。若回传失败显示 LOCAL，不用马上退出。跑完后程序自动尝试在 SD 的 `config/SimGT-NX/nx版本号-*.csv` 新建备份，LOG FAILED 时按 + 重试。固定缓冲最多占 7 MiB，保留最近 32,768 帧。未完成时 Mac 已收到的记录仍可读。不要在同一次测试里改变底座状态或进入 HOME。
 
 录屏实验通过 [libnx 的系统请求](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)模拟长按截图键。capture_rc 为 0 表示请求受理，−1 表示没有请求，−2 表示 Mac 测试。保存结果以系统相册为准。若主机提示 UNAVAILABLE，可在提示出现后手动长按，并在实验记录中注明。系统录像通常覆盖按下前最多 30 秒，帧日志能覆盖保存过程。[任天堂说明](https://en-americas-support.nintendo.com/app/answers/detail/a_id/27540/~/how-to-capture-and-edit-gameplay-video-on-nintendo-switch)
 
@@ -134,4 +146,4 @@ Switch/tools/symbolize.sh Builds/NX/SD-0.2.0/SimGT-NX-Drive.elf 0xb7c0
 
 ## 回归与状态
 
-[Mac 离屏测试](tests/mac.sh) 使用相同的 C# 物理、C++ 绘制代码和 GLSL，经 CGL 生成帧。用固定 1/30 秒的模拟间隔检查完整示范圈、两档分辨率、三视角、手动输入、暂停、复位、标记导出和异常资源包。另测六组渲染节奏下的跟车稳定性。输出在 .work/nx/mac。固定步长的 30 FPS 标记只描述测试输入。M0/M1 已实测，驾驶版 0.2.0 收到 AI 和手动两段实机视频。0.2.1 用同机视频复核了发夹弯。0.2.2 用 NXlink 在掌机模式自动跑完四圈。见[分辨率与保存实测](BASELINES.md#022-掌机自动测试)。0.2.3 在同机跑完[六圈对照](BASELINES.md#023-六圈对照)，收齐 21,818 帧，Mac 重放和 SD 日志复核通过。
+[Mac 离屏测试](tests/mac.sh) 使用相同的 C# 物理、C++ 绘制代码和 GLSL，经 CGL 生成帧。用固定 1/30 秒的模拟间隔检查完整示范圈、两档分辨率、三视角、手动输入、暂停、复位、标记导出和异常资源包。另测六组渲染节奏下的跟车稳定性。输出在 .work/nx/mac。固定步长的 30 FPS 标记只描述测试输入。M0/M1 已实测，驾驶版 0.2.0 收到 AI 和手动两段实机视频。0.2.1 用同机视频复核了发夹弯。0.2.2 用 NXlink 在掌机模式自动跑完四圈。后续比赛、画质、车库进度和验收条件见[单机路线](ROADMAP.md)。见[分辨率与保存实测](BASELINES.md#022-掌机自动测试)。0.2.3 在同机跑完[六圈对照](BASELINES.md#023-六圈对照)，收齐 21,818 帧，Mac 重放和 SD 日志复核通过。

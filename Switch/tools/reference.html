@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SimGT NX · 掌机画面对照</title>
+<style>
+:root{color-scheme:dark;background:#0c1116;color:#edf2f4;font:15px/1.55 system-ui,sans-serif;--accent:#67e5cf;--muted:#a3b4bf;--line:#28343e}
+*{box-sizing:border-box}body{max-width:2000px;padding:clamp(16px,3vw,64px);margin:auto}
+header,nav,figcaption,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-top:2px solid var(--accent);padding:24px 0}small{font-size:12px;letter-spacing:.1em;color:var(--accent);font-weight:650}
+h1{font-size:clamp(24px,3vw,42px);font-weight:570;margin:.2em 0;letter-spacing:-.025em}nav{gap:6px;justify-content:start}
+a{color:var(--accent);text-underline-offset:4px}button,select{font:inherit;font-size:14px;padding:10px 16px;border:1px solid var(--line);border-radius:8px;background:#121c24;color:inherit}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--accent);border-color:transparent;color:#05201b;font-weight:650}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #fbd270;outline-offset:3px}
+.tools{border-block:1px solid var(--line);padding:16px 0 20px;color:var(--muted)}
+main{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:22px 0}
+figure{margin:0;min-width:0}figcaption{margin-bottom:12px}strong{font-size:19px;font-weight:590}
+figure p{font-size:13px;color:var(--muted);margin:10px 0}
+.view{aspect-ratio:16/9;overflow:hidden;background:#141e27;border-radius:5px}
+img{width:100%;height:100%;display:block;object-fit:contain}
+body[data-zoom=car] img{transform:scale(2.15);transform-origin:50% 73%}
+body[data-zoom=side] img{transform:scale(2.2);transform-origin:4% 42%}
+section{font-size:16px;max-width:90ch}section p{margin:.45em 0}footer{color:var(--muted);padding-top:18px;margin-top:22px;border-top:1px solid var(--line);font-size:13px}
+@media(max-width:860px){main{grid-template-columns:1fr}header{padding:14px 0}figcaption{margin-bottom:7px}.tools{padding:12px 0}button,select{padding:10px 11px}}
+</style>
+<header><div><small>SIMGT NX　/　SWITCH · HANDHELD</small><h1>掌机画面对照</h1></div><nav aria-label="场景"><button>直道</button><button>起跑线</button><button>弯道</button></nav></header>
+<div class="tools">
+<label>观察范围　<select id="zoom"><option value="all">完整画面</option><option value="car">车尾与接地</option><option value="side">左侧路缘</option></select></label>
+<label>GRID 取样　<select id="sample"></select></label>
+<span>1280 × 720　·　初代 Switch</span>
+</div>
+<main>
+<figure><figcaption><strong>GRID Autosport</strong><a target="_blank" rel="noopener">查看原图</a></figcaption><div class="view"><img alt="GRID 掌机画质模式的跟车画面"></div><p>画质模式　·　已安装高清车身纹理　·　系统 JPEG</p></figure>
+<figure><figcaption><strong>SimGT NX</strong><a target="_blank" rel="noopener">查看原图</a></figcaption><div class="view"><img alt="SimGT NX 筑波八车比赛"></div><p>0.3.0 八车冲刺赛　·　540p 标准抗锯齿　·　输出 PNG</p></figure>
+</main>
+<section aria-live="polite"><small id="title"></small><p id="detail"></p></section>
+<footer>两段比赛来自同一台掌机。车辆、赛道、光照和图像压缩各不相同。这里用于判断车身与环境的相对清晰度、阴影方向和场景层次。取样间隔约 0.8 秒，无法用来测量帧率、逐帧闪烁或推断具体抗锯齿算法。</footer>
+<script>
+const shots=[
+ [1,4,"直道　/　108 与 107 km/h","车速接近。观察尾翼下方和后轮周围的阴影，再看两侧路面。GRID 的车身轮廓清晰，靠近画面边缘的景物沿行驶方向变柔。SimGT NX 的护网更醒目，路面和车身的明暗变化更少。"],
+ [0,1,"起跑线　/　静止","比较后窗、车漆、护墙和看台。两车的镜头距离、车身颜色和受损程度不同，重点观察环境在车身上的反射与车底接触感。"],
+ [8,3,"弯道　/　不同速度","比较弯道内侧护栏、路肩、轮迹和远处植被。上方取样可切换 GRID 的其余画面。"]
+]
+const images=document.querySelectorAll("img"), links=document.querySelectorAll("figure a")
+const sample=document.getElementById("sample"),buttons=[...document.querySelectorAll("button")]
+const title=document.getElementById("title"),detail=document.getElementById("detail")
+for(let n=0;n<11;n++)sample.add(new Option(n===0?"起跑线":"行驶 "+String(n).padStart(2,"0"),String(n)))
+function show(i,url){images[i].src=url;links[i].href=url}
+let current=0
+function grid(n){
+ show(0,"grid-handheld/"+(n?"grid-run-"+String(n-1).padStart(2,"0"):"grid-handheld-quality-01")+".jpg")
+ const standard=n===shots[current][0]
+ title.textContent=standard?shots[current][2]:"自选取样"
+ detail.textContent=standard?shots[current][3]:"当前对照为手动选择，两个取样时刻没有同步。点击顶部场景可恢复推荐画面。"
+}
+function select(i){
+ current=i
+ buttons.forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)))
+ const [n,k]=shots[i];sample.value=String(n);grid(n)
+ show(1,"../0.3.0/grid/grid-"+k+".png")
+}
+buttons.forEach((b,i)=>b.addEventListener("click",()=>select(i)))
+sample.onchange=()=>grid(Number(sample.value))
+document.getElementById("zoom").onchange=e=>document.body.dataset.zoom=e.target.value
+select(0)
+</script>
+</html>
