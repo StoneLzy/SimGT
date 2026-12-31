@@ -18,7 +18,7 @@ internal sealed unsafe partial class DriverBook
     [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline,int mask,int compound,int capacity,int electric);
     [DllImport(Native)] static extern void drive_forecast(int* tyres,int count);
     [DllImport(Native)] static extern void drive_pick(int model,int serial,int paint,int freeSlots);
-    const int Magic=0x584e4753,Version=4,Header=12,Capacity=2048;
+    const int Magic=0x584e4753,Version=5,Header=12,Capacity=2048;
     const int LegacyStock=268,LegacyWords=768,Words=LegacyWords+(Capacity-128)*2;
     const int Serial=11,Stock=Header+Capacity*2,Extras=Stock+128,MaxExtra=Words-Extras-1;
     Pilot pilot;
@@ -109,7 +109,7 @@ internal sealed unsafe partial class DriverBook
         Checkpoint();
         if(failed||readOnly){
             Buffer.BlockCopy(before,0,data,0,Words*4);dirty=false;
-            pilot=Unpack(data,before,before.Length);
+            pilot=Unpack(data,before,before.Length,seasons:true);
             Register();return false;
         }
         drive_offer(model,ShowroomStock.Price(model),Copies(model));
@@ -174,8 +174,7 @@ internal sealed unsafe partial class DriverBook
         LoadProfile(car);
     }
     internal void Begin(int car,int venue=0,Sky sky=Sky.Day,DayPart time=DayPart.Noon) {
-        Venue=venue;conditions=sky;period=Weather.ClockFor(sky,time);
-        lastCompleted=Award=0;started=scored=false;
+        BeginEvent(venue,sky,time);
         if(data[Car]!=car){pilot.Select(car);data[Car]=car;data[Serial]=0;dirty=true;}
         Pick();
         Show();
@@ -193,22 +192,24 @@ internal sealed unsafe partial class DriverBook
         Show();
     }
     internal void Observe(Session race) {
-        if(race.ComputerDriver)return;
+        if(race.demo)return;
         var e=race.player;
         if(!race.OpenLaps&&!started&&!race.Forming&&race.ticks>0){
-            data[Starts]++;started=dirty=true;
+            if(!race.directing){data[Starts]++;dirty=true;}
+            started=true;
         }
-        if(e.completed>lastCompleted){
+        if(!race.directing && e.completed>lastCompleted){
+            int model=entered?.car??Selected;
             lastCompleted=e.completed;
             data[Laps]++;dirty=true;
             if(e.lastEligible&&e.previous==Invalid.None&&e.last>0&&float.IsFinite(e.last)){
                 data[Clean]++;
-                int pos=Find(Selected);
+                int pos=Find(model);
                 if(pos<0&&data[Count]<Capacity){
                     pos=Header+2*data[Count]++;
-                    data[pos]=Key(Selected);
+                    data[pos]=Key(model);
                 }
-                if(pos>=0 && (data[pos+1]==0||Best(Selected)>e.last))
+                if(pos>=0 && (data[pos+1]==0||Best(model)>e.last))
                     data[pos+1]=BitConverter.SingleToInt32Bits(e.last);
             }
         }
@@ -218,7 +219,13 @@ internal sealed unsafe partial class DriverBook
                                  laps=race.laps,grid=race.field.Length};
         Award=ShowroomStock.Prize(plan,e.rank,e.contacts==0&&e.resets==0);
         Balance=checked(Balance+Award);
-        if(e.rank==1)data[Wins]++;
+        if(e.rank==1 && !race.directing)data[Wins]++;
+        if(entered!=null){
+            entered.Score(race);
+            pilot.StoreCup(entered);
+            if(entered.round==4 && entered.Position(0)==1)pilot.titles++;
+        }
+        pilot.team.Settle(race,entered?.round==4);
         Checkpoint();
     }
 }

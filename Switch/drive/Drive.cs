@@ -15,6 +15,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern int drive_open();
     [DllImport(Native)] static extern int drive_scratch(int begin);
     [DllImport(Native)] static extern void drive_probe_result(int success);
+    [DllImport(Native)] static extern void drive_season(int round,int rank,int points,long balance,int xp,int valid);
     [DllImport(Native)] static extern int drive_compound(int row,int id,int count,byte* code);
     [DllImport(Native)] static extern int drive_car(int id,int count,byte* text,int year,int limit,int pp,int direct,int initial);
     [DllImport(Native)] static extern int drive_input(float* axes);
@@ -91,6 +92,7 @@ internal static unsafe class Drive
         bool test = courses || books || replay != null || Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
 #endif
         int error = 0;
+        bool scratch=false,verifiedCup=false;
         try
         {
             if(!test)RegisterCourses();
@@ -109,6 +111,11 @@ internal static unsafe class Drive
             // A remote test always uses the factory selection and never
             // opens the user's records, even after aborting to the garage.
             DriverBook book=null;
+            if(launch==4){
+                if(drive_scratch(1)!=1)throw new InvalidOperationException("Could not isolate the test profile");
+                scratch=true;
+                book=new DriverBook(id);
+            }
             if(launch==3){
                 bool passed=false;
                 if(drive_scratch(1)==1){
@@ -129,12 +136,15 @@ internal static unsafe class Drive
             book?.Register();
             using var sound = new DriveAudio(id,Data);
             WorkshopMenu workshop=null;
+            CupMenu cups=null;
+            bool cupWorkshop=false;
             var game=new Weekend(road,id,false,tune:book?.Tune,stock:book?.Tyres??0);
             var run=game.Run;
             float* pose=stackalloc float[Weekend.Size];
-            float* axes=stackalloc float[35];
+            float* axes=stackalloc float[38];
 #if !SWITCH_NX
             bool trace = Environment.GetEnvironmentVariable("NX_INPUT_TEST") != null;
+            bool cupTest=Environment.GetEnvironmentVariable("NX_CUP_TEST")!=null;
             bool pitTest=Environment.GetEnvironmentVariable("NX_PIT_TEST")!=null;
             bool weatherTest=Environment.GetEnvironmentVariable("NX_SKY_TEST")!=null;
             if(weatherTest)for(int i=0;i<Tracks.Count;i++)WeatherView.Prepare(i,Sky.Storm,DayPart.Night);
@@ -155,10 +165,28 @@ internal static unsafe class Drive
                 if(book!=null && axes[9]>0){
                     axes[0]=0; // A garage action must not integrate menu time.
                     int request=(int)axes[9],value=(int)axes[10];
-                    if(request==4){
+                    if(request==5){
+                        var menu=cups??=new CupMenu(book,(int)axes[13],(int)axes[15],(int)axes[14],axes[35]>0);
+                        if(value==13){menu.Resume();axes[8]=book.Selected;}
+                        else switch(menu.Input(value)){
+                            case CupMenu.Result.Start:
+                                axes[6]=4;axes[8]=menu.Entry.car;axes[5]=1;action=2;
+                                break;
+                            case CupMenu.Result.Back:
+                                cups=null;break;
+                            case CupMenu.Result.Workshop:
+                                workshop=new WorkshopMenu(book,menu.Slot);
+                                cupWorkshop=workshop.Input(0);
+                                if(!cupWorkshop){workshop=null;menu.Resume();}
+                                axes[8]=book.Selected;action=2;
+                                break;
+                        }
+                    }
+                    else if(request==4){
                         workshop??=new WorkshopMenu(book);
                         if(!workshop.Input(value)){
                             workshop=null;
+                            if(cupWorkshop){cups.Resume();cupWorkshop=false;axes[8]=book.Selected;}
                             action=2;
                         }
                     }
@@ -172,32 +200,48 @@ internal static unsafe class Drive
                 }
                 if(action==2 || action==3){
                     book?.Checkpoint();
-                    id=(int)axes[8];
-                    int target=(int)axes[11];
-                    if(target!=course){course=target;road=Course(target);}
-                    Sky sky=Weather.Options[(int)axes[32]];
-                    var period=(DayPart)(int)axes[33];
-                    bool automaticWet=axes[34]>0;
-                    WeatherView.Prepare(course,sky,period);
-                    if(action==2)book?.Begin(id,course,sky,period);
-                    var active=book?.Selected==id&&axes[9]>=0?book:null;
-                    var plan=new WeekendPlan{
-                        course=course,sky=sky,period=period,grid=(int)axes[12],level=(int)axes[13],startPosition=(int)axes[14],
+                    Series season=axes[6]==4?cups.Entry:null;
+                    id=season?.car??(int)axes[8];
+                    var plan=season?.Plan()??new WeekendPlan{
+                        course=(int)axes[11],sky=Weather.Options[(int)axes[32]],period=(DayPart)(int)axes[33],
+                        grid=(int)axes[12],level=(int)axes[13],startPosition=(int)axes[14],directing=axes[35]>0,
                         startMode=(int)axes[15],noContact=axes[16]>0,freeFly=axes[17]>0,freeConsumption=axes[18]>0
                     };
+                    if(plan.course!=course){course=plan.course;road=Course(course);}
+                    bool automaticWet=axes[34]>0;
+                    WeatherView.Prepare(course,plan.sky,plan.TimeOfDay);
+                    if(season!=null)book.BeginCup(season);
+                    else if(action==2)book?.Begin(id,course,plan.sky,plan.TimeOfDay);
+                    var active=axes[9]>=0 && (season!=null || book?.Selected==id)?book:null;
                     var assists=new Assists{automatic=axes[19]>0,abs=axes[20]>0,tc=(int)axes[21],
                         stability=(int)axes[22],steer=(int)axes[23],corner=(int)axes[24],slowing=(int)axes[25]};
-                    int tyre=(int)axes[27];
-                    if(tyre<0 && automaticWet && active!=null)tyre=active.StartingTyre(sky);
-                    game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7],active?.Tune,active?.Tyres??0,plan,
-                                     assists,(int)axes[26],tyre,automaticWet);
+                    var tune=season!=null?book.Prepared(season):active?.Tune;
+                    int stock=season!=null?book.EntryStock(season):active?.Tyres??0;
+                    int tyre=season!=null?-1:(int)axes[27];
+                    if(tyre<0 && automaticWet && active!=null)
+                        tyre=season!=null?book.AutoTyre(season,plan.sky):active.StartingTyre(plan.sky);
+                    game=new Weekend(road,id,action==3,(int)axes[6],season!=null?plan.Length:(int)axes[7],tune,stock,plan,
+                                     assists,season!=null?-1:(int)axes[26],tyre,automaticWet,season?.cup??0,
+                                     active?.Team,season?.round??0);
                     run=game.Run;
                 }
                 if(axes[28]>0 || axes[29]>0)game.Service(axes[28]>0,axes[29]>0);
+                if(run.directing && action==1)game.Order(axes[30]>0,axes[31]>0,axes[36]>0,axes[37]>0);
                 var command=new Command{analog=true,keyboard=false,up=axes[30]>0,down=axes[31]>0,
                     steer=axes[1],throttle=axes[2],brake=axes[3],handbrake=axes[4]};
                 game.Update(action,axes[0],command);
                 if(action!=0)book?.Observe(run);
+                if(scratch && run.mode==Discipline.Cup && run.Classified && !verifiedCup){
+                    verifiedCup=true;
+                    var copy=new DriverBook(id);
+                    var t=copy.Tour;
+                    var driver=copy.Team.drivers[0];
+                    bool valid=copy.State==0 && copy.Races==0 && copy.Victories==0 && copy.CleanLaps==0 &&
+                        t.cup==0 && t.round==1 && t.directing && t.history[0]==run.player.rank &&
+                        t.points[0]==Series.Table[run.player.rank-1] && copy.Balance==175000+book.Award &&
+                        driver.starts==1 && driver.rounds==1 && driver.xp>0;
+                    drive_season(t.round,t.history[0],t.points[0],copy.Balance,driver.xp,valid?1:0);
+                }
                 game.Write(pose);
                 pose[28]=(drive_ns()-start)*1e-6f;
                 pose[29]=game.Steps;
@@ -208,6 +252,7 @@ internal static unsafe class Drive
                 pose[35] = (drive_ns()-audioStart)*1e-3f;
                 drive_frame(pose);
 #if !SWITCH_NX
+                if(cupTest)Console.WriteLine($"cup {++frame} {run.mode} {run.cup} {run.directing} {run.PaceOrder} {(run.directing?run.player.ai.Order:0)} {(run.directing?run.PassSide:0)} {run.ticks} {run.player.resets} {book.Tour.round} {book.Balance} {book.Selected} {book.Vin}");
                 if(weatherTest)Console.WriteLine($"sky {++frame} {run.sky} {run.period} {run.player.car.tyre} {run.suggestWet} {book.Tune.tyre} {book.Paint} {book.Balance}");
                 if(pitTest){
                     var e=run.player;
@@ -234,6 +279,7 @@ internal static unsafe class Drive
         }
         finally
         {
+            if(scratch && drive_scratch(0)!=1)error=-1;
             if (!test) drive_close(error);
         }
         return error == 0 ? 0 : 1;

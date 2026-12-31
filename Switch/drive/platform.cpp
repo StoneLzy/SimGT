@@ -145,6 +145,7 @@ void present() {
     if (auto err=glGetError()) {fprintf(stderr,"GL error %x at %d\n",err,frame);abort();}
     if (frame==1 || frame==3 || frame==5 || frame==60 || frame==150 || frame==350 || frame==800 || frame==1500 || frame==2300)
         snapshot(frame);
+    if (getenv("NX_CUP_TEST") && (frame==4||frame==5||frame==6||frame==8||frame==10||frame==124||frame==130||frame==134))snapshot(frame);
     if (getenv("NX_SKY_TEST") && (frame==9||frame==13||frame==22||frame==26))snapshot(frame);
     if (getenv("NX_PIT_TEST") && (frame==5||frame==14||frame==132||frame==136))snapshot(frame);
     if (getenv("NX_WEEKEND_TEST") && (frame==21||frame==23||frame==24||frame==170))snapshot(frame);
@@ -155,6 +156,18 @@ bool beforeStart() { return true; }
 void loadingPresent() {}
 bool poll(Input &s) {
     ++frame;
+    if (getenv("NX_CUP_TEST")) {
+        // Club to City, compare points and training, workshop, direct the
+        // loan car, restart, leave the season without scoring, drive manually.
+        s.back=frame==2||frame==7||frame==9||frame==130||frame==133||frame==134;
+        s.demo=frame==3||frame==11||frame==122||frame==131;
+        s.camera=frame==4;
+        s.pause=frame==5||frame==6||frame==126;
+        s.reset=frame==8||frame==123;
+        s.previous=frame==124;s.handbrake=frame==124;
+        s.start=frame==12||frame==121||frame==127||frame==132;
+        return frame<=136;
+    }
     if (getenv("NX_SKY_TEST")) {
         // Free run, Storm, 21:00. Back, then disable automatic rain tyres.
         s.back=frame==2||frame==16||frame==18||frame==28;
@@ -169,12 +182,12 @@ bool poll(Input &s) {
     if (getenv("NX_PIT_TEST")) {
         // Endurance, MT, ABS off, power/fuel -1, different stock tyres.
         s.back=frame==2||frame==142;
-        s.quality=frame==3||frame==8||frame==13;
+        s.quality=frame==3||frame==7||frame==13;
         s.aa=frame==4||frame==12;
-        s.reset=frame==6;
-        s.mark=frame==7||frame==9||frame==14;
+        s.reset=frame==5;
+        s.mark=frame==6||frame==8||frame==14;
         s.color=s.aa||s.mark;
-        s.stats=frame==10||frame==11||frame==12;
+        s.stats=frame>=9 && frame<=12;
         s.start=frame==15||frame==17||frame==120;
         s.demo=frame==130;
         s.spin=frame==122||frame==132||frame==134;

@@ -119,6 +119,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
     if (arg && !strcmp(arg,"sg-tour")) return Tour;
     if (arg && !strcmp(arg,"sg-climate")) return Climate;
+    if (arg && !strcmp(arg,"sg-cup")) return Cup;
     if (arg && !strcmp(arg,"sg-wet")) return Wet;
     if (arg && !strcmp(arg,"sg-enduro")) return Enduro;
     if (arg && !strcmp(arg,"sg-quality")) return Quality;
@@ -248,6 +249,12 @@ void course(int index,const char *code,const float *p,int64_t micros,size_t acti
     if(size>0 && size<int(sizeof data))append(data,size_t(size));
 }
 
+extern "C" void drive_season(int round,int rank,int points,int64_t balance,int xp,int valid){
+    if(!connected())return;
+    char line[128];
+    int n=snprintf(line,sizeof line,"@season %d %d %d %lld %d %d\n",round,rank,points,(long long)balance,xp,valid);
+    if(n>0 && size_t(n)<sizeof line)append(line,size_t(n));
+}
 void inventory(bool success) {
     const char *line=success?"@inventory ok\n":"@inventory failed\n";
     if (connected()) append(line,strlen(line));

@@ -195,6 +195,8 @@ internal static class DriverBookTest
         File.Delete(a);File.Delete(b);
         Conditions(road,id);
         File.Delete(a);File.Delete(b);
+        CupTest.CheckCups(id,a,b);
+        File.Delete(a);File.Delete(b);
         Check(DriverBook.Probe(id,road),"Tuned grid / inventory probe");
         Console.WriteLine("Workshop OK: loan, duplicate VIN, stock, undo, rollback and tuned grid");
         Console.WriteLine($"Driver book OK: clean P1 {first}, P5 with contact {next}, one payout, two generations, corruption recovery, read-only fallback");

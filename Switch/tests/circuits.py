@@ -77,3 +77,21 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
         for n in (9,13,22,26):
             (root/f"weather-menu-{n}.png").write_bytes((path/f"nx-{n:04}.png").read_bytes())
         print("Weather controls OK. 16 venue fixtures, storm, 21:00, auto rain and stock override.")
+
+    with tempfile.TemporaryDirectory(dir=root) as garage:
+        path=Path(garage)
+        (path/"circuits.pack").symlink_to(root/"circuits.pack")
+        env=dict(os.environ,NX_CUP_TEST="1",NX_DRIVER_DIR=str(path/"records"))
+        log=subprocess.check_output(["dotnet",str(root/"SimGTNX.dll")],cwd=path,env=env,timeout=40,text=True)
+        rows={int(r[1]):r[2:] for r in map(str.split,log.splitlines()) if r and r[0]=="cup"}
+        assert len(rows)==136 and rows[10][-2:]==["18","0"]
+        assert rows[12][:3]==["Cup","1","True"]
+        assert rows[121][3:5]==["Push","Push"] and rows[122][4]=="Attack"
+        assert rows[124][4:6]==["Defend","-1"]
+        assert int(rows[125][6])>0 and rows[126][6]==rows[125][6] and rows[127][6]=="0"
+        assert all(r[7:10]==["0","0","175000"] for r in rows.values())
+        assert rows[130][0]=="Free" and rows[132][:3]==["Cup","1","False"]
+        assert rows[135][0]=="Free"
+        for n in (4,5,6,8,10,124,130,134):
+            (root/f"season-menu-{n}.png").write_bytes((path/f"nx-{n:04}.png").read_bytes())
+        print("Cup controls OK. Loan, workshop, driver training screen, commands, restart, abandon and manual entry.")

@@ -183,7 +183,7 @@ def verified_power(lap):
 def measurements(rows):
     """Keep each event independent, even for multiple tests in one SD backup."""
     for index, mark in enumerate(rows):
-        if not mark["mark"] or mark.get("scenario") in (8,12,13,15,16,17):
+        if not mark["mark"] or mark.get("scenario") in (8,12,13,15,16,17,19):
             continue
         nearby = surrounding(rows, index)
         notices = [t for t, r in nearby if t >= 0 and r["applet"] == 93]

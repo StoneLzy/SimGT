@@ -9,7 +9,12 @@ namespace SimGT
         internal Func<bool> WriteProfile;
         bool Save()=>WriteProfile!=null&&WriteProfile();
         int version=10;
-        public int car=2,wins;
+        public int car=2,wins,titles;
+        public TeamBook team=new TeamBook();
+        internal void InstallSeasons(Series[] races,int[] best,int selected){
+            seasons=races;finishes=best;tour=seasons[selected];
+            RestoreSeasons();
+        }
         public int[] slots=new int[Model.All.Length];
         public Setup[] garage=new Setup[Model.All.Length*3];
         public int[] tunerRights=new int[Model.All.Length];
@@ -22,6 +27,7 @@ namespace SimGT
             RestoreCollection();
             for(int i=0;i<garage.Length;i++)garage[i]=Setup.Factory(ChassisOf(i/3));
             RestoreTyres();
+            RestoreSeasons();
         }
     }
 }

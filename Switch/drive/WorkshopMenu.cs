@@ -24,8 +24,9 @@ internal sealed unsafe class WorkshopMenu
     Ask confirm;
     string status="";
     int page,row,count;
-    internal WorkshopMenu(DriverBook owner){
+    internal WorkshopMenu(DriverBook owner,int slot=-1){
         book=owner;bench=owner.OpenWorkshop();
+        if(slot>=0)bench?.Switch(slot);
     }
     internal bool Input(int key){
         if(bench==null){book.Show();return false;}

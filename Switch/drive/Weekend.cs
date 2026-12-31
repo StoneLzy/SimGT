@@ -5,18 +5,20 @@ using SimGT;
 // single-car pose ABI. All entries use one shared simulation time.
 internal sealed unsafe class Weekend
 {
-    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, Size=Climate+32;
+    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, CommandInfo=Climate+32, Size=CommandInfo+8;
     internal readonly Session Run;
-    readonly int course;
+    readonly int course,round;
     internal readonly FrameSampler[] samples;
     double remaining,carry;
     internal int Steps {get; private set;}
     internal Weekend(Road road,int id,bool demo,int mode=0,int laps=1,Setup tune=null,int stock=0,WeekendPlan options=null,
-                     Assists assists=null,int energy=-1,int tyre=-1,bool automaticWet=true)
+                     Assists assists=null,int energy=-1,int tyre=-1,bool automaticWet=true,
+                     int cup=0,TeamBook team=null,int round=0)
     {
         var plan=options?.Copy()??new WeekendPlan{level=3};
-        course=plan.course;
-        plan.mode=mode==1 ? Discipline.Sprint : mode==2 ? Discipline.TimeTrial : mode==3 ? Discipline.Endurance : Discipline.Free;
+        course=plan.course;this.round=round;
+        plan.mode=mode==1 ? Discipline.Sprint : mode==2 ? Discipline.TimeTrial : mode==3 ? Discipline.Endurance :
+                  mode==4 ? Discipline.Cup : Discipline.Free;
         plan.laps=laps;
         bool manual=tune!=null && !demo;
         if(tune!=null && tune.car!=id)throw new ArgumentException("Wrong vehicle setup");
@@ -28,6 +30,7 @@ internal sealed unsafe class Weekend
             if(!Compound.All[tyre].rain)dry=tyre;
         }
         Run=new Session(road,entry,assists??new Assists(),plan.mode,plan.sky,plan.Length,plan.level,
+                        championship:cup,academy:manual?team:null,directing:plan.directing,
                         initialEnergy:manual&&energy>0?energy:-1,preferredDry:dry,
                         demo:demo,entries:plan.Count,period:plan.TimeOfDay,openGrid:manual,
                         startPosition:manual?plan.startPosition:0,noContact:manual&&!plan.OpenLaps&&plan.noContact,
@@ -45,7 +48,7 @@ internal sealed unsafe class Weekend
     int noticeKind;
     internal void Service(bool box,bool compound){
         var e=Run.player;
-        if(Run.ComputerDriver||Run.Ended||Run.Forming)return;
+        if(Run.demo||Run.Ended||Run.Forming)return;
         if(compound && Run.CyclePitTyre(1)){notice=3;noticeKind=1;}
         if(!box)return;
         notice=3;noticeKind=0;
@@ -56,6 +59,16 @@ internal sealed unsafe class Weekend
         if(e.service!=SimGT.Service.Booked && e.keepSet && e.energyOrder==0){noticeKind=4;return;}
         Run.Request(Run.suggestWet);
         if(e.service==SimGT.Service.None)noticeKind=5;
+    }
+    internal void Order(bool pace,bool attack,bool defend,bool side){
+        if(!Run.CanCall)return;
+        if(side)Run.PreferSide(Run.PassSide==0?-1:Run.PassSide<0?1:0);
+        if(attack)Run.Order(DriverOrder.Attack);
+        else if(defend)Run.Order(DriverOrder.Defend);
+        else if(pace)Run.Order(Run.PaceOrder switch {
+            DriverOrder.Balance=>DriverOrder.Push, DriverOrder.Push=>DriverOrder.Hard,
+            DriverOrder.Hard=>DriverOrder.Save, _=>DriverOrder.Balance
+        });
     }
     void Capture(bool cut=false)
     {
@@ -72,7 +85,7 @@ internal sealed unsafe class Weekend
             Run.Classify(12);
             return;
         }
-        if(action==4 && !Run.demo && !Run.Forming && remaining<=0){
+        if(action==4 && !Run.ComputerDriver && !Run.Forming && remaining<=0){
             Run.Reposition(Run.player);
             samples[0].Capture(Run.player,true);
             carry=0;
@@ -117,6 +130,12 @@ internal sealed unsafe class Weekend
         WeatherView.Write(Run,course,p+Climate);
         var player=Run.player;
         var car=player.car;
+        p[CommandInfo]=Run.directing?1:0;
+        p[CommandInfo+1]=Run.directing?(int)player.ai.Order:0;
+        p[CommandInfo+2]=Run.directing?Run.PassSide:0;
+        p[CommandInfo+3]=Run.CallRemaining;p[CommandInfo+4]=Run.MarkedDriver;
+        p[CommandInfo+5]=Run.mode==Discipline.Cup?Run.cup+1:0;
+        p[CommandInfo+6]=round+1;p[CommandInfo+7]=(int)Run.PaceOrder;
         p[Pit]=(int)player.service;p[Pit+1]=player.stops;p[Pit+2]=Run.NeedsPit?1:0;
         p[Pit+3]=car.Stored;p[Pit+4]=car.Capacity;p[Pit+5]=car.spec.model.Electric?1:0;
         p[Pit+6]=car.Wear;p[Pit+7]=(int)car.tyre;p[Pit+8]=car.Temp;

@@ -24,6 +24,9 @@
     <EmbeddedResource Include="../../Assets/Resources/Radiance/Front.bytes" LogicalName="Front" />
     <EmbeddedResource Include="../../Assets/Resources/Radiance/Light.bytes" LogicalName="Light" />
     <Compile Include="DriverBook.cs" />
+    <Compile Include="SeasonStorage.cs" />
+    <Compile Include="CupMenu.cs" />
+    <Compile Include="../../Assets/Scripts/Game/SeasonProgress.cs" />
     <Compile Include="NxGarage.cs" />
     <Compile Include="WorkshopStorage.cs" />
     <Compile Include="WorkshopMenu.cs" />
@@ -35,7 +38,7 @@
     <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs" />
     <Compile Include="FrameSampler.cs" />
     <Compile Include="DriveAudio.cs" />
-    <Compile Include="../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
+    <Compile Include="../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/CupTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
     <Compile Include="../../Assets/Scripts/View/ChaseResponse.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/**/*.cs" />
     <EmbeddedResource Include="../../Assets/Resources/Audio/Trackside.bytes" LogicalName="Trackside" />
