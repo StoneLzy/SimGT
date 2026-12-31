@@ -4,21 +4,22 @@ using SimGT;
 
 // Both targets use little-endian 32-bit words. A format/version mismatch
 // prevents writes. Keys follow the desktop's stable car/track/weather IDs.
-internal sealed unsafe class DriverBook
+internal sealed unsafe partial class DriverBook
 {
 #if SWITCH_NX
     const string Native="__Internal";
 #else
     const string Native="simdrive";
 #endif
-    [DllImport(Native)] static extern int drive_load(int slot,int* dst,int bytes);
-    [DllImport(Native)] static extern int drive_store(int slot,int* src,int bytes);
+    [DllImport(Native)] static extern int drive_load(int slot,byte* dst,int bytes);
+    [DllImport(Native)] static extern int drive_store(int slot,byte* src,int bytes);
     [DllImport(Native)] static extern void drive_balance(long balance,int wins,int starts,float best,int prize,int status);
     [DllImport(Native)] static extern void drive_offer(int model,int price,int copies);
+    [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline);
     [DllImport(Native)] static extern void drive_pick(int model,int serial,int paint,int freeSlots);
-    const int Magic=0x584e4753,Version=2,Header=12,Capacity=128,Words=768;
+    const int Magic=0x584e4753,Version=3,Header=12,Capacity=128,Words=768;
     const int Serial=11,Stock=Header+Capacity*2,Extras=Stock+128,MaxExtra=Words-Extras-1;
-    readonly Pilot pilot=new Pilot();
+    Pilot pilot;
     const int Generation=2,Car=3,Low=4,High=5,Starts=6,Wins=7,Laps=8,Clean=9,Count=10;
     readonly int[] data=new int[Words];
     int current=-1,lastCompleted;
@@ -37,7 +38,7 @@ internal sealed unsafe class DriverBook
         dirty=true;
     }
     internal int Copies(int model)=>pilot.Copies(model);
-    internal static bool Probe(int initial){
+    internal static bool Probe(int initial,Road road){
         var book=new DriverBook(initial);
         if(book.State!=0||book.Copies(initial)!=1||book.Copies(1)!=0)return false;
         if(book.Buy(3)||book.Balance!=175000)return false;
@@ -49,29 +50,47 @@ internal sealed unsafe class DriverBook
         if(reloaded.State!=0||reloaded.Selected!=1||reloaded.Vin!=1||reloaded.Paint!=3||
            reloaded.Copies(1)!=2||reloaded.Balance!=175000-2*ShowroomStock.Price(1))return false;
         reloaded.Next(1);
-        return reloaded.Vin==0&&reloaded.Paint==2;
+        if(reloaded.Vin!=0||reloaded.Paint!=2)return false;
+        // A loan car can be set up before purchase. Copy B to C and undo.
+        reloaded.Begin(0);
+        var workshop=reloaded.OpenWorkshop();
+        if(reloaded.Owned||workshop==null)return false;
+        workshop.Switch(1);
+        var edit=workshop.Edit.Copy();
+        edit.Preset(1);edit.ecu=2;edit.tyre=(int)Tyre.Soft;
+        workshop.Set(edit);
+        workshop.Duplicate(2);
+        int cost=Pilot.RubberPrice(edit.tyre);
+        if(workshop.Price!=cost||workshop.active!=2)return false;
+        workshop.Undo();
+        if(workshop.active!=1||!WorkshopSession.Same(edit,workshop.Edit))return false;
+        long due=reloaded.Balance-cost;
+        if(!workshop.Store())return false;
+        var saved=new DriverBook(initial);
+        if(saved.State!=0||saved.Owned||saved.Slot!=1||saved.Balance!=due||
+           !WorkshopSession.Same(saved.Tune,edit)||saved.OpenWorkshop().Price!=0)return false;
+        var run=new Weekend(road,0,false,1,1,saved.Tune,saved.Tyres).Run;
+        run.StepOnce(default);
+        return run.ticks==1&&run.field.Length==8&&run.player.car.spec.setup.ecu==2&&
+            (int)run.player.car.tyre==edit.tyre&&Array.IndexOf(run.TyreOptions,edit.tyre)>=0;
     }
     internal void Register(){
         for(int i=0;i<Model.All.Length;i++)
             drive_offer(i,ShowroomStock.Price(i),Copies(i));
         Pick();Show();
     }
-    void Pick()=>drive_pick(Selected,Vin,Paint,MaxExtra-data[Extras]);
-    void Restore(){
-        int[] extra=new int[data[Extras]];
-        var owned=new bool[Model.All.Length];
-        for(int i=0;i<owned.Length;i++)owned[i]=(data[Stock+i]&4)!=0;
-        for(int i=0;i<extra.Length;i++)extra[i]=data[Extras+1+i]>>2;
-        pilot.wins=Victories;
-        pilot.RestoreNx(Selected,data[Serial],owned,extra);
-        pilot.credits=Balance;
+    void Pick(){
+        drive_pick(Selected,Vin,Paint,MaxExtra-data[Extras]);
+        var spec=new Spec(Tune);
+        drive_rating(Selected,Slot,(int)MathF.Round(spec.PP),(int)spec.limit);
     }
+    internal void RefreshCar(){Pick();Show();}
     internal bool Buy(int model){
         if(readOnly||(uint)model>=Model.All.Length||data[Extras]>=MaxExtra||
            Balance<ShowroomStock.Price(model))return false;
         Checkpoint();
         if(failed||readOnly)return false;
-        var before=(int[])data.Clone();
+        var before=Pack();
         pilot.credits=Balance;
         if(!pilot.Order(Setup.Factory(model)))return false;
         Balance=pilot.credits;
@@ -84,8 +103,9 @@ internal sealed unsafe class DriverBook
         dirty=true;
         Checkpoint();
         if(failed||readOnly){
-            Array.Copy(before,data,Words);dirty=false;
-            Restore();Register();return false;
+            Buffer.BlockCopy(before,0,data,0,Words*4);dirty=false;
+            pilot=Unpack(data,before,before.Length);
+            Register();return false;
         }
         drive_offer(model,ShowroomStock.Price(model),Copies(model));
         Pick();return true;
@@ -142,27 +162,7 @@ internal sealed unsafe class DriverBook
     internal DriverBook(int car) {
         data[0]=Magic;data[1]=Version;data[Car]=car;Balance=175000;
         data[Stock+car]=4;
-        int[] candidate=new int[Words];
-        for(int slot=0;slot<2;slot++){
-            int result;
-            fixed(int* p=candidate) result=drive_load(slot,p,Words*4);
-            if(result==-2){
-                // v1 (0.4.0) ended at the last lap record, before inventory.
-                Array.Clear(candidate);
-                fixed(int* p=candidate) result=drive_load(slot,p,Stock*4);
-                if(result==1 && candidate[1]==1){
-                    candidate[1]=Version;candidate[Stock+car]=4;
-                } else result=-2;
-            }
-            if(result==0)continue;
-            if(result==-1){recovered=true;continue;}
-            if(result!=1||!Valid(candidate)){readOnly=true;continue;}
-            if(candidate[Generation]>data[Generation]){
-                Array.Copy(candidate,data,Words);current=slot;
-            }
-        }
-        if(current<0 && recovered)readOnly=true;
-        Restore();
+        LoadProfile(car);
     }
     internal void Begin(int car) {
         lastCompleted=Award=0;started=scored=false;
@@ -172,11 +172,12 @@ internal sealed unsafe class DriverBook
     }
     internal void Show()=>drive_balance(Balance,Victories,Races,Best(Selected),Award,State);
     internal void Checkpoint() {
-        if(!dirty||readOnly)return;
+        if((!dirty&&!failed)||readOnly)return;
         if(data[Generation]==int.MaxValue){readOnly=true;Show();return;}
         int next=current==0?1:0;
         data[Generation]++;
-        fixed(int* p=data)failed=drive_store(next,p,Words*4)!=1;
+        byte[] profile=Pack();
+        fixed(byte* p=profile)failed=drive_store(next,p,profile.Length)!=1;
         if(failed)data[Generation]--;
         else {current=next;dirty=recovered=false;}
         Show();

@@ -10,11 +10,14 @@ internal sealed unsafe class Weekend
     internal readonly FrameSampler[] samples;
     double remaining,carry;
     internal int Steps {get; private set;}
-    internal Weekend(Road road,int id,bool demo,int mode=0,int laps=1)
+    internal Weekend(Road road,int id,bool demo,int mode=0,int laps=1,Setup tune=null,int stock=0)
     {
         var kind=mode==1 ? Discipline.Sprint : mode==2 ? Discipline.TimeTrial : Discipline.Free;
-        Run=new Session(road,Setup.Factory(id),new Assists(),kind,Sky.Day,laps,3,demo:demo,
-                        entries:kind==Discipline.Sprint ? 8 : 1);
+        bool manual=tune!=null && !demo;
+        if(tune!=null && tune.car!=id)throw new ArgumentException("Wrong vehicle setup");
+        Run=new Session(road,tune?.Copy()??Setup.Factory(id),new Assists(),kind,Sky.Day,laps,3,demo:demo,
+                        entries:kind==Discipline.Sprint ? 8 : 1,openGrid:manual);
+        if(manual)Run.SetPitStock(stock);
         // Same stage duration and split at the green light as Competition.Tick.
         remaining=Run.FreeRun ? 0 : Run.TimeTrial ? 1.85 : 3.27;
         samples=new FrameSampler[Run.field.Length];

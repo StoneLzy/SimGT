@@ -19,6 +19,10 @@
     <Compile Include="Weekend.cs" />
     <Compile Include="DriverBook.cs" />
     <Compile Include="NxGarage.cs" />
+    <Compile Include="WorkshopStorage.cs" />
+    <Compile Include="WorkshopMenu.cs" />
+    <Compile Include="../../Assets/Scripts/Game/TyreStock.cs" />
+    <Compile Include="../../Assets/Scripts/Game/WorkshopSession.cs" />
     <Compile Include="../../Assets/Scripts/Game/Collection.cs" />
     <Compile Include="../../Assets/Scripts/Game/TyreInventory.cs" />
     <Compile Include="../../Assets/Scripts/Game/WeekendPlan.cs" />

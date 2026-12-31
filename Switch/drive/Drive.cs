@@ -28,7 +28,7 @@ internal static unsafe class Drive
         return data;
     }
 
-    static void Label(byte* target,int size,string label,bool upper=true)
+    internal static void Label(byte* target,int size,string label,bool upper=true)
     {
         int n=0;
         foreach(char c in label){
@@ -85,7 +85,7 @@ internal static unsafe class Drive
             if(launch==3){
                 bool passed=false;
                 if(drive_scratch(1)==1){
-                    try {passed=DriverBook.Probe(id);}
+                    try {passed=DriverBook.Probe(id,road);}
                     catch(Exception){passed=false;}
                     finally {if(drive_scratch(0)!=1)passed=false;}
                 }
@@ -100,12 +100,14 @@ internal static unsafe class Drive
             RegisterCars(id);
             book?.Register();
             using var sound = new DriveAudio(id,Data);
-            var game=new Weekend(road,id,false);
+            WorkshopMenu workshop=null;
+            var game=new Weekend(road,id,false,tune:book?.Tune,stock:book?.Tyres??0);
             var run=game.Run;
             float* pose=stackalloc float[Weekend.Size];
             float* axes=stackalloc float[11];
 #if !SWITCH_NX
             bool trace = Environment.GetEnvironmentVariable("NX_INPUT_TEST") != null;
+            bool tuning=Environment.GetEnvironmentVariable("NX_TUNE_TEST")!=null;
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
             int frame = 0;
 #endif
@@ -118,9 +120,17 @@ internal static unsafe class Drive
 #endif
                 if (action < 0){book?.Checkpoint();break;}
                 long start = drive_ns();
-                if(book!=null && axes[9]!=0){
+                if(book!=null && axes[9]>0){
+                    axes[0]=0; // A garage action must not integrate menu time.
                     int request=(int)axes[9],value=(int)axes[10];
-                    if(request==3)book.PaintCar(value);
+                    if(request==4){
+                        workshop??=new WorkshopMenu(book);
+                        if(!workshop.Input(value)){
+                            workshop=null;
+                            action=2;
+                        }
+                    }
+                    else if(request==3)book.PaintCar(value);
                     else {
                         if(request==2)book.Next(value);
                         else if(!book.Buy(value))book.Show();
@@ -132,7 +142,8 @@ internal static unsafe class Drive
                     book?.Checkpoint();
                     id=(int)axes[8];
                     if(action==2)book?.Begin(id);
-                    game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7]);
+                    var active=book?.Selected==id&&axes[9]>=0?book:null;
+                    game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7],active?.Tune,active?.Tyres??0);
                     run=game.Run;
                 }
                 var command=new Command{analog=true,keyboard=false,
@@ -149,6 +160,10 @@ internal static unsafe class Drive
                 pose[35] = (drive_ns()-audioStart)*1e-3f;
                 drive_frame(pose);
 #if !SWITCH_NX
+                if(tuning){
+                    var setup=run.player.car.spec.setup;
+                    Console.WriteLine($"tune {++frame} {action} {book.Slot} {book.Balance} {setup.ecu} {setup.tyre} {run.ticks} {book.Paint} {book.State} {run.mode}");
+                }
                 if(events) Console.WriteLine($"event {++frame} {run.mode} {run.field.Length} {run.laps} {run.ticks} {run.player.startPosition}");
                 if (action >= 2 || game.Steps > 0 && run.ticks % 2400 == 0)
                     Console.WriteLine($"action={action} ticks={run.ticks} kmh={run.player.car.Kmh:F1} s={run.player.car.s:F1} laps={run.player.completed} best={run.player.best:F2}");

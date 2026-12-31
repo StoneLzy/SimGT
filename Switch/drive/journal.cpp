@@ -11,9 +11,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <zstd.h>
+#include <memory>
+#include <new>
 
 namespace {
-constexpr size_t maxBytes=3072;
+constexpr size_t maxBytes=512*1024;
 char scratch[256];
 bool location(int slot,char *path,size_t cap,bool create) {
 #ifdef __SWITCH__
@@ -33,37 +35,44 @@ bool location(int slot,char *path,size_t cap,bool create) {
 }
 
 // -2 is an I/O error or an unknown format. Protect that file from writes.
-// -1 is a damaged record, 0 is absent and 1 is a checked frame.
+// -1 is a damaged record, 0 is absent, a positive value is the checked byte count.
 extern "C" int drive_load(int slot,void *dst,int size) {
     char path[512];
     if (!dst || size<=0 || size>int(maxBytes) || !location(slot,path,sizeof path,false)) return -2;
     FILE *f=fopen(path,"rb");
     if (!f) return errno==ENOENT?0:-2;
-    unsigned char buffer[4096];
-    const size_t n=fread(buffer,1,sizeof buffer,f);
+    const size_t bound=ZSTD_compressBound(maxBytes)+1;
+    std::unique_ptr<unsigned char[]> storage(new(std::nothrow) unsigned char[bound]);
+    if (!storage) {fclose(f);return -2;}
+    auto *buffer=storage.get();
+    const size_t n=fread(buffer,1,bound,f);
     bool error=ferror(f);
-    if (fclose(f) || error || n==sizeof buffer) return -2;
+    if (fclose(f) || error || n==bound) return -2;
     if (n<6 || ZSTD_findFrameCompressedSize(buffer,n)!=n) return -1;
-    if (ZSTD_getFrameContentSize(buffer,n)!=size_t(size)) return -2;
+    auto bytes=ZSTD_getFrameContentSize(buffer,n);
+    if (!bytes || bytes>size_t(size)) return -2;
     if (!(buffer[4]&4)) return -1; // Content checksum must be present.
-    return ZSTD_decompress(dst,size_t(size),buffer,n)==size_t(size)?1:-1;
+    return ZSTD_decompress(dst,size_t(size),buffer,n)==bytes?int(bytes):-1;
 }
 
 extern "C" int drive_store(int slot,const void *src,int size) {
     char path[512];
     if (!src || size<=0 || size>int(maxBytes) || !location(slot,path,sizeof path,true)) return 0;
-    unsigned char buffer[4096];
+    size_t bound=ZSTD_compressBound(size_t(size));
+    std::unique_ptr<unsigned char[]> storage(new(std::nothrow) unsigned char[bound]);
+    if (!storage) return 0;
+    auto *buffer=storage.get();
     ZSTD_CCtx *ctx=ZSTD_createCCtx();
     if (!ctx) return 0;
     const size_t param=ZSTD_CCtx_setParameter(ctx,ZSTD_c_checksumFlag,1);
-    const size_t n=ZSTD_compress2(ctx,buffer,sizeof buffer,src,size_t(size));
+    const size_t n=ZSTD_compress2(ctx,buffer,bound,src,size_t(size));
     ZSTD_freeCCtx(ctx);
     if (ZSTD_isError(param) || ZSTD_isError(n)) return 0;
     FILE *f=fopen(path,"wb");
     if (!f) return 0;
     bool ok=fwrite(buffer,1,n,f)==n && !fflush(f) && !fsync(fileno(f));
     if (fclose(f)) ok=false;
-    return ok && drive_load(slot,buffer,size)==1 && !memcmp(src,buffer,size);
+    return ok && drive_load(slot,buffer,size)==size && !memcmp(src,buffer,size);
 }
 
 // A fresh, exclusive directory for the fleet test. Never point test

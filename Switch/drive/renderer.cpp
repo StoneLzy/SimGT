@@ -65,6 +65,12 @@ int modelCount=0,packedCount=0,selectedCar=0,defaultCar=0;
 int order[maxModels],highlight=0;
 bool choosing=false,buying=false;
 int serial=0,remainingSlots=0;
+struct Sheet {
+    char labels[32][48]{};
+    int count=0,row=0,active=0,flags=0;
+    bool openKey=false;
+} sheet;
+int activeSlot=0,activePP=0,activeLimit=0;
 constexpr int pageSize=8;
 const vec3 liveries[grid::maxCars]={{0,0,0},{.86f,.56f,.012f},{.78f,.044f,.012f},{.8f,.82f,.87f},
     {.058f,.092f,.17f},{.015f,.25f,.34f},{.55f,.52f,.43f},{.11f,.40f,.14f}};
@@ -371,11 +377,73 @@ void catalogue() {
     right("A   CHOOSE          B   BACK",1122,644,22,teal);
 }
 
+void workshop(){
+    char s[112];
+    auto &lines=sheet.labels;
+    const auto &car=models[selectedCar].names;
+    const vec4 stripe(.018,.203,.221,1);
+    rect(0,0,1280,720,vec4(.005,.019,.035,.76));
+    rect(78,32,1124,656,vec4(.012,.034,.054,.97));
+    rect(78,32,1124,5,teal);
+    text("WORKSHOP",119,95,42,white,1);
+    text(lines[8],392,90,18,ice);
+    float size=std::min(30.f,30.f*382.f/measure(car.label,30,1));
+    right(car.label,960,91,size,white,1);
+    for(int i=0;i<3;i++){
+        float x=992+56*i;
+        bool active=sheet.active==i;
+        rect(x,58,46,43,active?teal:stripe);
+        s[0]='A'+i;s[1]=0;
+        text(s,x+15,88,25,active?dark:white,1);
+    }
+    text(lines[0],122,148,21,teal,1);
+    right("L / R    PAGE",690,147,17,ice);
+    const float step=std::min(50.f,409.f/sheet.count);
+    for(int j=0;j<sheet.count;j++){
+        float y=164+j*step;
+        bool focus=j==sheet.row;
+        if(focus){rect(115,y,593,step,stripe);rect(115,y,4,step,teal);}
+        rect(115,y+step-1,593,1,vec4(.13,.23,.27,.75));
+        text(lines[10+2*j],137,y+step*.5f+8,20,focus?teal:ice);
+        right(lines[11+2*j],687,y+step*.5f+8,22,focus?teal:white,1);
+    }
+    text("SAVED     /     PREVIEW",764,148,19,ice);
+    const char *units[]={"PP","PS","KG","TYRE"};
+    for(int i=0;i<4;i++){
+        float y=167+i*51;
+        text(units[i],765,y+30,19,ice);
+        right(lines[1+i],1154,y+31,26,i?white:teal,1);
+    }
+    rect(762,379,392,1,ice);
+    const char *costs[]={"BALANCE","NEW TYRES","AFTER SAVE"};
+    snprintf(s,sizeof s,"%lld CR",ledger.credits);
+    for(int i=0;i<3;i++){
+        float y=417+i*44;
+        text(costs[i],765,y,18,ice);
+        right(i==0?s:i==1?lines[5]:lines[9],1155,y,23,i==1?teal:white,1);
+    }
+    if(lines[6][0] && !(sheet.flags&1))right(lines[6],1154,557,19,red);
+    else right(lines[7],1154,557,18,(sheet.flags&4)?teal:ice,1);
+    rect(115,587,1040,1,vec4(.22,.4,.5,.87));
+    text("UP / DOWN   SELECT       < >   CHANGE       -   SLOT       Y   COPY",121,620,19,ice);
+    text("X   UNDO",122,661,19,(sheet.flags&2)?white:vec4(.41,.55,.62,1));
+    text("R3   RESTORE FACTORY",268,661,19,ice);
+    right("A   SAVE AND USE             B   BACK",1154,661,21,teal,1);
+    if(sheet.flags&1){
+        rect(0,0,1280,720,vec4(.003,.01,.018,.8));
+        rect(256,246,768,228,vec4(.012,.034,.054,1));
+        rect(256,246,768,4,teal);
+        text(lines[6],303,337,29,white,1);
+        text("A   CONFIRM            B   CANCEL",303,420,22,teal);
+    }
+}
+
 void layout(const float* p,int mode,bool paused,bool profile,int view) {
     char s[128];
     const int entries=int(p[grid::count]);
     const bool sprint=entries>1;
     if (mode && !bench.done && p[grid::state]>0) {standings(p,mode);flush();return;}
+    if (mode==0 && sheet.count) {workshop();flush();return;}
     if (mode==0 && choosing) {catalogue();flush();return;}
     if (mode==0) {
         rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
@@ -408,11 +476,13 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         else snprintf(s,sizeof s,"DOWN   %dp     AA %s",height,filterName(manualAA));
         right(s,1207,570,17,ice);
         rect(699,590,528,32,dark,7);
-        text("X   TEST 540 / 720       L + X   TEST VIDEO SAVE",719,612,18,teal,0,.6f);
+        text(ledger.visible?"L   WORKSHOP       X   TEST       L + X   VIDEO TEST":
+             "X   TEST 540 / 720       L + X   TEST VIDEO SAVE",719,612,18,teal,0,.6f);
         rect(49,499,4,97,teal);
         const auto &display=models[selectedCar];
         snprintf(s,sizeof s,"%s     /     %d     /     %s     /     %d PP",
-                 display.names.make,display.year,display.names.code,display.pp);
+                 display.names.make,display.year,display.names.code,ledger.visible?activePP:display.pp);
+        if(ledger.visible) snprintf(s+strlen(s),sizeof s-strlen(s),"    /    SETUP %c",'A'+activeSlot);
         text(s,70,521,18,teal,0,1);
         float size=std::min(84.f,84.f*595.f/measure(display.names.label,84,1));
         text(display.names.label,66,592,size,white,1);
@@ -450,7 +520,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         rect(pm.x-4,pm.y-4,8,8,teal);
         rect(921,570,307,109,dark,20);
         for(int i=0;i<36;i++) {
-            vec4 c=i<36*p[7]/float(std::max(1,models[int(p[grid::model])].limit))?(i>=31?red:teal):vec4(.29,.36,.42,.71);
+            vec4 c=i<36*p[7]/float(std::max(1,ledger.visible && !bench.test?activeLimit:models[int(p[grid::model])].limit))?(i>=31?red:teal):vec4(.29,.36,.42,.71);
             rect(952+i*7.8f,581,6,9,c,2);
         }
         snprintf(s,sizeof s,"%d",int(std::abs(p[6])+.5f));
@@ -1160,6 +1230,16 @@ extern "C" void drive_pick(int id,int vin,int hue,int freeSlots) {
     buying=false;
 }
 
+extern "C" void drive_rating(int id,int slot,int points,int redline) {
+    if(id!=selectedCar || id<0 || id>=modelCount)return;
+    activeSlot=slot;activePP=points;activeLimit=redline;
+}
+extern "C" void drive_sheet(const char *labels,int count,int row,int active,int flags) {
+    if(!labels || count<1 || count>11){sheet={};return;}
+    memcpy(sheet.labels,labels,(10+count*2)*48);
+    sheet.count=count;sheet.row=row;sheet.active=active;sheet.flags=flags;
+}
+
 extern "C" int drive_input(float *axes) {
     axes[9]=axes[10]=0;
     if (failure[0]) return -1;
@@ -1179,6 +1259,22 @@ extern "C" int drive_input(float *axes) {
 #ifndef __SWITCH__
     dt=1.f/30;
 #endif
+    if (!mode && !choosing && ledger.visible && !bench.test && !bench.requested) {
+        // Open on release so holding L then pressing X still starts the capture test.
+        if(sheet.count){
+            int key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
+                in.previous?5:in.camera?6:in.pause?7:in.demo?8:in.reset?9:in.spin?10:0;
+            if(key){axes[9]=4;axes[10]=float(key);}
+            in={};
+        } else {
+            if(in.previous)sheet.openKey=true;
+            if(in.reset || in.start || in.demo || in.pause)sheet.openKey=false;
+            if(sheet.openKey && !in.handbrake){
+                sheet.openKey=false;
+                axes[9]=4;in={};
+            }
+        }
+    }
     if (!mode && !choosing && in.reset && !bench.requested)
         bench.requested=in.handbrake?live::Capture:live::Laps;
     if (bench.requested) {
@@ -1244,7 +1340,7 @@ extern "C" int drive_input(float *axes) {
             for (int i=0;i<5;i++) axes[i]=0;
             axes[5]=1;
             axes[6]=bench.race()?grid::Sprint:grid::Free;
-            axes[7]=1;axes[8]=float(defaultCar);
+            axes[7]=1;axes[8]=float(defaultCar);axes[9]=-1; // factory test, bypass the manual setup
             raceState=0;
             trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;
             return mode?3:2;

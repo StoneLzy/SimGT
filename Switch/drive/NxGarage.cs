@@ -6,6 +6,8 @@ namespace SimGT
     // The NX adapter supplies the fields normally hosted by Unity's Pilot.
     public sealed partial class Pilot
     {
+        internal Func<bool> WriteProfile;
+        bool Save()=>WriteProfile!=null&&WriteProfile();
         int version=10;
         public int car=2,wins;
         public int[] slots=new int[Model.All.Length];

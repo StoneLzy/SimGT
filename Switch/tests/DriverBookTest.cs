@@ -58,9 +58,43 @@ internal static class DriverBookTest
         Check(!safe.Buy(1)&&safe.Copies(1)==0&&safe.Balance==before&&safe.State==3,"Write failure charged credits");
         Directory.Delete(a);File.Move(a+".old",a);
         Check(new DriverBook(id).Balance==before,"Failed order replaced good save");
+        // Reuse the same failing slot to exercise tyre rights and tune rollback.
+        var bench=safe.OpenWorkshop();
+        Check(bench!=null,"Loan workshop blocked");
+        var edit=bench.Edit.Copy();
+        edit.tyre=(int)Tyre.Soft;edit.turbo=1;
+        bench.Set(edit);
+        int stock=safe.Tyres;
+        File.Move(b,b+".old");Directory.CreateDirectory(b);
+        Check(!bench.Store() && safe.Balance==before && safe.Tyres==stock && safe.Tune.turbo==0 &&
+              bench.Dirty && bench.Price==Pilot.RubberPrice(edit.tyre),"Failed workshop commit leaked");
+        Directory.Delete(b);File.Move(b+".old",b);
+        Check(bench.Store() && !bench.Dirty && bench.Price==0,"Workshop retry");
+        var after=new DriverBook(id);
+        Check(after.Balance==before-Pilot.RubberPrice(edit.tyre) && WorkshopSession.Same(after.Tune,edit),"Failed retry reload");
+        Check(after.Buy(0) && WorkshopSession.Same(after.Tune,edit),"First purchase reset loan tune");
+        Check(after.Buy(0) && after.Vin==1 && after.Tune.turbo==0 && after.Tyres==stock,"Duplicate inherited setup");
+        after.Next(0);
+        Check(after.Tune.turbo==1 && after.Vin==0 && after.OpenWorkshop().Price==0,"Original lost tune");
+        // The same shared reader must round-trip all factory models and gear counts.
+        for(int model=0;model<Model.All.Length;model++){
+            var t=Setup.Factory(model);
+            t.Preset(2);t.turbo=2;t.NormaliseSpec();
+            using var stream=new MemoryStream();
+            using var writer=new BinaryWriter(stream);
+            SetupBinary.WriteBuild(writer,t);
+            stream.Position=0;
+            using var reader=new BinaryReader(stream);
+            var copy=Setup.Factory(model);
+            SetupBinary.ReadBuild(reader,copy);
+            Check(WorkshopSession.Same(copy,t)&&stream.Position==stream.Length,"Setup binary "+model);
+        }
         File.WriteAllBytes(a,new byte[]{1});File.WriteAllBytes(b,new byte[]{2});
         var locked=new DriverBook(id);locked.Begin(0);locked.Checkpoint();
         Check(locked.State==2&&File.ReadAllBytes(a)[0]==1&&File.ReadAllBytes(b)[0]==2,"Damaged files replaced");
+        File.Delete(a);File.Delete(b);
+        Check(DriverBook.Probe(id,road),"Tuned grid / inventory probe");
+        Console.WriteLine("Workshop OK: loan, duplicate VIN, stock, undo, rollback and tuned grid");
         Console.WriteLine($"Driver book OK: clean P1 {first}, P5 with contact {next}, one payout, two generations, corruption recovery, read-only fallback");
         return 0;
     }

@@ -145,12 +145,27 @@ void present() {
     if (auto err=glGetError()) {fprintf(stderr,"GL error %x at %d\n",err,frame);abort();}
     if (frame==1 || frame==3 || frame==5 || frame==60 || frame==150 || frame==350 || frame==800 || frame==1500 || frame==2300)
         snapshot(frame);
+    if (getenv("NX_TUNE_TEST") && (frame==7 || frame==10 || frame==14 || frame==20 || frame==25)) snapshot(frame);
     if (frame==2271*6+1) snapshot(frame);
 }
 bool beforeStart() { return true; }
 void loadingPresent() {}
 bool poll(Input &s) {
     ++frame;
+    if (getenv("NX_TUNE_TEST")) {
+        if (getenv("NX_TUNE_RELOAD")) {s.start=frame==2;return frame<=5;}
+        // L, slot B, ECU, tyres, cancel the bill. Copy to C then undo.
+        s.previous=frame==2||frame==15;
+        s.handbrake=frame==2||frame==15;
+        s.pause=frame==4;
+        s.mark=s.color=frame==5||frame==7||frame==17;
+        s.camera=frame==6||frame==23;
+        s.start=frame==8||frame==11||frame==13||frame==14||frame==19||frame==24;
+        s.back=frame==9||frame==18;
+        s.demo=frame==10;
+        s.reset=frame==12;
+        return frame<=150;
+    }
     if (getenv("NX_SHOP_TEST")) {
         s.pause=frame==2||frame==10||frame==14;
         s.reset=frame==4 || frame==7;

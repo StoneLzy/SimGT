@@ -220,7 +220,7 @@ namespace SimGT
             // the strengthened engine for the standard engine in a race.
             writer.Write((byte)((person.confirmed?1:0)|(person.loan?2:0)|(t.Team69?4:0)|(t.Built3S?8:0)));
             writer.Write(person.design);
-            WriteBuild(writer,t);
+            SetupBinary.WriteBuild(writer,t);
         }
         bool ReadPerson(Person p,int index=-1,bool keepBuild=false){
             int length=reader.ReadByte();
@@ -239,7 +239,7 @@ namespace SimGT
             t.team69=(flags&4)!=0;t.forged3S=(flags&8)!=0;
             if(t.team69!=t.Team69||t.forged3S!=t.Built3S)return false;
             p.confirmed=(flags&1)!=0;p.loan=(flags&2)!=0;p.design=reader.ReadUInt64();
-            ReadBuild(reader,t);
+            SetupBinary.ReadBuild(reader,t);
             if(p.design!=0){
                 if(index<0||!keepBuild||p.loan||art[index].key!=p.design||!art[index].Complete)return false;
                 t.marks=(Mark[])art[index].marks.Clone();

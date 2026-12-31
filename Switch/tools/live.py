@@ -132,7 +132,7 @@ def read_stream(stream,folder,test):
                 if test!="fleet" or inventory: raise ValueError("Unexpected inventory result")
                 inventory=raw==b"@inventory ok\n"
                 (folder/"inventory.txt").write_bytes(raw)
-                print("Isolated purchase, duplicate, paint and reload", "OK" if inventory else "FAILED",flush=True)
+                print("Isolated purchase, paint, A/B/C, tyre bill, reload and tuned grid", "OK" if inventory else "FAILED",flush=True)
                 continue
             if raw.startswith(b"@car "):
                 tag,idx,key,steps=raw.decode("ascii").split()
