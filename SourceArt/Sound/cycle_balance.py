@@ -3,8 +3,10 @@
 Retain integer 720-degree orders (including unequal combustion
 pulses), phase and row RMS. Attenuate the repeating sidebands near
 firing harmonics. Preserve the measured energy around the first firing
-carrier locally so suppression does not thin the low engine note. The runtime then
-changes the residual detail at crank-synchronous boundaries, not rpm.
+carrier locally so suppression does not thin the low engine note. The runtime uses
+continuous read heads with slow transitions at crank-synchronous
+boundaries, not rpm. The diagnosed mid-order sidebands are refined
+without a broad EQ or gain change.
 This is specific to the three diagnosed takes, not a fleet-wide EQ.
 """
 import argparse
@@ -42,7 +44,22 @@ def balance(name, pcm, events, period):
     # Match each original grain's RMS, without digital clipping.
     gain = np.sqrt((x*x).sum(axis=-1, keepdims=True)/(y*y).sum(axis=-1, keepdims=True))
     y *= np.minimum(gain, .9999/abs(y).max(axis=-1, keepdims=True))
-    return np.rint(y*32768).astype('<i2')
+    # Preserve the earlier low-order carrier recovery above. On these
+    # diagnosed takes only, refine the remaining *noninteger* sidebands
+    # between the second shaft-cycle order and eighth firing harmonic of
+    # a four-cylinder. This region covers the observed fast flutter in
+    # the loaded Jazz exhaust. Leave all integer-cycle harmonics, the
+    # suborders, and the upper texture in their measured phase. Use the
+    # same quantized intermediate bank as the offline R2 comparison, so
+    # the R2 -> R3 change is exactly reproducible from the stock bank.
+    r2 = np.rint(y*32768).astype('<i2').astype(float)/32768.
+    h = np.fft.rfft(r2, axis=-1)
+    mid = (k % period != 0) & (k >= 2*period) & (k <= 32*period)
+    h[:,mid] *= .5
+    refined = np.fft.irfft(h, n=n, axis=-1)
+    gain = np.sqrt((r2*r2).mean(axis=-1)/(refined*refined).mean(axis=-1))
+    refined *= np.minimum(gain, .9999/abs(refined).max(axis=-1))[:,None]
+    return np.rint(refined*32768).astype('<i2')
 
 
 def apply(bank):

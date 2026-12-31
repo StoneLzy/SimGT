@@ -109,43 +109,53 @@ namespace SimGT
         public struct Cursor
         {
             Take take;
-            double at;
-            float scale,grain;
-            int last,chosen,preceding;
+            double at,position;
+            float scale,grain,fade;
+            // Let the recorded waveform run continuously. Select another
+            // whole-cycle offset only every 4--8 work cycles, and crossfade
+            // both moving read heads over three complete work cycles.
+            // The old one-cycle selection produced audible fast flutter
+            // in the Jazz exhaust around 5700 rpm. No pitch change or
+            // sample-time jump occurs while a head advances.
+            int activeOffset,targetOffset,remaining;
             uint sequence;
-            bool vary;
-            // The diagnosed takes have a short recorded amplitude sequence
-            // that repeats every 6/8/10 engine cycles. Revisit their actual
-            // recorded cycles in a deterministic, long sequence. Do not
-            // change firing order, timing, playback speed or engine pitch.
+            bool vary,transition;
             public void Pick(Trackside set,Mic mic,float events,float offset){
-                take=set.Get(mic);scale=take.increment*events;at=offset*Size;
+                take=set.Get(mic);
+                scale=take.increment*events;at=offset*Size;
                 vary=mic==Mic.CivicOff||mic==Mic.Jazz||mic==Mic.SwiftRev;
-                grain=Size/(float)take.period;
-                last=chosen=preceding=(int)(at/grain);
+                grain=Size/(float)take.period;position=at/grain;
+                position-=Math.Floor(position);
                 sequence=(uint)(offset*16777216)+((uint)mic+1)*31337;
+                activeOffset=targetOffset=0;
+                remaining=4+(int)(sequence%5);
+                transition=false;fade=0;
+            }
+            float Sample(int offset,float band){
+                double p=at+offset*grain;
+                if(p>=Size)p-=Size;
+                return take.Read((float)p,band);
             }
             public float Read(float turn,float band){
-                at+=turn*scale;
-                if(at>=Size)at-=Size;
+                double advance=turn*scale;
+                at+=advance;if(at>=Size)at-=Size;
                 if(!vary)return take.Read((float)at,band);
-                int cycle=Math.Min((int)(at/grain),take.period-1);
-                float ph=(float)(at-cycle*grain);
-                if(cycle!=last){
-                    // At the seam continue the preceding source naturally,
-                    // then blend toward the next actual cycle over 40% of
-                    // one 720-degree period. Both reads use the same crank
-                    // angle and rpm row. No new audio buffers or allocations.
-                    preceding=chosen+1;
-                    if(preceding==take.period)preceding=0;
-                    sequence^=sequence<<13;sequence^=sequence>>17;sequence^=sequence<<5;
-                    chosen=(int)(sequence%(uint)take.period);
-                    last=cycle;
+                position+=advance/grain;
+                if(position>=1){
+                    position-=Math.Floor(position);
+                    if(--remaining<=0&&!transition){
+                        sequence^=sequence<<13;sequence^=sequence>>17;sequence^=sequence<<5;
+                        targetOffset=(int)(sequence%(uint)take.period);
+                        transition=targetOffset!=activeOffset;
+                        fade=0;
+                        remaining=4+(int)((sequence>>16)%5);
+                    }
                 }
-                float z=take.Read(chosen*grain+ph,band);
-                float u=ph/grain;
-                if(u>=.4f||preceding==chosen)return z;
-                return Lerp(take.Read(preceding*grain+ph,band),z,Smooth(u/.4f));
+                float first=Sample(activeOffset,band);
+                if(!transition)return first;
+                fade+=(float)(advance/grain)/3f;
+                if(fade>=1){activeOffset=targetOffset;transition=false;return Sample(activeOffset,band);}
+                return Lerp(first,Sample(targetOffset,band),Smooth(fade));
             }
         }
     }
@@ -234,11 +244,13 @@ namespace SimGT
                 // rpm, no synthesis of another engine or change to voicing.
                 float phase=set.Get(voice.pull).Phase(first);
                 lift=set.Get(voice.coast).Align(lift,phase);
-                // Keep a fixed eighth-firing-cycle difference for the
-                // induction path rather than aligning all pressure peaks.
-                // This compromise reduced the measured rough envelope
-                // without the incidental gain of aligning other models.
-                second=set.Get(voice.induction).Align(second,phase+.125f);
+                // Keep the measured pull/coast pressure phase aligned.
+                // The measured Jazz induction layer on Swift benefits
+                // from that alignment. Fit has an independently recorded
+                // Casing contact mic: retain its original phase, which
+                // avoids a strong mid-order beat under load.
+                if(voice.induction==Trackside.Mic.Jazz)
+                    second=set.Get(voice.induction).Align(second,phase+.125f);
             }
             tail.Pick(set,voice.pull,events,first);
             block.Pick(set,voice.induction,events,second);
