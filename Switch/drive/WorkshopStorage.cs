@@ -55,6 +55,7 @@ internal sealed unsafe partial class DriverBook
         WriteTeam(w);
         WriteSchool(w);
         WriteGuideSettings(w);
+        w.Write(0x39465247);w.Write((byte)FreeReference);
         return stream.ToArray();
     }
 
@@ -94,6 +95,11 @@ internal sealed unsafe partial class DriverBook
         if(revision>=6)ReadTeam(r,result);
         if(revision>=7)ReadSchool(r,result);
         if(revision>=8)ReadGuideSettings(r,result);
+        if(revision>=9){
+            if(r.ReadInt32()!=0x39465247)throw new InvalidDataException("Free trial options");
+            int m=r.ReadByte();if(m>4)throw new InvalidDataException("Free trial reference");
+            result.ghost=m!=0;result.school.reference=Math.Max(0,m-1);
+        }
         if(stream.Position!=length)throw new InvalidDataException();
         return result;
     }

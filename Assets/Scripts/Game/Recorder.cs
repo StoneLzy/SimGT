@@ -1,7 +1,14 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
+#if SIMGT_DRIVE
+using Mathf=SimGT.NXReplayMath;
+using Vector3=SimGT.NXPose3;
+using File=SimGT.NXGhostFile;
+using Debug=SimGT.NXReplayLog;
+#else
 using UnityEngine;
+#endif
 
 namespace SimGT
 {

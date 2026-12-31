@@ -84,7 +84,7 @@ struct CupPanel {
     int view=0,cursor=0,round=0,flags=0;
 } cups;
 struct AcademyPanel {
-    char lines[24][384]{};int view=0,row=0,flags=0,homeCourse=0;
+    char lines[24][384]{};int view=0,row=0,flags=0,homeCourse=0,homeChoice=0;
     GLuint program=0,guideProgram=0,vao=0,buffer=0;int vertices=0;
     bool ready=false;
 } academy;
@@ -857,6 +857,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     } else {
         instruments(p,profile);
         if(academy.view==2 && !bench.done)academyDrive(p,paused);
+        if(academy.view==5 && !bench.done && !paused){plate(345,18,590,76,10,dark);center(academy.lines[0],640,48,23,white,Medium);center(academy.lines[1],640,77,17,teal);}
         if(directing && !paused && !bench.done){
             const auto q=p+grid::command;
             plate(354,30,571,80,13,dark);
@@ -1883,8 +1884,8 @@ static bool selectCircuit(int id){
     return true;
 }
 extern "C" void drive_school(int view,int row,int flags,const char* lines){
-    if(lines && view>0 && view<=4){memcpy(academy.lines,lines,sizeof academy.lines);}
-    if(!academy.view && view==1)academy.homeCourse=venue;
+    if(lines && view>0 && view<=5){memcpy(academy.lines,lines,sizeof academy.lines);}
+    if(!academy.view && view==1){academy.homeCourse=venue;academy.homeChoice=eventChoice;}
     if(!view){planning=true;draft.driverPage=false;}
     academy.row=row;academy.flags=flags;academy.view=view;
 }
@@ -1895,8 +1896,14 @@ extern "C" int drive_school_scene(int course,int redline,int watch){
     paused=inCup=inCareer=directing=false;raceState=0;
     if(!leaving){paintIndex=0;activeLimit=redline;}
     academy.ready=!leaving;academy.vertices=0;
+    if(leaving)eventChoice=academy.homeChoice;
     camera=0;frameDt=0;last=0;stats={};
     return venue+1;
+}
+extern "C" int drive_school_free(int course,int redline,int paint){
+    int ok=drive_school_scene(course,redline,0);
+    if(ok){academy.ready=false;paintIndex=paint;eventChoice=4;}
+    return ok;
 }
 extern "C" void drive_school_marks(const float* v,int n){
     academy.vertices=0;
@@ -1960,8 +1967,8 @@ static void masterFrame(const float* p){
 }
 static Input guideInput(int step){
     Input in{};
-    if(step==1||step==10||step==17||step==18||step==19||step==20)in.back=true;
-    if(step==2)in.spin=true;
+    if(step==1||step==10||step==17||step==20||step==23||step==24||step==25||step==26)in.back=true;
+    if(step==2||step==18||step==21)in.spin=true;
     if(step==3||step==14)in.reset=true;
     if(step==4)in.camera=true;
     if(step==5)in.previous=true;
@@ -1970,7 +1977,7 @@ static Input guideInput(int step){
     if(step==8)in.quality=true;
     if(step==9)in.mark=true;
     if(step==11)in.demo=true;
-    if(step==12||step==15||step==21)in.start=true;
+    if(step==12||step==15||step==27)in.start=true;
     return in;
 }
 static void guideFrame(const float* p){
@@ -1978,7 +1985,7 @@ static void guideFrame(const float* p){
     switch(n){
         case 0:ok=!mode&&ledger.visible;break;
         case 1:ok=planning;break;
-        case 2:case 18:ok=academy.view==1&&!(academy.flags&8);break;
+        case 2:case 24:ok=academy.view==1&&!(academy.flags&8);break;
         case 3:case 4:case 5:case 6:case 10:ok=academy.view==1&&(academy.flags&8);shot=n==3;break;
         case 7:case 8:case 9:ok=academy.view==4;shot=n==7;break;
         case 11:ok=academy.view==2&&mode==2&&academy.ready;shot=true;break;
@@ -1995,14 +2002,25 @@ static void guideFrame(const float* p){
             }
             ok=academy.view==3&&int(p[grid::school+2])==1&&bench.shot==5;shot=true;break;
         case 17:ok=academy.view==1&&(academy.flags&8)&&!mode;shot=true;break;
-        case 19:ok=planning&&!academy.view;break;
-        case 20:ok=!mode&&!planning;break;
-        case 21:ok=mode==1&&!academy.view;break;
+        case 18:case 21:ok=academy.view==5 && mode==1 && p[grid::school]==0;break;
+        case 19:
+            if(p[13]==0 && p[30]<240){
+                if(bench.shot==7&&p[30]>6){live::still(++bench.shot,height,true);last=0;}
+                return;
+            }
+            ok=p[13]==1;break;
+        case 20:case 23:ok=academy.view==1&&(academy.flags&8)&&!mode;break;
+        case 22:
+            if(p[grid::guide]<=.45f&&p[30]<110)return;
+            ok=p[grid::guide]>.45f && bench.shot==8;shot=true;break;
+        case 25:ok=planning&&!academy.view;break;
+        case 26:ok=!mode&&!planning;break;
+        case 27:ok=mode==1&&!academy.view;break;
     }
     if(!ok){char err[96];snprintf(err,sizeof err,"Guide check %d: view %d flags %d shots %d",n,academy.view,academy.flags,bench.shot);
         live::finish(false);bench.done=true;fail(err);return;}
     if(shot){live::still(++bench.shot,height,true);last=0;}
-    ++bench.tickWait;if(n==21)bench.advance=true;
+    ++bench.tickWait;if(n==27)bench.advance=true;
 }
 static Input schoolInput(int step){
     Input in{};
@@ -2123,12 +2141,13 @@ extern "C" int drive_input(float *axes) {
     if(gallery)in=interfaceInput(bench.tickWait);
     if(lessonReplay){
         if(bench.test==live::Mastery){in=masterInput(bench.tickWait);axes[43]=bench.tickWait==7||bench.tickWait==14;}
-        else if(bench.test==live::Guides){in=guideInput(bench.tickWait);axes[43]=bench.tickWait==16?1.f:0.f;}
+        else if(bench.test==live::Guides){in=guideInput(bench.tickWait);axes[43]=(bench.tickWait==16||bench.tickWait==19||bench.tickWait==22)?1.f:0.f;}
         else {in=schoolInput(bench.tickWait);axes[43]=(bench.tickWait==14||bench.tickWait==17)?1.f:0.f;}
     }
     if(academy.view && (!bench.test || lessonReplay)){
         int key=0;
-        if(academy.view==1 || academy.view==3 || academy.view==4){
+        if(academy.view==5){if(in.back){key=12;in={};}}
+        else if(academy.view==1 || academy.view==3 || academy.view==4){
             key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
                 in.previous?5:in.camera?6:in.pause?7:in.demo?8:in.reset?9:in.spin?10:0;
             in={};

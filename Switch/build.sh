@@ -72,7 +72,7 @@ for app in M1 Drive; do
         # The managed assembly is keyed by its bytes. Record native source
         # provenance separately so shader-only commits can reuse its AOT.
         git rev-parse HEAD > "$work/revision.txt" 2>/dev/null || echo "unknown" > "$work/revision.txt"
-        if ! git diff --quiet HEAD -- Switch Assets/Scripts/Simulation Assets/Scripts/Game/{Pilot,CommandSeason,SeasonProgress,ShowroomStock,WeekendPlan,Collection,TyreInventory,TyreStock,WorkshopSession}.cs Assets/Scripts/View/{ChaseResponse,Sunlight,Atmosphere}.cs Assets/Resources/Radiance/{Air,Front,Light}.bytes Assets/Resources/School/*.bytes Assets/Scripts/Frontend/DriverDisplay.cs Assets/Resources/FX/ShiftDial.cginc Assets/Resources/Style/MenuGlyphs.bytes Assets/Resources/FX/{MenuGlyphs,ShiftArc}.shader 2>/dev/null; then
+        if ! git diff --quiet HEAD -- Switch Assets/Scripts/Simulation Assets/Scripts/Game/{Pilot,CommandSeason,SeasonProgress,SchoolProgress,Recorder,ShowroomStock,WeekendPlan,Collection,TyreInventory,TyreStock,WorkshopSession}.cs Assets/Scripts/View/{ChaseResponse,Sunlight,Atmosphere}.cs Assets/Resources/Radiance/{Air,Front,Light}.bytes Assets/Resources/School/*.bytes Assets/Scripts/Frontend/DriverDisplay.cs Assets/Resources/FX/ShiftDial.cginc Assets/Resources/Style/MenuGlyphs.bytes Assets/Resources/FX/{MenuGlyphs,ShiftArc}.shader 2>/dev/null; then
             echo "local changes" >> "$work/revision.txt"
         fi
         cp "$work/revision.txt" "$out/drive-revision.txt"

@@ -18,7 +18,7 @@ internal sealed unsafe partial class DriverBook
     [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline,int mask,int compound,int capacity,int electric,byte* display);
     [DllImport(Native)] static extern void drive_forecast(int* tyres,int count);
     [DllImport(Native)] static extern void drive_pick(int model,int serial,int paint,int freeSlots);
-    const int Magic=0x584e4753,Version=8,Header=12,Capacity=2048;
+    const int Magic=0x584e4753,Version=9,Header=12,Capacity=2048;
     const int LegacyStock=268,LegacyWords=768,Words=LegacyWords+(Capacity-128)*2;
     const int Serial=11,Stock=Header+Capacity*2,Extras=Stock+128,MaxExtra=Words-Extras-1;
     Pilot pilot;

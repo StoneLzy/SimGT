@@ -259,6 +259,11 @@ extern "C" void drive_master_check(int id,int sky,int gates,int passed,int lap,i
     char line[144];int n=snprintf(line,sizeof line,"@master %d %d %d %d %d %d %d %d %d %d %d\n",id,sky,gates,passed,lap,ms,rank,paid,g1,g2,ok);
     if(n>0 && size_t(n)<sizeof line)append(line,size_t(n));
 }
+extern "C" void drive_personal_check(int round,int best,int standard,int vehicle,int normal,int money,int ok){
+    if(!connected())return;
+    char msg[130];int n=snprintf(msg,sizeof msg,"@personal %d %d %d %d %d %d %d\n",round,best,standard,vehicle,normal,money,ok);
+    if(n>0 && size_t(n)<sizeof msg)append(msg,size_t(n));
+}
 extern "C" void drive_guide_check(int track,int level,int ms,int rank,int prior,int current,int parked,int verified){
     if(!connected())return;
     char line[120];int n=snprintf(line,sizeof line,"@guide %d %d %d %d %d %d %d %d\n",track,level,ms,rank,prior,current,parked,verified);

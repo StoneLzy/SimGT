@@ -13,6 +13,8 @@
 #include <zstd.h>
 #include <memory>
 #include <new>
+#include <vector>
+#include <algorithm>
 
 namespace {
 constexpr size_t maxBytes=512*1024;
@@ -33,6 +35,8 @@ bool location(int slot,char *path,size_t cap,bool create) {
     return n>0 && size_t(n)<cap;
 }
 }
+
+#include "ghost_file.h"
 
 // -2 is an I/O error or an unknown format. Protect that file from writes.
 // -1 is a damaged record, 0 is absent, a positive value is the checked byte count.
@@ -101,6 +105,7 @@ extern "C" int drive_scratch(int begin) {
     for (int i=0;i<2;i++) {
         if (!location(i,path,sizeof path,false) || (unlink(path) && errno!=ENOENT)) ok=false;
     }
+    cleanScratchLaps();
     if (rmdir(scratch)) ok=false;
     scratch[0]=0;
     return ok?1:0;

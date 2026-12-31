@@ -16,6 +16,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern int drive_scratch(int begin);
     [DllImport(Native)] static extern void drive_probe_result(int success);
     [DllImport(Native)] static extern void drive_master_check(int id,int sky,int gates,int passed,int lap,int ms,int rank,int paid,int g1,int g2,int ok);
+    [DllImport(Native)] static extern void drive_personal_check(int run,int best,int standard,int car,int normal,int credits,int ok);
     [DllImport(Native)] static extern void drive_guide_check(int track,int level,int ms,int rank,int prior,int current,int parked,int verified);
     [DllImport(Native)] static extern void drive_school_check(int watch,int reason,int rank,int ms,int station,int paid,long balance,int medal,int car,int valid);
     [DllImport(Native)] static extern void drive_season(int round,int rank,int points,long balance,int xp,int valid);
@@ -185,7 +186,7 @@ internal static unsafe class Drive
             CupMenu cups=null;
             SchoolMenu school=null;
             Instructor testDriver=null;
-            int parkedCar=id;
+            int parkedCar=id,freeRuns=0;bool freeReported=false;
             bool cupWorkshop=false;
             var game=new Weekend(road,id,false,tune:book?.Tune,stock:book?.Tyres??0);
             var run=game.Run;
@@ -231,8 +232,21 @@ internal static unsafe class Drive
                             game=school.Guides?new Weekend(road,job,school.Key,school.GuideLevel,school.Watching,aids):new Weekend(road,school.Id,school.Watching,aids);
                             school.AttachReference(game,road);
                             id=job.car;run=game.Run;school.MarkRoad(road);schoolFrame=true;action=2;
+                        }else if(result==SchoolMenu.Action.FreeTrial){
+                            book.Checkpoint();course=school.GuideCourse;road=school.GuideRoad;id=book.Selected;
+                            var cfg=new WeekendPlan{course=course,sky=Weather.Options[(int)axes[32]],period=(DayPart)(int)axes[33],
+                                freeFly=axes[17]>0,freeConsumption=axes[18]>0};
+                            var aids=new Assists{automatic=axes[19]>0,abs=axes[20]>0,tc=(int)axes[21],stability=(int)axes[22],
+                                steer=(int)axes[23],corner=(int)axes[24],slowing=(int)axes[25]};
+                            int tyre=(int)axes[27];if(tyre<0&&axes[34]>0)tyre=book.StartingTyre(cfg.sky);
+                            book.Begin(id,course,cfg.sky,cfg.TimeOfDay);WeatherView.Prepare(course,cfg.sky,cfg.TimeOfDay);
+                            game=new Weekend(road,id,false,2,1,book.Tune,book.Tyres,cfg,aids,(int)axes[26],tyre,axes[34]>0);
+                            testDriver=null;freeReported=false;++freeRuns;
+                            game.FreeTiming(book,(int)axes[26]);
+                            run=game.Run;action=2;schoolFrame=true;
                         }else if(result==SchoolMenu.Action.Release){game.ReleaseStudy();schoolFrame=true;}
                         else if(result==SchoolMenu.Action.FinishRun){
+                            book.Checkpoint();
                             // The borrowed car is never selected in the player's profile.
                             course=school.ReturnCourse;road=Course(course,guides);id=book.Selected;
                             game=new Weekend(road,id,false,tune:book.Tune,stock:book.Tyres);run=game.Run;
@@ -316,6 +330,10 @@ internal static unsafe class Drive
                 Instructor sampled=null;
                 if((launch==7||launch==8||launch==9) && scratch && axes[43]>0 && game.Attempt!=null && !game.Watching)
                     sampled=testDriver??=(game.Standard?new Instructor(game.Run.player.car,Instructor.Skill(2),level:2):DrivingSchool.Marks[game.SchoolId].Teacher(game.Run.player.car));
+                if(launch==8 && scratch && axes[43]>0 && game.FreeClock){
+                    int level=freeRuns==1?2:0;
+                    sampled=testDriver??=new Instructor(run.player.car,Instructor.Skill(level),level:level);
+                }
                 game.Update(action,axes[0],command,sampled);
                 if(game.Attempt!=null){
                     bool about=school.View==2 && game.Attempt.Done;
@@ -346,6 +364,15 @@ internal static unsafe class Drive
                     }
                 }
                 else if(action!=0)book?.Observe(run);
+                if(launch==8 && scratch && game.FreeClock && !freeReported && (freeRuns>1 || run.player.completed>0)){
+                    freeReported=true;book.Checkpoint();
+                    var clone=new DriverBook(parkedCar);var reload=BestLap.Load(id,course,run.sky,road.length,run.period);
+                    bool ok=reload!=null && Math.Abs(reload.time-game.PersonalTime)<.001 && clone.State==0 && clone.Selected==parkedCar &&
+                        clone.Races==0 && clone.CleanLaps==1 && clone.Balance==175000 && clone.School.standard[course]>0 && clone.School.medals[0]==0 &&
+                        clone.FreeReference==1 && game.Reference==null;
+                    drive_personal_check(freeRuns,(int)MathF.Round((reload?.time??0)*1000),
+                        (int)MathF.Round(clone.School.standard[course]*1000),id,clone.CleanLaps,(int)clone.Balance,ok?1:0);
+                }
                 if(scratch && game.CommandRound>0 && run.Classified && !verifiedCup){
                     verifiedCup=true;
                     var copy=new DriverBook(id);

@@ -12,6 +12,7 @@ internal sealed unsafe class SchoolMenu
 #endif
     [DllImport(Native)] static extern void drive_school(int view,int row,int flags,byte* lines);
     [DllImport(Native)] static extern int drive_school_scene(int course,int redline,int watch);
+    [DllImport(Native)] static extern int drive_school_free(int course,int redline,int paint);
     [DllImport(Native)] static extern void drive_school_marks(float* vertices,int count);
     const int Width=384,Lines=24;
     readonly DriverBook book;
@@ -54,16 +55,18 @@ internal sealed unsafe class SchoolMenu
         Verdict.Wall=>"碰撞护栏或车辆",Verdict.Pit=>"进入了维修通道",Verdict.Reverse=>"车辆逆向行驶",
         Verdict.Gate=>"未通过规定的蓝门",Verdict.Time=>"超过考核时限",Verdict.Reset=>"重置车辆",_=>"考核中"};
     internal SchoolMenu(DriverBook b){book=b;Id=b.School.lesson;}
-    internal enum Action { None,Start,FinishRun,Close,Release }
+    internal enum Action { None,Start,FinishRun,Close,Release,FreeTrial }
     internal Action Input(int key,Weekend current){
         if(View==0){View=1;GuideCourse=Array.IndexOf(Tracks.Code,current.Run.road.code);Show();return Action.None;}
+        if(View==5){if(key==12)return Return();return Action.None;}
         if(View==4){
             if(key==12||key==7){View=1;settingError=false;}
-            else if(key==1||key==2)option=(option+(key==1?2:1))%3;
+            else if(key==1||key==2)option=(option+(key==1?3:1))%4;
             else if(key==3||key==4||key==11){
                 var prefs=book.School;
                 settingError=!book.SetGuideSettings(option==0?!prefs.follow:prefs.follow,
-                    prefs.advance+(option==1?(key==3?-1:1):0),option==2?!prefs.resetAtSector:prefs.resetAtSector);
+                    prefs.advance+(option==1?(key==3?-1:1):0),option==2?!prefs.resetAtSector:prefs.resetAtSector,
+                    option==3?(book.FreeReference+(key==3?4:1))%5:-1);
             }
             Show();return Action.None;
         }
@@ -91,6 +94,10 @@ internal sealed unsafe class SchoolMenu
             Show();return Action.None;
         }
         if(Guides){
+            if(key==10){
+                if(drive_school_free(GuideCourse,(int)new Spec(book.Tune).limit,book.Paint)==0)throw new InvalidOperationException("Free trial circuit");
+                View=5;Watching=false;Show();return Action.FreeTrial;
+            }
             if(key==1||key==2)GuideLevel=(GuideLevel+(key==1?2:1))%3;
             if(key==3||key==4||key==5||key==6)SelectCourse(GuideCourse+(key==3||key==5?-1:1));
             if(key==11||key==8)return Launch(key==8);
@@ -131,10 +138,15 @@ internal sealed unsafe class SchoolMenu
         new Span<byte>(p,Width*Lines).Clear();
         void Line(int n,string s)=>Drive.Caption(p+n*Width,Width,s);
         var b=book.School;var j=Job;
+        if(View==5){
+            Line(0,ClubGame.TrackNames[GuideCourse]+"    /    自由计时");Line(1,"个人车辆    ·    B 返回赛道基准");
+            drive_school(View,0,8,p);return;
+        }
         if(View==4){
             Line(0,"参考车设置");Line(1,"只改变参考车的显示，不影响成绩和车辆操控");
             Line(10,"驾照参考车     "+(b.follow?"开启":"关闭"));Line(11,$"提前出发     {b.advance*.1f:F1} 秒");
             Line(12,"每个赛段重新对齐     "+(b.resetAtSector?"开启":"关闭"));
+            Line(13,"自由计时参考车     "+(book.FreeReference switch {0=>"关闭",1=>"个人最佳",2=>"低阶",3=>"中阶",_=>"高阶"}));
             Line(15,settingError?"无法保存，原设置未改动":"提前量仅改变画面；关闭分段对齐可观察完整的时间差。");
             drive_school(View,option,0,p);return;
         }

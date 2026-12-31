@@ -5,8 +5,8 @@ void academyPanel(){
     rect(68,38,1144,642,vec4(.012,.034,.054,.98));rect(68,38,1144,5,teal);
     if(academy.view==4){
         text(t[0],113,105,42,white,Headline);text(t[1],117,188,24,ice);
-        for(int j=0;j<3;j++){
-            float y=243+72*j;if(j==academy.row){rect(104,y,1054,59,vec4(.02,.20,.23,1));rect(104,y,4,59,teal);}
+        for(int j=0;j<4;j++){
+            float y=210+65*j;if(j==academy.row){rect(104,y,1054,59,vec4(.02,.20,.23,1));rect(104,y,4,59,teal);}
             text(t[10+j],125,y+40,28,j==academy.row?teal:white,Medium);
         }
         text(t[15],118,518,21,ice);text("↑ ↓   选项      ← →   修改      B   返回",115,636,19,ice);return;
@@ -29,7 +29,7 @@ void academyPanel(){
             float y=351+j*69;if(j==academy.row){rect(103,y,1060,57,vec4(.02,.20,.23,1));rect(103,y,4,57,teal);}
             text(t[10+j],125,y+38,25,j==academy.row?teal:white,Medium);text(t[16+j],485,y+37,21,ice);
         }
-        text("↑ ↓   难度      L / R   赛道      +   设置      B   返回",115,636,19,ice);
+        text("↑ ↓ 难度    L / R 赛道    + 设置    R3 自由计时    B 返回",115,636,19,ice);
         right("Y   观看示范       A   挑战",1152,636,22,teal,Medium);return;
     }
     text("驾照中心",113,105,42,white,Headline);right(t[1],1150,104,20,teal,Medium);

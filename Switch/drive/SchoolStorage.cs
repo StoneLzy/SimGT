@@ -22,12 +22,14 @@ internal sealed unsafe partial class DriverBook
         School.lesson=id;dirty=true;
     }
     const int GuideMagic=0x38475553;
-    internal bool SetGuideSettings(bool follow,int advance,bool resync){
+    internal int FreeReference=>pilot.ghost?School.reference+1:0;
+    internal bool SetGuideSettings(bool follow,int advance,bool resync,int free=-1){
         if(readOnly)return false;
-        var b=School;var old=(b.follow,b.advance,b.resetAtSector);
+        var b=School;var old=(b.follow,b.advance,b.resetAtSector,pilot.ghost,b.reference);
         b.follow=follow;b.advance=Math.Clamp(advance,0,20);b.resetAtSector=resync;
+        if(free>=0){pilot.ghost=free!=0;if(pilot.ghost)b.reference=free-1;}
         dirty=true;Checkpoint();
-        if(State<2)return true;(b.follow,b.advance,b.resetAtSector)=old;dirty=false;return false;
+        if(State<2)return true;(b.follow,b.advance,b.resetAtSector,pilot.ghost,b.reference)=old;dirty=false;return false;
     }
     void WriteGuideSettings(BinaryWriter w){
         w.Write(GuideMagic);w.Write((byte)School.advance);w.Write(School.follow);w.Write(School.resetAtSector);

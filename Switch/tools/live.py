@@ -113,8 +113,9 @@ def read_stream(stream,folder,test):
     master=[]
     if test=="mastery":stills=[(i,540,1) for i in range(1,7)]
     guide=None
+    personal=[]
     school=[]
-    if test in ("school","guides"):stills=[(i,540,1) for i in range(1,8)]
+    if test in ("school","guides"):stills=[(i,540,1) for i in range(1,10 if test=="guides" else 8)]
     season=None
     field=6 if test=="career" else 8
     if test in ("cup","career"):stills=[(i,540,1) for i in range(1,4)]
@@ -187,6 +188,13 @@ def read_stream(stream,folder,test):
                     raise ValueError(f"Wrong advanced physical result / gift reload: {row}")
                 master.append(row)
                 continue
+            if raw.startswith(b"@personal "):
+                row=tuple(int(v) for v in raw.split()[1:])
+                num,ms,standard,car,normal,credits,ok=row
+                if (test!="guides" or guide is None or (num,standard,car,normal,credits,ok)!=(len(personal)+1,guide[2],2,1,175000,1)
+                        or not 60000<ms<100000 or (len(personal) and ms!=personal[0][1])):
+                    raise ValueError(f"Invalid saved personal ghost / independent standard record: {row}")
+                personal.append(row);continue
             if raw.startswith(b"@guide "):
                 guide=tuple(int(v) for v in raw.split()[1:])
                 track,level,ms,rank,prior,record,car,valid=guide
@@ -313,7 +321,10 @@ def read_stream(stream,folder,test):
             dst.write("id,sky,gates,passed,lap,ms,rank,paid,gift,gold_gift,reloaded\n")
             for row in master:dst.write(",".join(map(str,row))+"\n")
     if test=="guides":
-        if guide is None:raise ValueError("Missing benchmark record")
+        if guide is None or len(personal)!=2:raise ValueError("Missing benchmark or personal ghost reload")
+        with (folder/"personal.csv").open("x") as dst:
+            dst.write("round,personal_ms,standard_ms,car,ordinary_clean,credits,verified\n")
+            for row in personal:dst.write(",".join(map(str,row))+"\n")
         (folder/"guides.csv").write_text("track,level,ms,rank,prior_ms,saved_ms,garage_car,reloaded\n"+",".join(map(str,guide))+"\n")
     if test=="school":
         if len(school)!=4:raise ValueError("Missing demo, failed stop, first gold, or repeat")

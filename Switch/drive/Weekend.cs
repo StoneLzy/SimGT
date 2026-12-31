@@ -104,9 +104,10 @@ internal sealed unsafe partial class Weekend
         int ticks=(int)carry;
         carry-=ticks;
         for(int j=0;j<ticks && !Run.Ended && Attempt?.Done!=true;j++){
-            float from=Run.player.car.s;
+            float from=Run.player.car.s;int previousLap=Run.lapSerial;
             Run.StepOnce(Teacher!=null?Teacher.Drive(Run):sampledInput!=null?sampledInput.Drive(Run):Run.Forming?default:input);
             Attempt?.Sample(Run,from,SchoolLimit);
+            if(FreeClock)RecordTrial(previousLap);
             Steps++;
             Capture();
         }
