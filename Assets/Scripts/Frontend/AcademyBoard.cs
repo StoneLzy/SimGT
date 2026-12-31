@@ -202,9 +202,7 @@ namespace SimGT
             Type(note.Substring(0,end),x,y,width,31,size,inkColour);
             Type(note.Substring(end),x,y+31,width,31,size,inkColour);
         }
-        string Assignment(Lesson job)=>job.Stop?"车身中心停在 "+job.box+" 米绿框内":
-            job.Lap?"滚动发车，过线后计时一圈":
-            job.gates.Length>0?"车身中心穿过 "+job.gates.Length+" 道蓝门":"通过方格旗标记";
+        string Assignment(Lesson job)=>job.Assignment;
         void LessonSheet(int id,bool open)
         {
             var job=Lessons[id];var target=Marks[id];

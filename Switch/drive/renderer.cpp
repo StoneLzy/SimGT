@@ -88,8 +88,10 @@ struct AcademyPanel {
     char lines[24][384]{};int view=0,row=0,flags=0,homeCourse=0,homeChoice=0;
     GLuint program=0,guideProgram=0,vao=0,buffer=0;int vertices=0;
     bool ready=false;
+    vector<float> stations;
 } academy;
 bool inCup=false,directing=false,inCareer=false,radioCamera=false;
+char currentRadio[160]{};
 char market[6][64]{};
 int activeSlot=0,activePP=0,activeLimit=0;
 constexpr int pageSize=8;
@@ -856,27 +858,30 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         text("ZL / ZR   缩放      ← →   车身颜色      摇杆   旋转",556,671,18,ice,Medium);
         key(1149,"+","退出");
     } else {
-        instruments(p,profile);
-        if(academy.view==2 && !bench.done)academyDrive(p,paused);
-        if(academy.view==5 && !bench.done && !paused){plate(345,18,590,76,10,dark);center(academy.lines[0],640,48,23,white,Medium);center(academy.lines[1],640,77,17,teal);}
+        bool study=academy.view==2 && p[grid::school]!=0 && !bench.done;
+        if(study && p[grid::school+1] && !paused){academyDrive(p,false);flush();return;}
+        instruments(p,profile,study);
+        if(study)academyDrive(p,paused);
+        // Free timing uses the regular lap table with the actual PB/reference delta.
         if(directing && !paused && !bench.done){
             const auto q=p+grid::command;
-            plate(354,30,571,80,13,dark);
+            plate(332,524,616,124,13,dark);
             snprintf(s,sizeof s,"车队指挥    /    %s    /    %s",radioNames[int(q[1])],q[2]<0?"左侧":q[2]>0?"右侧":"自动");
-            text(s,377,65,21,teal,1);
+            text(s,351,565,21,teal,1);
             if(q[3]>0){
-                snprintf(s,sizeof s,"%.0f S",ceilf(q[3]));right(s,902,65,21,white);
+                snprintf(s,sizeof s,"%.0f S",ceilf(q[3]));right(s,925,565,21,white);
             }else if(inCareer){
-                snprintf(s,sizeof s,"第 %d 站",int(p[grid::career]));right(s,902,65,17,white);
+                snprintf(s,sizeof s,"第 %d 站",int(p[grid::career]));right(s,925,565,17,white);
             }else if(inCup){
-                snprintf(s,sizeof s,"第 %d / 4 站",int(q[6]));right(s,902,65,17,white);
+                snprintf(s,sizeof s,"第 %d / 4 站",int(q[6]));right(s,925,565,17,white);
             }
             const auto v=p+grid::career;
             if(v[8]){
                 const char* live[]={"","超车","尾流","制动","油门","走线"};
                 snprintf(s,sizeof s,"实时指挥   /   %s   /   %s",live[int(v[8])],v[9]<0?"左侧":v[9]>0?"右侧":"自动");
-                text(s,377,92,17,white);
-            }else text("A   节奏       Y   超车       X   防守       L   选侧",377,92,17,ice);
+                text(s,351,602,17,white);
+            }else text("A   节奏       Y   超车       X   防守       L   选侧",351,602,17,ice);
+            text(currentRadio,351,632,fitSize(currentRadio,560,17,Medium),blue,Medium);
             if(inCareer && p[grid::countdown]<=0 && p[30]>3){
                 const char* goals[]={"追击秒数","干净超车","干净圈","保胎省油秒数","攻防","进站并跑出干净圈","获胜","安全圈"};
                 snprintf(s,sizeof s,"前 %d 名      /      %s     %d / %d",int(v[4]),goals[int(v[1])],std::min(int(v[2]),int(v[3])),int(v[2]));
@@ -949,12 +954,12 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             rect(0,0,1280,720,vec4(.01,.03,.06,.67));
             plate(282,113,716,465,22,slate);
             center("暂停",640,198,47,white,DisplayCN);
-            center(inCareer?"−   继续       A   重新开始       B   指挥生涯":
+            center(academy.view==2?"−   继续       A   重新挑战       B   返回学院":academy.view==5?"−   继续       B   返回基准列表":inCareer?"−   继续       A   重新开始       B   指挥生涯":
                     inCup?"−   继续       A   重新开始       B   赛程":
                     "−   继续       A   重新开始       B   车库",640,260,23,teal,Medium);
             rect(335,291,610,1,rule);
             center(directing?"A   节奏      Y   超车      X   防守      L   选侧":"L   手刹      右摇杆   油门与制动      R   视角",640,339,19,white);
-            if(mode==1){
+            if(mode==1 && !academy.view){
                 center("R3   预约进站或补给      L3   切换轮胎",640,381,19,white);
                 if(directing)center("按住 R    X 超车    A 尾流    方向键 走线    ZL / ZR 踏板",640,421,18,white);
                 if(!directing)center(p[grid::pit+15]?"自动变速     X  赛道救援":"A   升挡       Y   降挡       X   赛道救援",640,421,19,white);
@@ -963,7 +968,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             center("↑   性能数据       ↓   分辨率       ←   抗锯齿",640,499,17,ice);
             center("行驶中按 → 标记       +   保存记录并退出",640,539,17,ice);
         }
-        if (bench.active() && !bench.race() && bench.test!=live::Fleet && bench.test!=live::Climate && bench.test!=live::Interface) {
+        if (bench.active() && !bench.untimed() && !bench.race()) {
             rect(385,34,499,47,dark,9);
             const char *stage=bench.test==live::Profile && !bench.capturePair() ?
                               (bench.candidate()?"TEST B":"BASE A") : bench.label(bench.pass);
@@ -1919,6 +1924,10 @@ extern "C" int drive_school_free(int course,int redline,int paint){
     if(ok){academy.ready=false;paintIndex=paint;eventChoice=4;}
     return ok;
 }
+extern "C" void drive_radio_text(const char* s){snprintf(currentRadio,sizeof currentRadio,"%s",s?s:"");}
+extern "C" void drive_school_scale(const float* g,int n){
+    if(!g||n<=0)academy.stations.clear();else academy.stations.assign(g,g+n);
+}
 extern "C" void drive_school_marks(const float* v,int n){
     academy.vertices=0;
     if(!v||n<=0)return;
@@ -2062,7 +2071,12 @@ static void schoolFrame(const float* p){
             if(academy.view==2){
                 if(p[30]>75)ok=false;
                 else {
-                    if(n==8 && bench.shot==2 && p[grid::school+5]<32 && p[grid::school+5]>0){
+                    bool approach=n==8 && bench.shot==2 && p[grid::school+5]<32 && p[grid::school+5]>0;
+                    bool braking=n==14 && bench.shot==5 && p[grid::hud+3] && p[grid::school+5]>0;
+                    bool inside=n==14 && bench.shot==6 && p[grid::school+5]<-.15f;
+                    if(approach||braking||inside){
+                        if(p[grid::hud]<=0|| (n==8?(p[grid::hud+9]||!p[grid::hud+4]):!p[grid::hud+9])){
+                            live::finish(false);bench.done=true;fail("Wrong lesson HUD timing data");return;}
                         live::still(++bench.shot,height,true);last=0;
                     }
                     return;

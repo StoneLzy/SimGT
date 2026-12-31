@@ -25,6 +25,9 @@ namespace SimGT
         }
         public bool Stop=>box>0;
         public bool Lap=>start<0;
+        // Wording is shared by Unity's academy and the native handheld HUD.
+        public string Assignment=>Stop?"车身中心停在 "+box+" 米绿框内":
+            Lap?"滚动发车，过线后计时一圈":gates.Length>0?"车身中心穿过 "+gates.Length+" 道蓝门":"通过方格旗标记";
         readonly Tyre? rubber;
         public Tyre Rubber=>rubber??(sky==Sky.Rain||sky==Sky.Storm?Tyre.Rain:
             Model.All[car].Competition?Tyre.RaceMedium:Tyre.Sport);

@@ -25,6 +25,14 @@ void marker(vec2 pos,vec2 direction,float radius){
     vec2 tip=pos+direction*(radius*.46f),tail=pos-direction*(radius*.28f);
     for(float sign:{-1.f,1.f})line(tip,tail+side*(radius*.56f*sign),2,ink);
 }
+void displayClock(float secs,char* s){
+    int ms=int(lrintf(std::clamp(secs,0.f,35999.f)*1000.f));
+    snprintf(s,32,"%d:%02d.%03d",ms/60000,ms/1000%60,ms%1000);
+}
+void gapClock(float secs,char* s){
+    int ms=int(lrintf(secs*1000.f));if(!ms)strcpy(s,"±0.000");
+    else snprintf(s,32,"%c%d.%03d",ms<0?'-':'+',abs(ms)/1000,abs(ms)%1000);
+}
 void raceClock(const float* p){
     char s[64];
     int count=int(p[grid::count]),rank=int(p[grid::rank]),laps=int(p[grid::laps]);
@@ -45,7 +53,10 @@ void raceClock(const float* p){
             snprintf(s,sizeof s,"%d",r);
             right(s,67,y,18,c,Headline);rect(79,y-14,1,15,rule);
             text(models[i].names.driver,92,y,17,c,Headline);
-            if(i)snprintf(s,sizeof s,"%+.0f m",q[26]-p[26]);
+            if(q[grid::finish]>0)strcpy(s,"冲线");
+            else if(p[grid::hud+24+i])strcpy(s,"进站");
+            else if(i && fabsf(q[26]-p[26])>p[grid::track])strcpy(s,"相隔一圈");
+            else if(i)snprintf(s,sizeof s,"%+.0f m",q[26]-p[26]);
             else snprintf(s,sizeof s,"%s",models[int(q[grid::model])].names.code);
             right(s,280,y,fitSize(s,84,16,Headline),c,Headline);
         }
@@ -56,15 +67,23 @@ void raceClock(const float* p){
     if(laps)snprintf(s,sizeof s,"/  %d",laps);
     else strcpy(s,d[36]?"计时挑战":"自由模式");
     text(s,lapX+66,69,18,white,Medium);
+    const auto h=p+grid::hud;
     if(count==1){
-        text(circuits[venue].info.title,44,101,19,white,Italic);
-        if(d[29]>0){
-            text("上一圈",44,132,17,ice,Medium);clockText(d[29],s);
-            right(s,267,133,22,white,Instruments);
+        text(h[23]==1?"自由练习":"计时挑战",44,100,17,ice,Medium);
+        text(circuits[venue].info.title,44,128,19,white,Italic);
+        if(!d[32]){
+            snprintf(s,sizeof s,"准备圈  ·  距计时线  %d m",int(ceilf(std::max(0.f,-p[26]))));text(s,44,158,16,amber,Medium);
+        }else{
+            float val=h[23]==1?d[29]:p[12];if(val>0){
+                text(h[23]==1?"上一圈":"个人最佳",44,158,16,ice,Medium);displayClock(val,s);right(s,253,159,20,white,Instruments);}
+        }
+        if(h[12]>=2 && h[8]>0){
+            const char* levels[]={"低阶参考","中阶参考","高阶参考"};text(levels[std::clamp(int(h[12])-2,0,2)],44,184,16,blue,Medium);
+            displayClock(h[8],s);right(s,253,185,19,blue,Instruments);
         }
     }
     text("本圈用时",956,52,17,white,Medium);
-    if(p[11]>0)clockText(p[11],s);else strcpy(s,"0:00.000");
+    displayClock(h[11],s);
     right(s,1236,64,36,white,Instruments);
     rect(956,77,280,1,rule);
     for(int i=0;i<2;i++){
@@ -72,9 +91,18 @@ void raceClock(const float* p){
         text(i?"非标准圈最佳":"干净圈最佳",956,y,16,white,Medium);
         clockText(i?d[28]:p[12],s);right(s,1236,y,20,i?ice:amber,Instruments);
     }
-    if(d[45]>0){
-        snprintf(s,sizeof s,"罚时  +%.1f s",d[45]);right(s,1236,155,17,red,Headline);
+    if(h[9]){
+        text(h[9]==1?"参考车时差":"个人最佳时差",956,154,16,white,Medium);gapClock(h[10],s);
+        right(s,1236,155,20,h[10]<=0?teal:red,Instruments);
     }
+    if(d[45]>0){
+        snprintf(s,sizeof s,"罚时  +%.1f s",d[45]);right(s,1236,h[9]?181:155,17,red,Headline);
+    }
+}
+// The route is shared; race-only records and rank are not.
+void circuitMap(const float* p){
+    const auto d=p+grid::instruments;
+    const int count=int(p[grid::count]);
     auto mapPos=[&](vec2 q){return vec2(1146,248)+(q-mapCenter)*vec2(mapFactor,-mapFactor);};
     for(int pass=0;pass<2;++pass)
         for(size_t i=0;i<route.size();++i)
@@ -249,16 +277,30 @@ void weatherPanel(const float* p){
     bar(1070,641,168,d[30],blue);
     for(int i=0;i<6;i++)rect(1070+i*28,683,27,2,i<2?blue:i==2?teal:i<5?amber:red);
 }
-void instruments(const float* p,bool profile){
+void instruments(const float* p,bool profile,bool study){
     outline=true;
-    raceClock(p);
-    driverTags(p);
-    tachometer(p);
+    if(!study){raceClock(p);driverTags(p);}
+    circuitMap(p);
+    if(!directing || p[grid::hud+19])tachometer(p);
     tyrePanel(p);
     weatherPanel(p);
     const auto d=p+grid::instruments;
-    if(d[37] && !profile){
-        center(invalidNames[int(d[37])],640,186,19,amber,Medium);
+    const auto h=p+grid::hud;
+    if(!profile && !study && d[37] && !h[19])right(invalidNames[int(d[37])],1060,72,14,amber,Medium);
+    // The original SectorRibbon is shown for 3.5 s, not for short exercises, PIT or the formation.
+    if(!h[19] && (!study||h[1]) && h[13]>0 && h[14]>=0 && h[14]<3.5f && p[grid::countdown]<=0){
+        float y=64;
+        char s[48];snprintf(s,sizeof s,"S%d",int(h[13]));text(s,489,y,20,ice,Headline);
+        displayClock(h[15],s);center(s,613,y,24,white,Instruments);
+        bool compare=h[17] && !h[18] && h[16]>0;float gap=h[15]-h[16];
+        if(compare)gapClock(gap,s);else strcpy(s,h[18]?"发车圈":h[16]<=0?"首次计时":"分段用时");
+        right(s,792,y,17,compare?(gap<=0?teal:red):ice,compare?Instruments:Medium);
+        rect(487,y+8,306,2,compare?(gap<=0?teal:red):ice);
+    }
+    if(!profile && !study && !h[19] && (h[20]||h[21]||h[22])){
+        char s[96];if(h[21])snprintf(s,sizeof s,"请驶回赛道  /  %d 秒后自动救援",int(h[21]));
+        else if(h[20])strcpy(s,"行驶方向错误");else snprintf(s,sizeof s,"暂时关闭碰撞  %.1f s",h[22]);
+        center(s,640,193,19,amber,Medium);
     }
     outline=false;
 }

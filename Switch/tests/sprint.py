@@ -43,7 +43,7 @@ for case in sys.argv[2:] or ("ui","school","guides","mastery","fleet","grid","ra
             continue
         if case in ("school","guides","mastery"):
             assert not list(out.glob("check-*")) and not list(out.glob("driver-*.zst")) and not list(trace.measurements(rows))
-            for i in range(1,7 if case=="mastery" else 10 if case=="guides" else 8):
+            for i in range(1,7 if case=="mastery" else 10):
                 path=out/f"{case}-{i}.png"
                 with Image.open(path) as img:
                     assert img.size in [(1280,720),(1920,1080)] and min(ImageStat.Stat(img).stddev[:3])>8
@@ -53,7 +53,7 @@ for case in sys.argv[2:] or ("ui","school","guides","mastery","fleet","grid","ra
             if case=="guides":
                 (root/"personal.csv").write_bytes((out/"personal.csv").read_bytes())
                 print("Guides: 9 screens, official trial, original personal ghost saved and reloaded in free timing.");continue
-            print("School: 7 screens, 4 physics results, first gold +4900, no second payment, original garage restored.")
+            print("School: 9 screens including brake and inside-box HUD, 4 physics results, first gold +4900, no second payment, original garage restored.")
             continue
         if case=="ui":
             assert len(rows)==22 and not list(trace.measurements(rows))

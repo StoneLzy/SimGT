@@ -41,6 +41,31 @@ internal sealed unsafe partial class Weekend
         samples=new[]{new FrameSampler()};
         Capture(true);
     }
+    // Presentation telemetry. No HUD read can affect simulation, scoring or saves.
+    // Slots 0-7 are academy-only; 8-23 are shared time-trial/race indicators.
+    void ModeHud(float* h){
+        new Span<float>(h,32).Clear();var e=Run.player;var v=e.car;var t=Attempt?.job;
+        if(t!=null){
+            h[0]=Standard?Run.road.GhostTime(GuideLevel):DrivingSchool.Marks[SchoolId].gold;
+            h[1]=t.Lap?1:0;h[2]=Math.Clamp((v.s-Math.Max(0,t.start))/t.Distance,0,1);
+            h[3]=t.Stop&&!Standard&&SchoolId<3 && v.s+v.Speed*.21f>=DrivingSchool.Marks[SchoolId].brakeAt?1:0;
+            h[4]=Watching?1:0;h[5]=GuideLevel;h[6]=t.finish-v.s;
+            h[7]=t.Lap&&!e.started?1:0;
+        }
+        // use actual full-lap recording, not the visual fade/optional advance of the ghost.
+        bool hasLap=Reference!=null,hasPB=freeSelection==1&&personal!=null;
+        h[8]=Reference?.duration??(hasPB?personal.time:0);
+        h[9]=Attempt!=null?hasLap&&!Watching&&h[7]==0?1:0:
+            Run.TimeTrial&&e.started&&e.invalid==Invalid.None?(hasLap?1:hasPB?2:0):0;
+        if(h[9]!=0)h[10]=hasLap?Reference.Delta(t!=null?v.s:Run.road.Wrap(v.s),e.lapTime):personal.Delta(v.s,e.lapTime);
+        h[11]=e.lapTime;h[12]=freeSelection;h[13]=e.lastSector;
+        h[14]=Run.time-e.lastSplitAt;h[15]=e.lastSplit;
+        h[16]=hasLap && e.lastSector>0?Reference.Sector(Run.road,e.lastSector):e.priorSplit;
+        h[17]=e.splitValid?1:0;h[18]=e.shortFirst?1:0;h[19]=e.Guided?1:0;
+        h[20]=e.wrongWay&&!Run.FreeRun?1:0;h[21]=e.ReturnSeconds;h[22]=e.cooldown;
+        h[23]=Run.FreeRun?1:Run.TimeTrial?2:Run.NeedsPit?3:4;
+        for(int i=0;i<Run.field.Length;i++)h[24+i]=Run.field[i].Guided?1:0;
+    }
     void WriteStudy(float* p)
     {
         if(Attempt==null){new Span<float>(p,8).Clear();return;}

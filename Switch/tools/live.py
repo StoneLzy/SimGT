@@ -116,7 +116,7 @@ def read_stream(stream,folder,test):
     guide=None
     personal=[]
     school=[]
-    if test in ("school","guides"):stills=[(i,540,1) for i in range(1,10 if test=="guides" else 8)]
+    if test in ("school","guides"):stills=[(i,540,1) for i in range(1,10)]
     season=None
     field=6 if test=="career" else 8
     if test in ("cup","career"):stills=[(i,540,1) for i in range(1,4)]

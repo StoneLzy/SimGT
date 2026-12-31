@@ -118,41 +118,6 @@ namespace SimGT
                 }
             }
         }
-        static string DriverMessage(Intention state,DriverOrder order)
-        {
-            switch(state){
-                case Intention.Launch:return "起步阶段，保持发车线路";
-                case Intention.Tow:return "跟紧前车，利用尾流加速";
-                case Intention.Prepare:return "接近前车，准备变线";
-                case Intention.PassLeft:return "向左变线，尝试超越";
-                case Intention.PassRight:return "向右变线，尝试超越";
-                case Intention.SideBySide:return "正在并排，保持线路";
-                case Intention.CoverLeft:return "封住左侧，保留车距";
-                case Intention.CoverRight:return "封住右侧，保留车距";
-                case Intention.LeaveRoom:return "侧方有车，留出空间";
-                case Intention.BackOut:return "收回进攻，重新找机会";
-                case Intention.Conserve:return "控制滑移，提前收油";
-                case Intention.Lift:return "抬油滑行，节约能量";
-                case Intention.Pit:return "进入维修区，准备减速";
-                case Intention.NoGap:return "没有安全空隙，暂时跟车";
-                case Intention.Wet:return "湿地抓地不足，延后进攻";
-                case Intention.BrakeZone:return "进入制动区，等出弯再进攻";
-                case Intention.Return:return "安全返回比赛线路";
-                case Intention.Finish:return "已冲线，驶离终点区";
-            }
-            return order==DriverOrder.Defend?"观察后车，守住比赛线路":
-                order==DriverOrder.Attack?"寻找超车机会，缩短车距":
-                order==DriverOrder.Hard?"全力争取圈速，缩小制动余量":
-                order==DriverOrder.Push?"提高节奏，争取更快圈速":"保持节奏，按车距调整线路";
-        }
-        static string RaceReply(CallOutcome last)=>last switch{
-            CallOutcome.Passed=>"已完成超越，恢复原节奏",
-            CallOutcome.Clear=>"已拉开距离，恢复原节奏",
-            CallOutcome.LostPlace=>"后车已通过，重新跟进",
-            CallOutcome.Expired=>"本轮攻防结束，恢复原节奏",
-            CallOutcome.TargetOut=>"已脱离对手，恢复原节奏",
-            _=>null
-        };
         string PaceReport(Driver ai){
             if(race.Tactical){
                 int index=race.MarkedDriver;

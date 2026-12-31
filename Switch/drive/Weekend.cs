@@ -5,7 +5,7 @@ using SimGT;
 // single-car pose ABI. All entries use one shared simulation time.
 internal sealed unsafe partial class Weekend
 {
-    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, CommandInfo=Climate+32, CareerInfo=CommandInfo+8, SchoolInfo=Radar+MapPoints*MapPoints, GuideInfo=SchoolInfo+8,Size=GuideInfo+Stride+1;
+    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, CommandInfo=Climate+32, CareerInfo=CommandInfo+8, SchoolInfo=Radar+MapPoints*MapPoints, GuideInfo=SchoolInfo+8,HudInfo=GuideInfo+Stride+1,Size=HudInfo+32;
     internal readonly Session Run;
     readonly int course,round;
     internal readonly int CommandRound;
@@ -124,6 +124,7 @@ internal sealed unsafe partial class Weekend
             q[36]=e.rank;q[37]=e.finish;q[38]=e.penalty;q[39]=e.car.spec.setup.car;
         }
         WriteStudy(p+SchoolInfo);
+        ModeHud(p+HudInfo);
         WriteReference(p+GuideInfo,p);
         InstrumentsFrame(p+Instruments);
         p[Timing]=samples.Length;

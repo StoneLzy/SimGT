@@ -16,6 +16,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern int drive_scratch(int begin);
     [DllImport(Native)] static extern int drive_school_free(int circuit,int limit,int paint);
     [DllImport(Native)] static extern void drive_probe_result(int success);
+    [DllImport(Native)] static extern void drive_radio_text(byte* note);
     [DllImport(Native)] static extern void drive_master_check(int id,int sky,int gates,int passed,int lap,int ms,int rank,int paid,int g1,int g2,int ok);
     [DllImport(Native)] static extern void drive_personal_check(int run,int best,int standard,int car,int normal,int credits,int ok);
     [DllImport(Native)] static extern void drive_guide_check(int track,int level,int ms,int rank,int prior,int current,int parked,int verified);
@@ -122,6 +123,7 @@ internal static unsafe class Drive
         byte[] dial=Data("ShiftDial");
         fixed(byte* p=font,q=dial)return drive_open(p,font.Length,q,dial.Length);
     }
+    static void SendRadio(string note){byte* s=stackalloc byte[160];Caption(s,160,note);drive_radio_text(s);}
     static int Main()
     {
 #if SWITCH_NX
@@ -189,6 +191,7 @@ internal static unsafe class Drive
             Instructor testDriver=null;
             int parkedCar=id,freeRuns=0;bool freeReported=false;
             bool cupWorkshop=false;
+            string lastRadio=null;
             var game=new Weekend(road,id,false,tune:book?.Tune,stock:book?.Tyres??0);
             var run=game.Run;
             float* pose=stackalloc float[Weekend.Size];
@@ -336,6 +339,8 @@ internal static unsafe class Drive
                                      assists,scheduled?-1:(int)axes[26],tyre,automaticWet,season?.cup??0,
                                      active?.Team,season?.round??0,serial);
                     run=game.Run;
+                    if(active!=null && run.TimeTrial && !run.ComputerDriver && action==2)
+                        game.FreeTiming(active,(int)axes[26]);
                 }
                 if(game.Attempt==null && (axes[28]>0 || axes[29]>0))game.Service(axes[28]>0,axes[29]>0);
                 if(run.directing){
@@ -423,6 +428,10 @@ internal static unsafe class Drive
                 long audioStart = drive_ns();
                 sound.Update(run.player.car,axes[5]>0 && !run.Ended,action>=2);
                 pose[35] = (drive_ns()-audioStart)*1e-3f;
+                if(run.directing){var e=run.player;
+                    var call=(run.time-run.CallStamp<2.2f?ClubGame.RaceReply(run.LastCall):null)??ClubGame.DriverMessage(e.ai.Intent,e.ai.Order);
+                    if(call!=lastRadio){lastRadio=call;SendRadio(call);}
+                }else lastRadio=null;
                 drive_frame(pose);
 #if !SWITCH_NX
                 if(careerTest)Console.WriteLine($"career {++frame} {game.CommandRound} {run.directing} {run.PaceOrder} {pose[Weekend.CareerInfo+8]} {pose[Weekend.CareerInfo+9]} {run.player.resets} {book.Balance} {book.Career.Completed} {book.RaceSerial}");

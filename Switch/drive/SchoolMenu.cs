@@ -14,6 +14,7 @@ internal sealed unsafe class SchoolMenu
     [DllImport(Native)] static extern int drive_school_scene(int course,int redline,int watch);
     [DllImport(Native)] static extern int drive_school_free(int course,int redline,int paint);
     [DllImport(Native)] static extern void drive_school_marks(float* vertices,int count);
+    [DllImport(Native)] static extern void drive_school_scale(float* gates,int count);
     const int Width=384,Lines=24;
     readonly DriverBook book;
     internal int Id{get;private set;}
@@ -32,7 +33,7 @@ internal sealed unsafe class SchoolMenu
     internal void AttachReference(Weekend game,Road road){
         game.Preferences=book.School;game.ShowReference=Guides||book.School.follow;
         if(game.Watching)return;
-        if(!game.ShowReference)return;
+        // Unity times a study against its original reference even if the visible car is turned off.
         if(memo==null||memoKey!=game.SchoolId||memoCourse!=Job.course||memoLevel!=game.GuideLevel){
             memo=Guides?GuideTrace.Benchmark(road,Job.Loan(),Job.sky,Job.period,-1,GuideLevel):GuideTrace.Example(road,Id);
             memoKey=game.SchoolId;memoCourse=Job.course;memoLevel=game.GuideLevel;
@@ -138,6 +139,10 @@ internal sealed unsafe class SchoolMenu
         new Span<byte>(p,Width*Lines).Clear();
         void Line(int n,string s)=>Drive.Caption(p+n*Width,Width,s);
         var b=book.School;var j=Job;
+        if(View==2){
+            Line(20,j.title);Line(21,Guides?"R34   /   "+Levels[GuideLevel]:(Id>=50?"大师 · ":"")+DrivingSchool.Grades[Id/10]+"   /   "+DrivingSchool.Code(Id));
+            Line(22,j.Assignment);Line(23,j.kph>0?j.kph+" km/h 带速起步":"静止起步");
+        }
         if(View==5){
             Line(0,ClubGame.TrackNames[GuideCourse]+"    /    自由计时");Line(1,"个人车辆    ·    B 返回赛道基准");
             drive_school(View,0,8,p);return;
@@ -207,6 +212,8 @@ internal sealed unsafe class SchoolMenu
     // centres as LessonRun; no mesh collider can affect the physical score.
     internal void MarkRoad(Road road){
         var mesh=new List<float>();var task=Job;
+        var marks=Array.ConvertAll(task.gates,g=>(g-task.start)/(float)task.Distance);
+        fixed(float* gs=marks)drive_school_scale(gs,marks.Length);
         void Pt(float s,float d,float up,int colour){
             var n=road.At(s);var pos=n.Point(d);
             mesh.Add(pos.x);mesh.Add(n.Elevation(d)+.075f+up);mesh.Add(pos.z);mesh.Add(colour);

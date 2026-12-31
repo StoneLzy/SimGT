@@ -48,16 +48,63 @@ void academyPanel(){
     text("↑ ↓   选课      L / R   级别      X   赛道基准      −   设置      B   返回",115,636,19,ice);
     right(academy.flags&2?"Y   观看示范       A   挑战":"未解锁",1152,636,22,teal,Medium);
 }
+// Desktop AcademyTiming at 2/3 of its 1920x1080 design plane. The render
+// target is still native to handheld/TV. The driving physics never sees this.
 void academyDrive(const float* p,bool pause){
-    const auto a=p+grid::school;if(!a[0]||pause)return;
-    const bool waiting=a[1]!=0,watch=academy.flags&1;
-    plate(320,23,640,85,12,dark);
-    center(academy.lines[0],640,57,25,white,Medium);
-    char s[112];
-    if(waiting)strcpy(s,watch?"示范准备就绪    ·    A 开始    B 返回":"准备就绪    ·    A 开始    B 返回");
-    else if(p[grid::countdown]>0)snprintf(s,sizeof s,"%s   ·   %.0f",watch?"示范":"起步",ceilf(p[grid::countdown]));
-    else if(a[6]>0)snprintf(s,sizeof s,a[5]>0?"距停车框   %.1f m":"框内停稳    /    剩余 %.1f m",a[5]>0?a[5]:std::max(0.f,a[5]+a[6]));
-    else if(int(a[4])<int(a[7]))snprintf(s,sizeof s,"蓝门   %d / %d    /    距下一道 %.0f m",int(a[4]),int(a[7]),a[5]);
-    else snprintf(s,sizeof s,"距终点   %.0f m",a[5]);
-    center(s,640,90,20,teal,Medium);
+    const auto a=p+grid::school,h=p+grid::hud,ins=p+grid::instruments;
+    if(!a[0]||pause)return;
+    const bool watch=h[4]!=0,standard=a[0]<0,waiting=a[1]!=0;
+    const char* ranks[]={"低阶基准","中阶基准","高阶基准"};
+    const int level=std::clamp(int(h[5]),0,2);
+    const vec4 mint(.41,.945,.725,1),accent=watch?ice:standard?(level==2?amber:level==1?ice:vec4(.93,.69,.46,1)):amber;
+    const auto &t=academy.lines;
+    char s[224];outline=true;
+    if(waiting){
+        snprintf(s,sizeof s,"%s     /     %s",t[21],watch?"观看示范":"准备挑战");
+        center(s,640,70,19,accent,Medium);
+        center(t[20],640,122,fitSize(t[20],900,40,DisplayCN),white,DisplayCN);
+        snprintf(s,sizeof s,"%s     ·     %s",t[23],t[22]);center(s,640,162,19,white,Medium);
+        outline=false;plate(515,575,250,49,24,white);
+        center(watch?"A    开始示范":"A    开始挑战",640,608,22,ink,Medium);
+        outline=true;text(standard?"B  返回挑战列表":"B  返回学院",50,673,18,white,Medium);
+        if(watch)right("X  直接挑战",1230,673,18,white,Medium);outline=false;return;
+    }
+    text(t[21],46,46,16,accent,Medium);
+    if(watch){float tag=46+std::max(115.f,measure(t[21],16,Medium)+20.f);
+        plate(tag,27,66,24,12,ice);center("示范",tag+33,44,15,ink,Medium);}
+    text(t[20],45,85,fitSize(t[20],394,28,DisplayCN),white,DisplayCN);
+    if(a[7]>0){
+        if(a[4]<a[7])snprintf(s,sizeof s,"蓝门  %d / %d    ·    距下一道  %d m",int(a[4]),int(a[7]),int(ceilf(std::max(0.f,a[5]))));
+        else snprintf(s,sizeof s,"蓝门  %d / %d    ·    全部通过",int(a[4]),int(a[7]));
+    }else if(h[7])snprintf(s,sizeof s,"滚动起步    ·    距计时线  %d m",int(ceilf(std::max(0.f,-p[26]))));
+    else if(a[6]<=0)snprintf(s,sizeof s,"距终点  %d m",int(ceilf(std::max(0.f,h[6]))));
+    else snprintf(s,sizeof s,"%s",t[22]);
+    text(s,46,119,16,white,Medium);
+    bar(46,137,260,h[2],accent);
+    for(float m:academy.stations)disk({46+260*m,138},3.6f,m<h[2]?mint:ice);
+    disk({46+260*h[2],138},4,white);
+    // No standard-lap PB or mixed-lap table in a driving-school attempt.
+    right("TIME",1037,47,15,white,Headline);
+    displayClock(h[11],s);right(s,1236,65,39,white,Instruments);
+    rect(971,79,265,1,rule);
+    text(standard?ranks[level]:"金牌目标",971,105,16,accent,Medium);
+    displayClock(h[0],s);right(s,1236,106,23,accent,Instruments);
+    if(h[9]){
+        text("参考车时差",971,134,15,ice,Medium);gapClock(h[10],s);
+        right(s,1236,134,21,h[10]<=0?mint:red,Instruments);
+    }else if(watch){
+        text("制动",971,132,14,ice,Medium);bar(1007,125,84,ins[43],red);
+        text("油门",1107,132,14,ice,Medium);bar(1145,125,90,ins[44],mint);
+    }
+    if(a[6]>0 && p[grid::countdown]<=0 && p[30]>=.44f){
+        bool inside=h[6]<=0,brake=h[3]!=0;vec4 c=inside?mint:brake?red:ice;
+        text(inside?"框内停稳":brake?"立即制动":"距停车框",61,197,18,c,Medium);
+        if(inside)snprintf(s,sizeof s,"%.1f m",std::max(0.f,a[6]+h[6]));
+        else snprintf(s,sizeof s,"%d m",int(ceilf(h[6])));
+        right(s,285,197,23,white,Instruments);rect(61,207,224,2,c);
+        if(inside)right("距红线",285,233,15,ice,Medium);
+    }
+    if(watch){text(standard?"B  返回挑战列表":"B  返回学院",48,485,16,ice,Medium);text("X  直接挑战",48,521,16,ice,Medium);}
+    if(p[grid::countdown]>0){snprintf(s,sizeof s,"%d",int(ceilf(p[grid::countdown])));center(s,640,215,49,white,Headline);}
+    outline=false;
 }
