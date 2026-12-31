@@ -115,6 +115,8 @@ static const char *ground = R"glsl(
 uniform sampler2DArray surfaces;
 uniform vec3 car;
 uniform vec2 forward;
+uniform int rivals;
+uniform vec4 footprint[7];
 uniform vec3 pixelX,pixelY;
 void main(){
     vec3 n=normalize(N);
@@ -164,6 +166,16 @@ void main(){
         float contact=1.-smoothstep(.0,.54,length(max(abs(local)-vec2(.76,1.84),vec2(0.))));
         lit*=1.-.73*contact;
         lit*=1.-.54*groundShadow*shade;
+    }
+    if(rivals>0 && (material==1 || material==2 || material==3 || material==4 || material==11 || material==12)){
+        for(int i=0;i<rivals;++i){
+            vec2 offset=world.xz-footprint[i].xy;
+            if(dot(offset,offset)<16.){
+                vec2 facing=footprint[i].zw;
+                vec2 local=vec2(dot(offset,vec2(facing.y,-facing.x)),dot(offset,facing));
+                lit*=.30+.70*smoothstep(0.,.57,length(max(abs(local)-vec2(.78,1.94),vec2(0.))));
+            }
+        }
     }
     float fog=1.-exp(-.000007*dist*dist);
     color=vec4(film(mix(lit,vec3(.59,.67,.76),fog)),1.);

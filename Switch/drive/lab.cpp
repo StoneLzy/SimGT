@@ -1,4 +1,5 @@
 #include "lab.h"
+#include "grid.h"
 #include "version.h"
 #include <algorithm>
 #include <cerrno>
@@ -19,7 +20,7 @@ extern char **__system_argv;
 #endif
 
 void Bench::process(const trace::Frame &f) {
-    if (!active() || advance || f.pass!=pass || f.mode!=2 || f.lap<=0) return;
+    if (!active() || advance || f.pass!=pass || f.mode!=2 || f.lap<=0 || (race() && f.steps==0)) return;
     auto &s=samples[pass-1];
     ++s.frames;
     s.total+=f.elapsed;
@@ -47,7 +48,8 @@ void Bench::sample(const float *p) {
             captureResult=f.movie;
         }
     }
-    advance=p[13]>=1;
+    advance=race() ? p[grid::state]==grid::Results : p[13]>=1;
+    if (race() && advance) live::classification(p);
 }
 
 namespace live {
@@ -104,6 +106,8 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-stills")) return Stills;
     if (arg && !strcmp(arg,"sg-drive")) return Drive;
     if (arg && !strcmp(arg,"sg-auto")) return Auto;
+    if (arg && !strcmp(arg,"sg-race")) return Race;
+    if (arg && !strcmp(arg,"sg-grid")) return Grid;
     return Off;
 }
 }
@@ -208,6 +212,17 @@ void preview(GLint output) {
     memcpy(pending+tail,tag,size_t(n));
     tail+=size_t(n)+bytes;
     pump();
+}
+
+void classification(const float *p) {
+    if (!connected()) return;
+    for (int i=0;i<int(p[grid::count]);++i) {
+        const float *q=p+grid::stride*i;
+        char line[108];
+        int n=snprintf(line,sizeof line,"@place %d %d %d %d %d %d\n",i,int(q[grid::model]),
+                       int(q[grid::rank]),int(q[13]),int(q[grid::penalty]*1000),int(q[grid::finish]*1000));
+        if (n<=0 || size_t(n)>=sizeof line || !append(line,size_t(n))) return;
+    }
 }
 
 void finish(bool complete) {

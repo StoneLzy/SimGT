@@ -51,6 +51,16 @@ with tempfile.TemporaryDirectory(dir=directory) as folder:
     assert rows[341][1:3] == (0, 0), "restart"
     assert rows[361][0] == 0 and rows[370][0] == 3, "garage and demo"
     print("Manual input, pause, recovery, restart, garage and demo passed.")
+    events=run(test,NX_EVENT_TEST="1")
+    runs={int(i):(kind,int(size),int(laps),int(ticks),int(pos))
+          for _,i,kind,size,laps,ticks,pos in (line.split() for line in events.splitlines() if line.startswith("event "))}
+    for start,laps in ((3,1),(146,1),(156,2),(182,3)):
+        assert runs[start]==("Sprint",8,laps,0,5)
+    assert runs[98][3]==0 and runs[119][3]>0
+    assert runs[119][3]==runs[120][3]==runs[126][3]<runs[127][3]
+    assert runs[212][:2]==("TimeTrial",1) and runs[242][:2]==("Free",1)
+    assert runs[338][:2]==("Free",1)
+    print("Garage: 1-3 lap sprints, P5 standing starts, countdown, pause, restart, time trial and free run passed.")
     assert not (test/"traces").exists()
     run(test, NX_FRAMES="1500", NX_TRACE_TEST="1")
     file, = (test/"traces").glob("*.csv")

@@ -19,6 +19,29 @@ CAR = dict(Paint=20, Factory=20, Glass=21, Mirror=21, SideMirror=21, Metal=22,
 MAPS = ["asphalt_track.jpg", "grass_ground.jpg", "sandy_gravel.jpg", "asphalt_pit_lane.jpg",
         "Grove.png", "Spectators.png", "CanopyGrove.png"]
 CHUNK_TRIANGLES = 512
+GRID = Path(__file__).resolve().parents[1]/"drive/grid.tsv"
+
+
+def roster():
+    rows = [row.split("\t") for row in GRID.read_text(encoding="ascii").splitlines()]
+    if len(rows)!=8 or len({row[0] for row in rows})!=len(rows):
+        raise ValueError("Expected one eight-car sprint roster")
+    return rows
+
+
+def scene_sections(block):
+    for slot,(name,label,driver) in enumerate(roster()):
+        parts=vehicle(name,"Tour" if not slot else "Field")
+        pivots=[]
+        for i in range(4):
+            pivot,={p.pivot for p in parts if p.name.startswith("OEM"+str(i))}
+            pivots.extend(pivot)
+        if len(label)>23 or len(driver)>15:
+            raise ValueError("Grid label overflow")
+        block(6,slot,struct.pack("<24s16s12f",label.encode("ascii"),driver.encode("ascii"),*pivots))
+        yield slot,name,parts
+    yield -1,"track",mesh("Tsukuba")+mesh("TCSurrounds")
+
 
 
 def terrain_order(vertices, faces):
@@ -143,7 +166,7 @@ def pack(target):
     compressor=zstd.ZstdCompressor(level=4,write_checksum=True)
     sizes=collections.Counter()
     with open(target,"wb") as f:
-        f.write(b"NXTC"+struct.pack("<IIII",4,0,0,0))
+        f.write(b"NXTC"+struct.pack("<IIII",5,0,0,0))
         total=count=0
         def block(t,id,data):
             nonlocal total,count
@@ -165,7 +188,8 @@ def pack(target):
             route=np.frombuffer(road.read(countMeters*60),"<f4").reshape(-1,15)
             block(4,0,route[::8,:2].copy().tobytes())
         gpu_bytes = 0
-        for car,parts in [(True,vehicle("R34","Tour")),(False,mesh("Tsukuba")+mesh("TCSurrounds"))]:
+        for slot,name,parts in scene_sections(block):
+            car=slot>=0
             vcount=icount=sections=0
             for key,v,idx in groups(parts,car):
                 lo,hi=v["xyz"].min(0),v["xyz"].max(0)
@@ -178,12 +202,12 @@ def pack(target):
                     starts = np.arange(0, len(xyz), 3*CHUNK_TRIANGLES)
                     bounds = np.hstack((np.minimum.reduceat(xyz,starts,axis=0),
                                         np.maximum.reduceat(xyz,starts,axis=0))).astype("<f4").tobytes()
-                block(5,key,info+v.tobytes()+idx.tobytes()+bounds)
+                block(5,slot*16+key if car else key,info+v.tobytes()+idx.tobytes()+bounds)
                 gpu_bytes += v.nbytes + (idx.nbytes+23)//24*24
                 sections+=1
                 vcount+=len(v)
                 icount+=idx.size
-            print("car" if car else "track",sections,"batches",vcount,"verts",icount//3,"triangles")
+            print(name,sections,"batches",vcount,"verts",icount//3,"triangles")
         print("packed bytes",f.tell(),"decoded",total,"blocks",count,"encoded by type",dict(sizes))
         f.seek(8)
         f.write(struct.pack("<III",count,total,gpu_bytes))

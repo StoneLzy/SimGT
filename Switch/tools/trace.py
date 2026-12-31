@@ -116,7 +116,7 @@ def statistics(sample):
         result["mean_tris"] = round(mean(r["tris"] for r in sample))
         for stage in (*DRAW_STAGES, "probe"):
             result[stage+"_ms"] = (round(mean(r[stage+"_us"] for r in sample)/1000, 4)
-                                  if sample[0]["scenario"] and (sample[0]["scenario"]!=9 or stage=="probe") else None)
+                                  if sample[0]["scenario"] and (sample[0]["scenario"] not in (9,11,12) or stage=="probe") else None)
         gpu = [r["gpu_elapsed_us"] for r in sample if "gpu_elapsed_us" in r]
         result["gpu_samples"] = len(gpu)
         result["gpu_elapsed_ms"] = round(mean(gpu)/1000, 4) if gpu else None
@@ -183,7 +183,7 @@ def verified_power(lap):
 def measurements(rows):
     """Keep each event independent, even for multiple tests in one SD backup."""
     for index, mark in enumerate(rows):
-        if not mark["mark"] or mark.get("scenario")==8:
+        if not mark["mark"] or mark.get("scenario") in (8,12):
             continue
         nearby = surrounding(rows, index)
         notices = [t for t, r in nearby if t >= 0 and r["applet"] == 93]
@@ -195,7 +195,14 @@ def measurements(rows):
         # The crossing frame already carries the NEXT lap time. Exclude it
         # and the standing start. A partial lap must not be reported as full.
         last = nearby[-1][1]["frame"]-rows[0]["frame"]
-        if (mark.get("scenario") and nearby[0][1]["lap_ms"] == 0 and last+1 < len(rows)
+        if mark.get("scenario")==11:
+            # This finite sprint stops at the flag. No extra timed lap follows.
+            # Require the scored tail of the run and start at the timing line.
+            lap=[r for _,r in nearby if r["steps"]>0 and r["lap_ms"]>0]
+            if (lap and nearby[0][1]["simulation_ms"]==0 and last==len(rows)-1
+                    and not rows[last]["steps"] and rows[last]["lap_ms"]==lap[-1]["lap_ms"]):
+                yield dict(info, window="lap", **statistics(lap))
+        elif (mark.get("scenario") and nearby[0][1]["lap_ms"] == 0 and last+1 < len(rows)
                 and rows[last+1]["pass"] == mark["pass"] and rows[last+1]["lap_ms"] < rows[last]["lap_ms"]):
             lap = [r for t,r in nearby if r["lap_ms"] > 0]
             if lap:
@@ -253,8 +260,8 @@ def write_perfetto(rows, path):
 
 
 def report(rows):
-    markers = [i for i, row in enumerate(rows) if row["mark"] and row.get("scenario")!=8]
-    if not markers and any(r.get("scenario")==8 for r in rows):
+    markers = [i for i, row in enumerate(rows) if row["mark"] and row.get("scenario") not in (8,12)]
+    if not markers and any(r.get("scenario") in (8,12) for r in rows):
         print("Image run with blocking readback. Excluded from performance reports.")
         return
     if not markers:
@@ -322,7 +329,7 @@ def report(rows):
         print(f"Peak +{peak_t:.3f}s  frame {peak['frame']}  {fmt(peak['frame_us'])} ms  "
               + "  ".join(f"{s} {fmt(peak.get(s+'_us',-1))}" for s in STAGES)
               + f"  steps {peak['steps']}  draws {peak['draws']}  used KiB {peak['used_kib']}")
-        if peak.get("scenario") and peak["scenario"]!=9 and "setup_us" in peak:
+        if peak.get("scenario") and peak["scenario"] not in (9,11,12) and "setup_us" in peak:
             print("  Draw breakdown: " + "  ".join(f"{s} {fmt(peak[s+'_us'])}" for s in DRAW_STAGES))
         if peak.get("scenario") in (5,6,7,10):
             clocks = "  ".join(f"{k} {peak[k] if peak[k]>0 else '-'}" for k in CLOCKS)

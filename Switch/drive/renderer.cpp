@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "lab.h"
+#include "grid.h"
 #include "version.h"
 #include "probes.h"
 #include "resolution.h"
@@ -46,7 +47,17 @@ struct Mesh {
     float radius;
     size_t firstBox;
 };
-constexpr int chunkIndices=512*3; // NXTC v4, consecutive indices in the original order.
+struct CarAsset {
+    struct Info {char label[24],driver[16];vec3 wheel[4];} info{};
+    vector<Mesh> parts;
+} cars[grid::maxCars];
+static_assert(sizeof(CarAsset::Info)==88);
+const vec3 liveries[grid::maxCars]={{0,0,0},{.86f,.56f,.012f},{.78f,.044f,.012f},{.8f,.82f,.87f},
+    {.058f,.092f,.17f},{.015f,.25f,.34f},{.55f,.52f,.43f},{.11f,.40f,.14f}};
+int eventChoice=0;
+const char* events[]={"FREE RUN","SPRINT   /   1 LAP","SPRINT   /   2 LAPS","SPRINT   /   3 LAPS","TIME TRIAL"};
+int raceState=0;
+constexpr int chunkIndices=512*3; // NXTC v5, consecutive indices in the original order.
 struct Box {vec3 center,half;};
 vector<Box> boxes;
 struct TrackDraws {
@@ -230,12 +241,56 @@ void clockText(float time,char* str){
     int ms=int(time*1000);
     snprintf(str,32,"%d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000);
 }
+void standings(const float* p,int mode) {
+    const bool final=p[grid::state]==grid::Results;
+    char s[80];
+    rect(0,0,1280,720,vec4(.006,.018,.033,.65));
+    rect(146,54,988,610,vec4(.014,.037,.064,.96));
+    rect(146,54,988,5,teal);
+    text(final?"RACE RESULTS":"CHEQUERED FLAG",190,130,53,white,1);
+    snprintf(s,sizeof s,"TSUKUBA    /    %d LAP%s    /    %s",int(p[grid::laps]),
+             p[grid::laps]==1?"":"S",mode==2?"DEMO":"SPRINT");
+    right(s,1094,122,18,teal);
+    text("POS",193,182,16,ice);text("DRIVER",275,182,16,ice);
+    text("CAR",518,182,16,ice);right("PENALTY",869,182,16,ice);
+    right("TOTAL TIME",1088,182,16,ice);
+    for (int i=0;i<int(p[grid::count]);++i) {
+        const float *q=p+grid::stride*i;
+        int position=int(q[grid::rank]);
+        const auto &car=cars[int(q[grid::model])].info;
+        float y=190+48*(position-1);
+        vec4 color=i?white:teal;
+        if (!i) rect(173,y,934,46,vec4(.035,.19,.20,1));
+        rect(183,y+45,912,1,vec4(.16,.24,.32,.76));
+        snprintf(s,sizeof s,"%02d",position);
+        text(s,193,y+32,28,color,1);
+        text(cars[i].info.driver,275,y+32,22,color);
+        text(car.label,518,y+32,21,color);
+        if (q[grid::penalty]>0) snprintf(s,sizeof s,"+%.1f s",q[grid::penalty]);
+        else strcpy(s,"-");
+        right(s,869,y+32,21,q[grid::penalty]>0?red:ice);
+        if (q[grid::finish]>0) clockText(q[grid::finish],s);
+        else strcpy(s,"ON TRACK");
+        right(s,1088,y+32,25,color,1);
+    }
+    if (final) snprintf(s,sizeof s,"FINAL POSITION     %d / %d",int(p[grid::rank]),int(p[grid::count]));
+    else snprintf(s,sizeof s,"PROVISIONAL     %d / %d FINISHED",int(p[grid::finishers]),int(p[grid::count]));
+    text(s,193,629,22,teal);
+    if (!bench.test) right(final?"A   RACE AGAIN          B   GARAGE":"B   GARAGE",1088,629,20,white);
+}
+
 void layout(const float* p,int mode,bool paused,bool profile,int view) {
     char s[128];
+    const int entries=int(p[grid::count]);
+    const bool sprint=entries>1;
+    if (mode && !bench.done && p[grid::state]>0) {standings(p,mode);flush();return;}
     if (mode==0) {
         rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
         logo();
         right("TSUKUBA CIRCUIT    /    JAPAN      " SIMGT_NX_VERSION,1230,59,18,white);
+        rect(699,486,528,53,dark,7);rect(699,486,4,53,teal,7);
+        text("R    EVENT",720,520,20,teal);
+        right(events[eventChoice],1207,523,30,white,1);
         rect(699,547,528,34,dark,7);
         const char *choice=trace::current.dock==1?"DOCKED     SYSTEM POWER":
             (fastPlay?"L3   HANDHELD     FAST":"L3   HANDHELD     STANDARD");
@@ -249,7 +304,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         text("NISSAN     /     2000     /     BNR34",70,521,18,teal,0,1);
         text("SKYLINE GT-R",66,593,86,white,1);
         text("V-spec II",517,592,36,ice,1);
-        rect(47,630,176,47,teal,9);text("A    DRIVE",85,662,24,vec4(.01,.055,.08,1),1);
+        rect(47,630,176,47,teal,9);text(eventChoice>0 && eventChoice<4?"A    RACE":"A    DRIVE",85,662,24,vec4(.01,.055,.08,1),1);
         text("Y   DEMO",260,661,21,white);
         text("STICK   ORBIT",405,661,19,ice);
         text("ZL / ZR   ZOOM",580,661,19,ice);
@@ -257,7 +312,9 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         right("+   EXIT",1225,661,19,ice);
     } else {
         rect(37,34,230,91,dark,0); rect(37,34,4,91,teal);
-        snprintf(s,sizeof s,"%s   /   LAP %02d",mode==2?"DEMO":"FREE RUN",int(p[13])+1);
+        if (sprint)
+            snprintf(s,sizeof s,"P%d / %d      LAP %d / %d",int(p[grid::rank]),entries,int(p[13])+1,int(p[grid::laps]));
+        else snprintf(s,sizeof s,"%s   /   LAP %02d",mode==2?"DEMO":eventChoice==4?"TIME TRIAL":"FREE RUN",int(p[13])+1);
         text(s,55,64,18,teal,0,1);
         clockText(p[11],s);text(s,53,110,45,white,1);
         if (p[12]>.1f && p[12]<5999) {
@@ -269,6 +326,12 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         for (int pass=0;pass<2;++pass)
             for (size_t i=0;i<route.size();++i)
                 line(mapPos(route[i]),mapPos(route[(i+1)%route.size()]),pass?3.f:7.f,pass?white:dark);
+        for(int i=1;i<entries;++i){
+            const float* q=p+grid::stride*i;
+            vec2 pos=mapPos(vec2(q[0],q[2]));
+            rect(pos.x-4,pos.y-4,8,8,dark);
+            rect(pos.x-2,pos.y-2,4,4,vec4(1,.59,.15,1));
+        }
         vec2 pm=mapPos(vec2(p[0],p[2]));
         rect(pm.x-6,pm.y-6,12,12,dark);
         rect(pm.x-4,pm.y-4,8,8,teal);
@@ -292,6 +355,13 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             text(mode==2?"B  RETURN       R  CAMERA       -  PAUSE":"ZR  GAS       ZL  BRAKE       X  RECOVER       R  CAMERA",
                 357,663,17,white);
         }
+        if (!paused && (sprint || (!bench.test && eventChoice==4)) && (p[grid::countdown]>0 || p[30]<.72f)) {
+            const bool go=p[grid::countdown]<=0;
+            if (go) strcpy(s,"GO");
+            else snprintf(s,sizeof s,"%d",std::min(3,int(ceilf(p[grid::countdown]))));
+            rect(568,116,144,102,dark,14);
+            text(s,640-measure(s,90,1)*.5f,198,90,go?teal:white,1);
+        }
         if (bench.done) {
             rect(0,0,1280,720,vec4(.01,.03,.06,.60));
             rect(284,100,712,520,vec4(.015,.043,.067,.96));
@@ -311,7 +381,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 const float y=250+i*32;
                 text(bench.label(i+1),326,y,21,white);
 #ifdef __SWITCH__
-                if (bench.test==live::Stills) {
+                if (bench.test==live::Stills || bench.test==live::Grid) {
                     right("-",575,y,22,ice);right("-",696,y,22,ice);
                 } else {
                     snprintf(s,sizeof s,"%.1f",q.fps());right(s,575,y,22,teal);
@@ -325,7 +395,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 snprintf(s,sizeof s,"%d",q.frames);right(s,952,y,22,white);
             }
             rect(326,428,626,1,vec4(.30,.40,.44,.58));
-            if (bench.test==live::Stills)
+            if (bench.test==live::Stills || bench.test==live::Grid)
                 text("Image comparison only. Timing disabled.",326,467,20,ice);
             if (bench.test==live::Power || bench.test==live::Drive || bench.test==live::AA || bench.test==live::Auto)
                 text("Check measured clocks in the log.",326,467,20,ice);
@@ -343,7 +413,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             text("Up   Frame stats      Down   Resolution      +   Exit",413,492,19,white);
             text("D-pad right   Mark trace while driving     +   Save & exit",396,527,19,ice);
         }
-        if (bench.active()) {
+        if (bench.active() && !bench.race()) {
             rect(385,34,499,47,dark,9);
             const char *stage=bench.test==live::Profile && !bench.capturePair() ?
                               (bench.candidate()?"TEST B":"BASE A") : bench.label(bench.pass);
@@ -474,19 +544,31 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
         if (key==6) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     } else if (type==4 && size && size%sizeof(vec2)==0){
         route.resize(size/sizeof(vec2));memcpy(route.data(),data,size);
-    } else if (type==5 && size>=32 && key<=12){
+    } else if (type==6 && key<grid::maxCars && size==sizeof(CarAsset::Info)){
+        auto &info=cars[key].info;
+        if (info.label[0]) return fail("Duplicate grid entrant");
+        memcpy(&info,data,size);
+        if (!info.label[0] || !info.driver[0] || info.label[23] || info.driver[15])
+            return fail("Bad grid labels");
+        for (char c:info.label) if (c && (c<32 || c>126)) return fail("Invalid model name");
+        for (char c:info.driver) if (c && (c<32 || c>126)) return fail("Invalid driver name");
+    } else if (type==5 && size>=32){
+        const bool track=key>=10 && key<=12;
+        const unsigned slot=key/16;
+        if (!track && (slot>=grid::maxCars || key%16>8)) return fail("Bad vehicle section");
         struct Section {uint32_t vertices,indices;vec3 lo,hi;} h;
         static_assert(sizeof(Section)==32);
         memcpy(&h,data,sizeof h);
         size_t vertexBytes=size_t(h.vertices)*24, indexBytes=size_t(h.indices)*2;
-        const size_t chunks=key>=10?(size_t(h.indices)+chunkIndices-1)/chunkIndices:0;
+        const size_t chunks=track?(size_t(h.indices)+chunkIndices-1)/chunkIndices:0;
         static_assert(sizeof(Box)==24);
         if (!h.vertices || !h.indices || h.vertices>65535 || h.indices%3 ||
             vertexBytes+indexBytes+32+chunks*sizeof(Box)!=size ||
             cursor+vertexBytes+indexBytes>capacity) return fail("Bad geometry range");
         glBindBuffer(GL_ARRAY_BUFFER,storage);
         glBufferSubData(GL_ARRAY_BUFFER,cursor,vertexBytes+indexBytes,data+32);
-        meshes.push_back({cursor+vertexBytes,int(cursor/24),int(key),int(h.indices),
+        auto &list=track ? meshes : cars[slot].parts;
+        list.push_back({cursor+vertexBytes,int(cursor/24),int(track?key:key%16),int(h.indices),
                           (h.lo+h.hi)*.5f,(h.hi-h.lo)*.5f,length(h.hi-h.lo)*.5f,boxes.size()});
         for (size_t i=0;i<chunks;i++) {
             vec3 corners[2];
@@ -510,7 +592,7 @@ bool load(){
     setvbuf(fp.get(),io.data(),_IOFBF,io.size());
     uint32_t hdr[5];
     if (fread(hdr,1,sizeof hdr,fp.get())!=sizeof hdr || memcmp(hdr,"NXTC",4) ||
-        hdr[1]!=4 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>96*1024*1024) return fail("Unexpected NXTC header");
+        hdr[1]!=5 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>96*1024*1024) return fail("Unexpected NXTC header");
     capacity=hdr[4];
     geometryInit();
     vector<uint8_t> raw,packed;
@@ -532,11 +614,16 @@ bool load(){
         decoded+=size;
         if (drive_ns()>=next && atlas) {
             if (!beforeStart()) return false;
-            hud::loading(.86f*decoded/hdr[3],type<=2?"SKY & SURFACES":type<5?"CIRCUIT":key<10?"SKYLINE GT-R":"TRACK GEOMETRY");
+            hud::loading(.86f*decoded/hdr[3],type<=2?"SKY & SURFACES":type<5?"CIRCUIT":(key>=10 && key<=12)?"TRACK GEOMETRY":"STARTING GRID");
             next=drive_ns()+65000000;
         }
     }
     fp.reset();
+    for (auto &car:cars) {
+        int mask=0;
+        for (const Mesh &m:car.parts) mask|=1<<m.group;
+        if (!car.info.label[0] || (mask&31)!=31) return fail("Missing body or wheels");
+    }
     trackDraws.prepare(boxes.size());
     solidDraws.prepare(boxes.size());
     wireDraws.prepare(boxes.size());
@@ -581,7 +668,7 @@ float orbit=-.78f, orbitPitch=.16f, zoom=7.05f;
 float frameDt=0;
 int64_t last=0;
 void render(const float *p,bool beforeHud=false) {
-    const bool measure=bench.active() && bench.test!=live::Drive;
+    const bool measure=bench.active() && bench.test!=live::Drive && !bench.race();
     const bool candidate=!measure || bench.candidate();
     auto &timing=trace::current;
     const bool filtered=timing.variant==2;
@@ -592,13 +679,18 @@ void render(const float *p,bool beforeHud=false) {
         field=trace::micros(now-then);
         then=now;
     };
+    const int entries=int(p[grid::count]);
     vec3 car(p[0],p[1],p[2]);
     vec3 f(sinf(p[3]),0,cosf(p[3])),right(f.z,0,-f.x),up(0,1,0);
-    mat4 body(1.f);
-    body[2]=vec4(normalize(f+up*p[4]),0);
-    body[1]=vec4(normalize(up-f*p[4]-right*p[5]),0);
-    body[0]=vec4(cross(vec3(body[1]),vec3(body[2])),0);
-    body[3]=vec4(car,1);
+    auto chassis=[&](const float *q,vec3 position,vec3 heading,vec3 side) {
+        mat4 body(1.f);
+        body[2]=vec4(normalize(heading+up*q[4]),0);
+        body[1]=vec4(normalize(up-heading*q[4]-side*q[5]),0);
+        body[0]=vec4(cross(vec3(body[1]),vec3(body[2])),0);
+        body[3]=vec4(position,1);
+        return body;
+    };
+    mat4 body=chassis(p,car,f,right);
     vec3 target;
     float fov=48;
     if (!mode) {
@@ -663,6 +755,13 @@ void render(const float *p,bool beforeHud=false) {
         use(program);
         if (program==solidProgram) {
             set(program,"forward",vec2(f.x,f.z));
+            vec4 footprints[grid::maxCars];
+            for (int i=1;i<entries;++i) {
+                const float *q=p+grid::stride*i;
+                footprints[i-1]=vec4(q[0],q[2],sinf(q[3]),cosf(q[3]));
+            }
+            glUniform1i(glGetUniformLocation(program,"rivals"),entries-1);
+            if (entries>1) glUniform4fv(glGetUniformLocation(program,"footprint[0]"),entries-1,value_ptr(footprints[0]));
             set(program,"pixelX",pixelX);set(program,"pixelY",pixelY);
         }
         activeGround=program;
@@ -715,23 +814,36 @@ void render(const float *p,bool beforeHud=false) {
         if (!trackDraws.counts.empty()) {ground(worldProgram);trackDraws.submit();}
     }
     stage(timing.trackUs);
-    if (!mode || camera!=2) {
+    if (entries>1 || !mode || camera!=2) {
         use(carProgram);
-        set(carProgram,"paint",paints[paintIndex]);set(carProgram,"braking",p[10]);
         set(carProgram,"showroom",mode?0.f:1.f);
-        for (auto &m:meshes) {
-            if (m.group>=10) continue;
-            mat4 transform=body;
-            if (m.group) {
-                int i=(m.group-1)%4;
-                vec3 pivot((i%2?1.f:-1.f)*(i<2?.74f:.745f),.326f,i<2?1.3325f:-1.3325f);
-                vec3 origin=car+right*pivot.x+f*pivot.z;
-                origin.y=p[22+i];
-                transform=rotate(translate(mat4(1),origin),p[3]+p[18+i],up);
-                if (m.group<=4) transform=rotate(transform,p[14+i],vec3(1,0,0));
-                transform=translate(transform,-pivot);
+        for (int id=(mode && camera==2)?1:0;id<entries;++id) {
+            const float *q=p+id*grid::stride;
+            const vec3 pos(q[0],q[1],q[2]);
+            if (id) {
+                bool hidden=distance(pos,eye)>325.f;
+                for (const auto &plane:planes) if (dot(plane,vec4(pos,1)) < -4.f) hidden=true;
+                if (hidden) continue;
             }
-            set(carProgram,"model",transform);draw(m);
+            const vec3 dir(sinf(q[3]),0,cosf(q[3])), side(dir.z,0,-dir.x);
+            const mat4 base=id?chassis(q,pos,dir,side):body;
+            const auto &asset=cars[int(q[grid::model])];
+            set(carProgram,"car",pos);
+            set(carProgram,"paint",id?liveries[id]:paints[paintIndex]);
+            set(carProgram,"braking",q[10]);
+            for (const Mesh &m:asset.parts) {
+                mat4 transform=base;
+                if (m.group) {
+                    const int i=(m.group-1)%4;
+                    const vec3 pivot=asset.info.wheel[i];
+                    vec3 origin=pos+side*pivot.x+dir*pivot.z;
+                    origin.y=q[22+i];
+                    transform=rotate(translate(mat4(1),origin),q[3]+q[18+i],up);
+                    if (m.group<=4) transform=rotate(transform,q[14+i],vec3(1,0,0));
+                    transform=translate(transform,-pivot);
+                }
+                set(carProgram,"model",transform);draw(m);
+            }
         }
     }
     stage(timing.carUs);
@@ -871,8 +983,8 @@ extern "C" int drive_input(float *axes) {
         bench.advance=true;
         probes::adaptiveTiming(false);
         if (bench.test==live::Profile || bench.test==live::Power || bench.test==live::Auto ||
-            bench.test==live::AA || bench.test==live::Drive)
-            probes::start(bench.test==live::Drive);
+            bench.test==live::AA || bench.test==live::Drive || bench.race())
+            probes::start(bench.test==live::Drive || bench.race());
     }
     if (bench.test && in.back) {
         probes::stop();
@@ -921,17 +1033,21 @@ extern "C" int drive_input(float *axes) {
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
             mode=2;camera=0;paused=false;
-            profile=bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            profile=!bench.race() && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
             axes[5]=1;
+            axes[6]=bench.race()?grid::Sprint:grid::Free;
+            axes[7]=1;
+            raceState=0;
             trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;
             return 3;
         }
     }
     if (bench.test) in={};
     if (bench.active()) {
+        if (bench.race()) probes::playPower(!raceState);
         if (bench.test==live::Drive) probes::playPower(bench.pass==2 || bench.pass==3);
         if (bench.test==live::Laps) probes::playPower(fastPlay);
         probes::poll();
@@ -954,6 +1070,7 @@ extern "C" int drive_input(float *axes) {
         }
     }
     if (!mode) {
+        if (in.camera) eventChoice=(eventChoice+1)%5;
         if (in.color) paintIndex=(paintIndex+1)%4;
         if (in.spin) autoRotate=!autoRotate;
         if (fabsf(in.steer)+fabsf(in.x)+fabsf(in.y)>.10f) autoRotate=false;
@@ -962,6 +1079,10 @@ extern "C" int drive_input(float *axes) {
         zoom=clamp(zoom+dt*(in.brake-in.gas)*3,4.7f,9.f);
         if (in.start || in.demo) {mode=in.demo?2:1;action=mode+1;camera=0;stats={};}
     } else {
+        if (raceState && !bench.test) {
+            in.pause=false;in.reset=false;in.camera=false;in.mark=false;
+            if (raceState==grid::Results && in.start) paused=true;
+        }
         if (in.mark && !paused) trace::mark();
         if (in.camera) camera=(camera+1)%3;
         if (in.pause) {paused=!paused;dt=0;}
@@ -969,8 +1090,9 @@ extern "C" int drive_input(float *axes) {
         else if (paused && in.start) {paused=false;action=mode+1;}
         else if (!paused) action=in.reset?4:1;
     }
+    if (action==2 || action==3) raceState=0;
     if (!bench.test) {
-        const bool driving=mode && !paused;
+        const bool driving=mode && !paused && !raceState;
         probes::playPower(driving && fastPlay);
         probes::adaptiveTiming(driving && automatic);
         if (automatic && driving) {
@@ -984,6 +1106,8 @@ extern "C" int drive_input(float *axes) {
     if (action==2 || action==3) {last=0;stats={};dt=0;}
     frameDt=dt;
     axes[5]=mode && !paused ? 1.f : 0.f;
+    axes[6]=!mode || !eventChoice ? grid::Free : eventChoice==4 ? grid::Trial : grid::Sprint;
+    axes[7]=eventChoice>0 && eventChoice<=3 ? eventChoice : 1;
     axes[0]=dt;axes[1]=in.steer;axes[2]=in.gas;axes[3]=in.brake;axes[4]=in.handbrake?1:0;
     trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs-trace::current.probeUs;
     return action;
@@ -991,6 +1115,7 @@ extern "C" int drive_input(float *axes) {
 
 extern "C" void drive_frame(float *p) {
     auto &r=trace::current;
+    raceState=int(p[grid::state]);
     r.variant=bench.active() ? (bench.filtered(manualAA)?2:int(bench.candidate())) : (manualAA?2:1);
     r.mode=paused?-mode:mode; r.view=camera; r.height=height; r.gc=int(p[34]);
     r.steps=int(p[29]); r.sim=int(p[28]*1000); r.lap=int(p[11]*1000); r.meters=int(p[26]*10);
@@ -1007,6 +1132,15 @@ extern "C" void drive_frame(float *p) {
     probes::beginDraw();
     render(p);
     probes::endDraw();
+    if (bench.active() && bench.test==live::Grid && live::connected()) {
+        // Dedicated, untimed validation. These are the actual 720p output
+        // images, including the HUD. Pause the simulation clock for readback.
+        const bool ready[]={p[grid::countdown]>1, p[30]>=2, p[11]>=12, p[11]>=45, raceState==grid::Results};
+        if (bench.shot<5 && ready[bench.shot]) {
+            live::still(++bench.shot,height,true);
+            last=0;
+        }
+    }
     const int64_t drawn=drive_ns();
     r.draw=trace::micros(drawn-before); r.calls=batches; r.tris=triangles;
     sampleSound();

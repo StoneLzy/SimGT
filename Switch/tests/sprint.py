@@ -1,0 +1,55 @@
+"""Drive an entire real Sprint through the native bridge and the nxlink protocol."""
+import contextlib
+import io
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import csv
+from PIL import Image,ImageStat
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+import live
+import trace
+
+root=Path(sys.argv[1]).resolve()
+for case in ("grid","race"):
+    with tempfile.TemporaryDirectory(dir=root) as folder:
+        out=Path(folder)
+        (out/"tsukuba.pack").symlink_to(root/"tsukuba.pack")
+        parent,child=socket.socketpair()
+        parent.settimeout(25)
+        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="2850")
+        with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
+                                         pass_fds=[child.fileno()]) as game:
+            child.close()
+            try:
+                with parent.makefile("rb") as stream,contextlib.redirect_stdout(io.StringIO()):
+                    frames=live.read_stream(stream,out,case)
+                assert game.wait(timeout=40)==0
+            finally:
+                if game.poll() is None: game.kill()
+        backup,=(out/"traces").glob("*.csv")
+        assert frames.read_bytes()==backup.read_bytes()
+        rows=trace.read_log(frames)
+        assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==2 for r in rows)
+        first=next(r for r in rows if r["steps"])
+        assert first["frame"]==99 and rows[-1]["steps"]==0
+        with (out/"classification.csv").open() as f:
+            results=list(csv.DictReader(f))
+        assert len(results)==8 and [int(r["driver"]) for r in results]==[2,4,1,3,0,5,6,7]
+        assert abs(int(results[4]["total_ms"])-82089)<5
+        laps=[i for i in trace.measurements(rows) if i["window"]=="lap"]
+        if case=="race":
+            assert len(laps)==1 and abs(laps[0]["frames"]/30-78.224)<.04
+            assert not (out/"grid-1.png").exists()
+        else:
+            assert not laps
+            for i in range(1,6):
+                path=out/f"grid-{i}.png"
+                with Image.open(path) as image:
+                    assert image.size==(1280,720) and min(ImageStat.Stat(image).stddev[:3])>10
+                (root/path.name).write_bytes(path.read_bytes())
+        print(case,len(rows),"frames. All 8 classified, P5, same order and elapsed time as original desktop simulation.")

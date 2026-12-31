@@ -27,4 +27,5 @@ clang++ -std=c++17 -Wall -Wextra -O2 Switch/tests/resolution.cpp -o "$dir/resolu
 "$py" Switch/tests/power.py
 "$py" Switch/tests/terrain.py
 "$py" Switch/tests/smoke.py "$dir"
+"$py" Switch/tests/sprint.py "$dir"
 "$py" Switch/tests/bench.py "$dir"

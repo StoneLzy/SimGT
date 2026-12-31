@@ -16,6 +16,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Drive.cs" />
+    <Compile Include="Weekend.cs" />
+    <EmbeddedResource Include="grid.tsv" LogicalName="Grid" />
     <Compile Include="FrameSampler.cs" />
     <Compile Include="DriveAudio.cs" />
     <Compile Include="../tests/MotionTest.cs" Condition="'$(NX)' != 'true'" />
