@@ -1,4 +1,6 @@
-# 实录发动机连续性修订（2026-12-31）
+# 实录发动机连续性修订（2026-12-31，第一轮历史）
+
+**用户试听反馈及纠正后的当前交接见 [R2](EngineContinuity-R2.md)。** 第一轮实际桌面APP缺少 Preview 编译定义，且从NX工作树构建；以下为历史测量和当时的构建记录，不能据此继续使用不佳APP。该APP已按授权删除，原4.4.2保留。
 
 ## 现象和修复
 
@@ -45,7 +47,7 @@ Fit 和 Swift 筑波八车各持续 600 秒，真实物理 144,000 步、各完�
 
 本机可运行候选为 Builds/SimGT-4.4.2-Audio.app。与原 Builds/SimGT-4.4.2.app 具有相同 4.4.2、build 442、bundle ID 和已有公开项目配置。正式 Combined 构建成功（4354 MiB、54.1s），重新签名校验通过，63 份来源/许可文件与仓库字节一致。对实际 UnityFS 中的整个发动机样本包 10,616,135 字节做精确匹配，通过。[实际包声库校验脚本](../Builds/SimGT-Audio-20261231/Final/verify_player_bank.py)。只剩既有 Film.shader:695 关于 rearSample 的编译器警告，本轮未改画面。正式玩家端使用原有 fleet QA，仅 Fit、Swift，隔离档从经销商、购买、改装、ABC 重读到真实赛道行驶（各6.24秒）；13.0 秒零错误，退出 CHECK DRAINED 0。[运行证据](../Builds/SimGT-Audio-20261231/Final/combined-runtime.log)。
 
-正常双击候选和原 Combined 共用 Application.persistentDataPath/Club-Combined/Driver.json，并照常写回进度，非隔离环境。ProfileStore.cs 与 main 原版完全相同，Pilot 原字段/存档逻辑未变（共用类型仅移出独立文件）；此轮未读取或写入用户真实档，不能声称完成真实档往返。保留旧APP，可在首次正常试玩前自行备份 Club-Combined 目录。
+**已纠正：** 正常双击第一轮候选走 Club-Combined，原 Combined 4.4.2 实际使用 SIMGT_PREVIEW，走 Club-Evolution；两者名字/Bundle ID虽一样但档位不同。两个外部档案均保留。第一轮不佳 APP 已删除。下一次由原PC Agent使用正确 Preview 构建参数；不要人为迁移玩家档。
 
 已经实际通过的隔离 QA 启动方法（并非手动自由游玩）：
 
