@@ -34,7 +34,7 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
-    if (test==live::Climate || test==live::Fleet || test==live::Tour) {
+    if (test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
         if (!marked) {trace::mark();marked=true;}
         return;
     }
@@ -115,6 +115,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-drive")) return Drive;
     if (arg && !strcmp(arg,"sg-auto")) return Auto;
     if (arg && !strcmp(arg,"sg-race")) return Race;
+    if (arg && !strcmp(arg,"sg-ui")) return Interface;
     if (arg && !strcmp(arg,"sg-grid")) return Grid;
     if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
     if (arg && !strcmp(arg,"sg-tour")) return Tour;
@@ -174,10 +175,10 @@ void record(unsigned seq,const trace::Frame &r) {
 // never allocate this staging memory, wait for a socket or read a framebuffer.
 bool still(int shot,int height,bool aa) {
     if (!connected()) return false;
-    constexpr size_t length=1280*720*4;
+    const size_t length=screen.pixels()*4;
     std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[length]);
     if (!data) {disconnect();return false;}
-    glReadPixels(0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,data.get());
+    glReadPixels(0,0,screen.width,screen.height,GL_RGBA,GL_UNSIGNED_BYTE,data.get());
     if (glGetError()!=GL_NO_ERROR) {disconnect();return false;}
     // An uncompressed frame is 3.5 MiB. On busy Wi-Fi the first still
     // could hit the old five-second deadline and discard the whole batch.
@@ -186,7 +187,7 @@ bool still(int shot,int height,bool aa) {
     if (ZSTD_isError(size) || size>=length) size=0;
     if (size) data.swap(packed);
     char tag[64];
-    int n=snprintf(tag,sizeof tag,"@still %d %d %d %zu\n",shot,height,int(aa),size);
+    int n=snprintf(tag,sizeof tag,"@still %d %d %d %zu %d %d\n",shot,height,int(aa),size,screen.width,screen.height);
     if (!append(tag,size_t(n))) return false;
     const size_t total=size?size:length;
     const int64_t end=drive_ns()+30000000000LL;
@@ -227,7 +228,7 @@ void preview(GLint output) {
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER,output);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,target);
-    glBlitFramebuffer(0,0,1280,720,0,h,w,0,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    glBlitFramebuffer(0,0,screen.width,screen.height,0,h,w,0,GL_COLOR_BUFFER_BIT,GL_LINEAR);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,target);
     char tag[64];
     int n=snprintf(tag,sizeof tag,"@pic %d\n",trace::current.clockMs);

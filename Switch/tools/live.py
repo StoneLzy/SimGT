@@ -17,7 +17,7 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20,"ui":21}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
@@ -38,8 +38,9 @@ def private(text):
     return str(address)
 
 
-def read_still(stream, packed):
-    size=1280*720*4
+def read_still(stream, packed, output=(1280,720)):
+    if output not in ((1280,720),(1920,1080)):raise ValueError("Invalid display dimensions")
+    size=output[0]*output[1]*4
     if not 0<=packed<size:
         raise ValueError("Invalid still packet length")
     expected=packed or size
@@ -52,7 +53,7 @@ def read_still(stream, packed):
     except ImportError:
         import zstandard as zstd
         if zstd.frame_content_size(data)!=size: raise ValueError("Unexpected image size")
-        return zstd.ZstdDecompressor(max_window_size=4096).decompress(data,max_output_size=size,allow_extra_data=False)
+        return zstd.ZstdDecompressor(max_window_size=8192).decompress(data,max_output_size=size,allow_extra_data=False)
     info=zstd.get_frame_info(data)
     if info.decompressed_size!=size: raise ValueError("Unexpected image size")
     reader=zstd.ZstdDecompressor()
@@ -61,9 +62,9 @@ def read_still(stream, packed):
     return image
 
 
-def write_picture(data, folder, name="latest.png", full=False):
+def write_picture(data, folder, name="latest.png", full=False, output=(1280,720)):
     # Preview already arrives top-down. A full pre-HUD readback uses GL row order.
-    width,height=(1280,720) if full else (320,180)
+    width,height=output if full else (320,180)
     if len(data)!=width*height*4:
         raise ValueError("Incomplete preview")
     def chunk(name, body):
@@ -112,6 +113,8 @@ def read_stream(stream,folder,test):
     season=None
     field=6 if test=="career" else 8
     if test in ("cup","career"):stills=[(i,540,1) for i in range(1,4)]
+    outputs=[]
+    if test=="ui":stills=[(i,540,1) for i in range(1,17)]
     inventory=False
     if test in ("grid","fleet"):
         stills=[(i,540,1) for i in range(1,6)]
@@ -211,16 +214,18 @@ def read_stream(stream,folder,test):
                 continue
             if raw.startswith(b"@still "):
                 parts=raw.split()
-                if len(parts)!=5: raise ValueError("Malformed still header")
+                if len(parts) not in (5,7): raise ValueError("Malformed still header")
+                output=tuple(map(int,parts[5:7])) if len(parts)==7 else (1280,720)
                 ids=tuple(int(v) for v in parts[1:4])
                 packed=int(parts[4])
-                if test not in ("stills","grid","fleet","tour","enduro","climate","cup","career") or pictures>=len(stills) or ids!=stills[pictures]:
+                if test not in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui") or pictures>=len(stills) or ids!=stills[pictures]:
                     raise ValueError("Unexpected still or wrong order")
                 shot,h,aa=ids
                 name=f"pose-{shot}-{h}p-{'aa' if aa else 'base'}.png"
-                if test in ("grid","fleet","tour","enduro","climate","cup","career"): name=f"{test}-{shot}.png"
-                write_picture(read_still(stream,packed),folder,name,True)
-                print("Saved",name,flush=True)
+                if test in ("grid","fleet","tour","enduro","climate","cup","career","ui"): name=f"{test}-{shot}.png"
+                write_picture(read_still(stream,packed,output),folder,name,True,output)
+                outputs.append((name,h,*output))
+                print(f"Saved {name}, scene {h}p, output {output[0]}x{output[1]}",flush=True)
                 pictures+=1
                 continue
             if raw.startswith(b"@pic "):
@@ -250,7 +255,7 @@ def read_stream(stream,folder,test):
             if row["mark"] or row["start_us"]-start>=1000000:
                 out.flush()
                 mode={0:"handheld",1:"docked",-1:"Mac test"}.get(row["docked"],"?")
-                if test in ("stills","grid","fleet","tour","enduro","climate","cup","career"):
+                if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui"):
                     print(f"{mode}   image comparison   lap {row['lap_ms']/1000:6.3f}s",flush=True)
                     state.clear()
                     continue
@@ -262,8 +267,16 @@ def read_stream(stream,folder,test):
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
+    expected={"ui":[1],"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
               "suite":[1,2,3,4], "drive":[1,2,3,4], "auto":[1,2,3,4,5], "laps":[1,2], "save":[1,2], "preview":[1]}
+    if outputs:
+        with (folder/"screens.csv").open("x") as dst:
+            dst.write("file,scene_height,output_width,output_height\n")
+            for record in outputs:dst.write(",".join(map(str,record))+"\n")
+    if test=="ui":
+        heights=[o[-1] for o in outputs]
+        if not heights or heights!=[heights[0]]*12+[1800-heights[0]]*3+[heights[0]]:
+            raise ValueError(f"Missing output transition or restoration: {heights}")
     if marks!=expected[test]:
         raise ValueError(f"Incomplete test. Markers received in passes {marks}")
     if test in ("stills","quality") and coverage!=(2,2):
@@ -302,7 +315,7 @@ def read_stream(stream,folder,test):
             results.write("driver,model,rank,laps,penalty_ms,total_ms\n")
             for item in places: results.write(",".join(map(str,item))+"\n")
         print(f"Classified all {field} cars. Player P%d, %.3f s."%(classification[0][2],classification[0][5]/1000))
-    if test in ("stills","grid","fleet","tour","enduro","climate","cup","career") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
+    if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
     if test=="preview" and not pictures: raise ValueError("No preview frames received")
     print(f"Completed {count} frames, {pictures} previews. {path}",flush=True)
     return path
@@ -343,6 +356,9 @@ def run(address, test, rebuild=False, timeout=540):
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
+    if test=="ui":
+        (folder/"report.txt").write_text("Garage, cars, two tune pages, weekend, driver, calendar, standings, training, career, drive, pause. Opposite resolution and restoration verified. Isolated profile. Untimed.\n")
+        return folder
     if test=="career":
         (folder/"report.txt").write_text("B-Spec first assignment, 6 cars, first objective and unlock reloaded. Not timed.\n")
         return folder
@@ -381,7 +397,7 @@ if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("ip",type=private,help="Sphaira IPv4. Only the supplied device is addressed.")
     cli.add_argument("--test",choices=TESTS,default="laps",
-                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing. auto = fixed 540p, adaptive, fixed 720p, adaptive, restored power 540p. race = timed one-lap sprint including classification. grid = same sprint with five images, no timing. fleet = select and drive each model briefly. quality = sprint with 2x MSAA. tour = run each layout for five seconds, then return to TC. enduro = 4 laps with all 8 cars, mandatory pit stops and four images. climate = daylight, rain, night and return to noon. wet = timed storm race at night. cup = first B-Spec Club Cup round and record reload. career = first B-Spec event and next unlock. No video.")
+                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing. auto = fixed 540p, adaptive, fixed 720p, adaptive, restored power 540p. race = timed one-lap sprint including classification. grid = same sprint with five images, no timing. fleet = select and drive each model briefly. quality = sprint with 2x MSAA. tour = run each layout for five seconds, then return to TC. enduro = 4 laps with all 8 cars, mandatory pit stops and four images. climate = daylight, rain, night and return to noon. wet = timed storm race at night. cup = first B-Spec Club Cup round and record reload. career = first B-Spec event and next unlock. ui = 12 interface screens plus four TV/handheld transition checks on an isolated profile. No video.")
     builds=cli.add_mutually_exclusive_group()
     builds.add_argument("--build",action="store_const",const="full",help="full build before sending")
     builds.add_argument("--fast",dest="build",action="store_const",const="fast",help="reuse verified assets and AOT if unchanged")

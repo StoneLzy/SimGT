@@ -84,6 +84,7 @@ struct CupPanel {
     int view=0,cursor=0,round=0,flags=0;
 } cups;
 bool inCup=false,directing=false,inCareer=false,radioCamera=false;
+char market[6][64]{};
 int activeSlot=0,activePP=0,activeLimit=0;
 constexpr int pageSize=8;
 const vec3 liveries[grid::maxCars]={{0,0,0},{.86f,.56f,.012f},{.78f,.044f,.012f},{.8f,.82f,.87f},
@@ -96,9 +97,8 @@ struct Ledger {
     bool visible=false;
 } ledger;
 const char* saveNote() {
-    return ledger.state==1?"BACKUP LOADED":ledger.state==2?"READ ONLY":ledger.state==3?"SAVE FAILED":"";
+    return ledger.state==1?"已读取备份":ledger.state==2?"只读模式":ledger.state==3?"保存失败":"";
 }
-const char* events[]={"FREE RUN","SPRINT   /   1 LAP","SPRINT   /   2 LAPS","SPRINT   /   3 LAPS","TIME TRIAL","ENDURANCE"};
 int raceState=0;
 constexpr int chunkIndices=512*3; // NXTC v6, consecutive indices in the original order.
 struct Box {vec3 center,half;};
@@ -138,7 +138,7 @@ struct TrackDraws {
 int manualAA=2; // 1 legacy, 2 standard AA, 3 multisample + spatial AA
 bool fastPlay=false;
 bool highSupported(){return lowAA.samples==2 && highAA.samples==2;}
-const char *filterName(int variant){return variant==3?"HIGH":variant==2?"ON":"OFF";}
+const char *filterName(int variant){return variant==3?"高":variant==2?"开":"关";}
 int lastDisplay=-1, portableHeight=540, consoleHeight=720;
 #ifndef __SWITCH__
 const bool supersample=getenv("NX_AA_REFERENCE")!=nullptr;
@@ -156,11 +156,11 @@ int venue=0;
 // The order, labels and per-car inventory are supplied by the shared simulation.
 constexpr int maxTyres=24;
 struct Fitment {
-    char names[maxTyres][8]{};
+    char names[maxTyres][8]{},titles[maxTyres][24]{};
     int order[maxTyres]{},count=0;
     int car=-1,vin=-1,mask=0,compound=0,capacity=0;
     bool ev=false;
-    const char *label(int id)const{return id>=0&&id<count?names[id]:"KEEP";}
+    const char *label(int id)const{return id>=0&&id<count?names[id]:"保留";}
     int next(int tyre,int dir)const{
         if(!count || !mask)return -1;
         int row=0;
@@ -172,9 +172,11 @@ struct Fitment {
         return -1;
     }
 } fit;
-// Order matches Weather.Options and DayPart, including the 12 minute cycle.
-const char *skiesMenu[]={"CLEAR","CLOUDY","RAIN","STORM","SHOWERS","CLEARING","DYNAMIC"};
-const char *hoursMenu[]={"DAWN    05:20","MORNING    08:30","NOON    12:00","DUSK    17:40","NIGHT    21:00","CYCLE    24 H IN 12 MIN"};
+// In the order supplied by Drive.RegisterCourses. Check every table's
+// length before any native menu becomes visible.
+using MenuLine=char[48];
+MenuLine skiesMenu[7],hoursMenu[6],difficulties[5],assistLevels[4],slowing[4],
+    radioNames[7],invalidNames[7],predictionLabels[4],kinds[4],shiftNames[2],startNames[4];
 int starter[7]{};
 // All seven original forecasts, six day parts and a final dry reference.
 constexpr int climateCases[][2]={{0,2},{1,1},{2,2},{3,4},{4,3},{5,0},{6,5},{0,4},{0,3},{0,2}};
@@ -297,11 +299,14 @@ GLuint program(const char *vs,const std::string &fs) {
 }
 
 namespace hud {
-struct Point { vec2 position,uv;vec4 color; };
+struct Point { vec2 position,uv;vec4 color;float field=0; };
 GLuint array,buffer;
+vec4 panelMotor{},panelPedal{};
+float panelElectric=0;
+mat4 raceMatrix{1};
 vector<Point> stream;
 float advance[192];
-const vec4 white(1),ice(.82,.90,.97,1),teal(.20,1,.84,1),dark(.024,.057,.086,.86),red(1,.29,.21,1);
+const vec4 white(1),ice(.82,.90,.97,1),teal(.423,.809,1,1),dark(.057,.079,.12,.88),red(1,.29,.21,1);
 void init() {
     stream.reserve(13000);
     glGenVertexArrays(1,&array);glBindVertexArray(array);
@@ -310,9 +315,11 @@ void init() {
         glEnableVertexAttribArray(i);
         glVertexAttribPointer(i,i==2?4:2,GL_FLOAT,GL_FALSE,sizeof(Point),(void*)(uintptr_t)(i*8));
     }
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3,1,GL_FLOAT,GL_FALSE,sizeof(Point),(void*)(uintptr_t)32);
 }
-void quad(vec2 p,vec2 q,vec2 r,vec2 s,vec4 c,vec2 tl=vec2(-1),vec2 br=vec2(-1)){
-    Point a{p,tl,c}, b{q,vec2(br.x,tl.y),c}, d{r,br,c}, e{s,vec2(tl.x,br.y),c};
+void quad(vec2 p,vec2 q,vec2 r,vec2 s,vec4 c,vec2 tl=vec2(-1),vec2 br=vec2(-1),float field=0){
+    Point a{p,tl,c,field}, b{q,vec2(br.x,tl.y),c,field}, d{r,br,c,field}, e{s,vec2(tl.x,br.y),c,field};
     stream.insert(stream.end(),{a,b,d,a,d,e});
 }
 void rect(float x,float y,float w,float h,vec4 c,float slant=0){
@@ -324,12 +331,12 @@ void line(vec2 a,vec2 b,float t,vec4 c){
     vec2 s=normalize(vec2(-d.y,d.x))*t*.5f;
     quad(a+s,b+s,b-s,a-s,c);
 }
-float measure(const char *str,float size,int face=0,float spacing=0){
+float asciiWidth(const char *str,float size,int face=0,float spacing=0){
     float sum=0;
     for (;*str;++str) sum+=advance[face*96+*str-32]*(size/48.f)+spacing;
     return sum;
 }
-void text(const char *str,float x,float y,float size,vec4 color,int face=0,float spacing=0){
+void asciiText(const char *str,float x,float y,float size,vec4 color,int face=0,float spacing=0){
     float scale=size/48.f;
     for (;*str;++str) {
         int code=face*96+*str-32;
@@ -341,13 +348,15 @@ void text(const char *str,float x,float y,float size,vec4 color,int face=0,float
         x+=advance[code]*scale+spacing;
     }
 }
-void right(const char *s,float x,float y,float size,vec4 c,int face=0){
-    text(s,x-measure(s,size,face),y,size,c,face);
-}
+#include "glyphs.h"
 void flush(){
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(hudProgram);
+    glUniform4fv(glGetUniformLocation(hudProgram,"_Motor"),1,value_ptr(panelMotor));
+    glUniform4fv(glGetUniformLocation(hudProgram,"_Pedal"),1,value_ptr(panelPedal));
+    set(hudProgram,"_Electric",panelElectric);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,letters);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,atlas);
     glBindVertexArray(array); glBindBuffer(GL_ARRAY_BUFFER,buffer);
     glBufferData(GL_ARRAY_BUFFER,stream.size()*sizeof(Point),stream.data(),GL_STREAM_DRAW);
@@ -355,14 +364,16 @@ void flush(){
     glDisable(GL_BLEND);
     stream.clear();
 }
+void clockText(float time,char* str);
+#include "instruments.h"
 void logo(){
-    rect(46,38,7,24,teal,9); rect(57,38,7,24,teal,9);
-    text("SimGT",74,63,36,white,1);
-    text("NX",166,62,25,teal,1);
+    rect(44,39,6,22,red,8);
+    text("SimGT",62,62,34,white,Italic);
+    text("NX",150,60,22,white,Italic);
 }
 void loading(float part,const char *label){
     glBindFramebuffer(GL_FRAMEBUFFER,output);
-    glViewport(0,0,1280,720);
+    glViewport(0,0,screen.width,screen.height);
     glClearColor(.023,.049,.079,1);glClear(GL_COLOR_BUFFER_BIT);
     logo();
     const auto &c=circuits[venue];
@@ -388,15 +399,15 @@ void standings(const float* p,int mode) {
     rect(0,0,1280,720,vec4(.006,.018,.033,.65));
     rect(146,54,988,610,vec4(.014,.037,.064,.96));
     rect(146,54,988,5,teal);
-    text(final?"RACE RESULTS":"CHEQUERED FLAG",190,130,53,white,1);
-    snprintf(s,sizeof s,"%s    /    %d LAP%s    /    %s",circuits[venue].info.code,int(p[grid::laps]),
-             p[grid::laps]==1?"":"S",inCareer?"CAREER":inCup?"CUP":p[grid::pit+2]?"ENDURANCE":mode==2?"DEMO":"SPRINT");
+    text(final?"比赛结果":"冲线",190,130,53,white,1);
+    snprintf(s,sizeof s,"%s    /    %d 圈    /    %s",circuits[venue].info.title,int(p[grid::laps]),
+             inCareer?"指挥生涯":inCup?"锦标赛":p[grid::pit+2]?"耐力赛":mode==2?"观摩":"冲刺赛");
     right(s,1094,122,18,teal);
-    text("POS",193,182,16,ice);text("DRIVER",275,182,16,ice);
-    text("CAR",518,182,16,ice);right("PENALTY",869,182,16,ice);
+    text("名次",193,182,16,ice);text("车手",275,182,16,ice);
+    text("车辆",518,182,16,ice);right("罚时",869,182,16,ice);
     const bool enduro=p[grid::pit+2]>0;
-    if(enduro)right("PITS",759,182,16,ice);
-    right("TOTAL TIME",1088,182,16,ice);
+    if(enduro)right("进站",759,182,16,ice);
+    right("总用时",1088,182,16,ice);
     for (int i=0;i<int(p[grid::count]);++i) {
         const float *q=p+grid::stride*i;
         int position=int(q[grid::rank]);
@@ -417,11 +428,11 @@ void standings(const float* p,int mode) {
         else strcpy(s,"-");
         right(s,869,y+32,21,q[grid::penalty]>0?red:ice);
         if (q[grid::finish]>0) clockText(q[grid::finish],s);
-        else strcpy(s,"ON TRACK");
+        else strcpy(s,"赛道上");
         right(s,1088,y+32,25,color,1);
     }
-    if (final) snprintf(s,sizeof s,"FINAL POSITION     %d / %d",int(p[grid::rank]),int(p[grid::count]));
-    else snprintf(s,sizeof s,"PROVISIONAL     %d / %d FINISHED",int(p[grid::finishers]),int(p[grid::count]));
+    if (final) snprintf(s,sizeof s,"最终名次     %d / %d",int(p[grid::rank]),int(p[grid::count]));
+    else snprintf(s,sizeof s,"暂定成绩     已完赛 %d / %d",int(p[grid::finishers]),int(p[grid::count]));
     text(s,193,629,22,teal);
     if (final && mode==1 && ledger.visible && !bench.test) {
         if (ledger.state>=2) snprintf(s,sizeof s,"%s",saveNote());
@@ -431,10 +442,10 @@ void standings(const float* p,int mode) {
     if(inCareer && final){
         auto c=p+grid::career;
         int m=int(c[5]);
-        snprintf(s,sizeof s,"GOALS   %d / 3     /     NEW BONUS    +%d CR",(m&1)+((m>>1)&1)+((m>>2)&1),int(c[7]));
+        snprintf(s,sizeof s,"本站目标   %d / 3     /     首次达成    +%d Cr.",(m&1)+((m>>1)&1)+((m>>2)&1),int(c[7]));
         text(s,193,595,19,teal,1);
     }
-    if (!bench.test) right(inCareer?(final?"A   CAREER":"B   CAREER"):inCup?(final?"A   CUP CALENDAR":"B   CALENDAR"):final?"A   RACE AGAIN          B   GARAGE":"B   GARAGE",1088,629,20,white);
+    if (!bench.test) right(inCareer?(final?"A   指挥生涯":"B   指挥生涯"):inCup?(final?"A   赛程":"B   赛程"):final?"A   再次比赛          B   车库":"B   车库",1088,629,20,white);
 }
 
 void catalogue() {
@@ -442,16 +453,16 @@ void catalogue() {
     rect(0,0,1280,720,vec4(.005,.019,.035,.73));
     rect(108,37,1064,647,vec4(.012,.034,.054,.97));
     rect(108,37,1064,5,teal);
-    text("CHOOSE A CAR",151,106,50,white,1);
+    text("选择车辆",151,106,50,white,1);
     if (ledger.visible) {
         snprintf(s,sizeof s,"%lld CR",ledger.credits);
         right(s,878,100,23,white,1);
     }
-    snprintf(s,sizeof s,"%02d   /   %02d     MODELS",highlight+1,modelCount);
+    snprintf(s,sizeof s,"%02d   /   %02d     车型",highlight+1,modelCount);
     right(s,1133,100,20,teal);
-    text("MAKE",174,155,16,ice);
-    text("MODEL",416,155,16,ice);
-    right("YEAR",977,155,16,ice);
+    text("品牌",174,155,16,ice);
+    text("车型",416,155,16,ice);
+    right("年份",977,155,16,ice);
     right("PP",1108,155,16,ice);
     int start=highlight/pageSize*pageSize;
     for (int j=0;j<pageSize && j+start<modelCount;++j) {
@@ -467,7 +478,7 @@ void catalogue() {
         snprintf(s,sizeof s,"%d",m.pp);right(s,1108,y+35,24,c,1);
         if (order[row]==selectedCar) rect(1119,y+23,7,7,teal);
     }
-    if (ledger.visible && !bench.test) {
+    if (ledger.visible && (!bench.test || bench.test==live::Interface)) {
         const auto &car=models[order[highlight]];
         const bool space=remainingSlots>0;
         const bool canBuy=space && ledger.state<2 && ledger.credits>=car.price;
@@ -475,39 +486,36 @@ void catalogue() {
             rect(0,0,1280,720,vec4(.003,.01,.018,.74));
             rect(300,205,680,310,vec4(.012,.034,.054,1));
             rect(300,205,680,5,teal);
-            text("CONFIRM PURCHASE",342,265,34,white,1);
+            text("确认购买",342,265,34,white,1);
             text(car.names.label,342,318,29,ice,1);
             snprintf(s,sizeof s,"%d CR",car.price);
             right(s,935,374,36,teal,1);
-            text("PRICE",342,372,21,ice);
-            snprintf(s,sizeof s,"BALANCE AFTER PURCHASE       %lld CR",ledger.credits-car.price);
+            text("售价",342,372,21,ice);
+            snprintf(s,sizeof s,"购车后余额       %lld Cr.",ledger.credits-car.price);
             text(s,342,417,20,white);
-            text("A   BUY              B   CANCEL",342,477,22,teal);
+            text("A   购买              B   取消",342,477,22,teal);
         } else {
-            snprintf(s,sizeof s,"%d CR    /    %d OWNED",car.price,car.copies);
+            snprintf(s,sizeof s,"%d Cr.    /    已收藏 %d 辆",car.price,car.copies);
             text(s,156,621,19,white);
-            text(ledger.state>=2 ? saveNote() : !space ? "GARAGE FULL" :
-                 (canBuy?"X    BUY":"INSUFFICIENT CREDIT"),156,655,18,canBuy?teal:red);
-            if (car.copies>1) text("Y    NEXT COPY",467,655,18,teal);
-            right("L / R   PAGE",1123,621,17,ice);
-            right("A   CHOOSE          B   BACK",1122,655,21,teal);
+            text(ledger.state>=2 ? saveNote() : !space ? "车库已满" :
+                 (canBuy?"X    购买":"余额不足"),156,655,18,canBuy?teal:red);
+            if (car.copies>1) text("Y    下一辆",467,655,18,teal);
+            right("L / R   翻页",1123,621,17,ice);
+            right("A   选择          B   返回",1122,655,21,teal);
         }
         return;
     }
-    text("UP / DOWN    SELECT       LEFT / RIGHT    PAGE",157,644,19,ice);
-    right("A   CHOOSE          B   BACK",1122,644,22,teal);
+    text("↑ ↓    选择       ← →    翻页",157,644,19,ice);
+    right("A   选择          B   返回",1122,644,22,teal);
 }
 
 void schedule(){
     char s[96];
     const auto &c=circuits[draft.circuit];
-    const char* kinds[]={"FREE RUN","SPRINT","TIME TRIAL","ENDURANCE"};
-    const char* difficulties[]={"BEGINNER","CASUAL","STANDARD","ADVANCED","EXPERT"};
-    const char* starts[]={"STANDING","ROLLING    12 M","ROLLING    16 M","ROLLING    22 M"};
     rect(0,0,1280,720,vec4(.005,.019,.035,.76));
     rect(106,37,1068,646,vec4(.012,.034,.054,.96));rect(106,37,1068,5,teal);
-    text(draft.driverPage?"DRIVER SETTINGS":"RACE WEEKEND",151,110,52,white,1);
-    snprintf(s,sizeof s,"%02d   /   %02d    CIRCUITS",draft.circuit+1,circuitCount);
+    text(draft.driverPage?"驾驶设定":"比赛周末",151,110,52,white,1);
+    snprintf(s,sizeof s,"%02d   /   %02d    赛道",draft.circuit+1,circuitCount);
     right(draft.driverPage?models[selectedCar].names.label:s,1129,103,21,teal);
     int row=0;
     auto choice=[&](const char *label,const char *value) {
@@ -521,44 +529,42 @@ void schedule(){
         row++;
     };
     if(draft.driverPage){
-        const char *levels[]={"OFF","LOW","STANDARD","HIGH"};
-        const char *slowing[]={"OFF","LIFT ONLY","LIGHT BRAKE","BRAKE AND FOLLOW"};
         const int *a=draft.aid;
-        choice("GEARBOX",models[selectedCar].direct?"DIRECT":a[0]?"AUTOMATIC":"MANUAL    A +    Y -");
-        choice("ABS",a[1]?"ON":"OFF");
-        choice("TRACTION CONTROL",levels[a[2]]);
-        choice("STABILITY CONTROL",levels[a[3]]);
-        choice("STEERING ASSIST",levels[a[4]]);
-        choice("CORNER ASSIST",levels[a[5]]);
-        choice("BRAKE ASSIST",slowing[a[6]]);
+        choice("变速箱",models[selectedCar].direct?"直接驱动":shiftNames[a[0]]);
+        choice("ABS",a[1]?"开":"关");
+        choice("牵引力控制",assistLevels[a[2]]);
+        choice("车身稳定控制",assistLevels[a[3]]);
+        choice("转向辅助",assistLevels[a[4]]);
+        choice("弯道辅助",assistLevels[a[5]]);
+        choice("制动辅助",slowing[a[6]]);
         snprintf(s,sizeof s,"%d / %d %s",draft.energy<0?fit.capacity:draft.energy,fit.capacity,fit.ev?"%":"L");
-        choice(fit.ev?"START CHARGE":"START FUEL",s);
-        choice(draft.tyre<0 && draft.autoWet?"START TYRES    /    AUTO":"START TYRES    /    IN STOCK",fit.label(draft.gridTyre()));
-        choice("RACE DRIVER    /    SPRINT AND ENDURANCE",draft.team?"B-SPEC":"PLAYER");
-        text("Y    AUTO WET TYRES",173,605,17,ice);text(draft.autoWet?"ON":"OFF",408,605,17,teal);
+        choice(fit.ev?"起步电量":"起步油量",s);
+        choice(draft.tyre<0 && draft.autoWet?"起步轮胎    /    自动":"起步轮胎    /    已有",fit.label(draft.gridTyre()));
+        choice("车手    /    冲刺赛和耐力赛",draft.team?"车队指挥  B-Spec":"亲自驾驶");
+        text("Y    自动雨胎",173,605,17,ice);text(draft.autoWet?"开":"关",408,605,17,teal);
     }else{
         snprintf(s,sizeof s,"%s    /    %s    /    %d.%03d KM",c.info.title,c.info.nation,c.metres/1000,c.metres%1000);
-        choice("CIRCUIT",s);
-        choice("EVENT",kinds[draft.kind]);
+        choice("赛道",s);
+        choice("赛事",kinds[draft.kind]);
         if(draft.race()){
-            snprintf(s,sizeof s,"%d",draft.laps);choice("LAPS",s);
-            snprintf(s,sizeof s,"%d",draft.grid);choice("CARS",s);
-            choice("AI LEVEL",difficulties[draft.level]);
+            snprintf(s,sizeof s,"%d",draft.laps);choice("圈数",s);
+            snprintf(s,sizeof s,"%d",draft.grid);choice("参赛车辆",s);
+            choice("对手水平",difficulties[draft.level]);
             snprintf(s,sizeof s,"P%d",draft.position);
-            choice("START POSITION",draft.position?s:"AUTO");
-            choice("START TYPE",starts[draft.start]);
-            choice("CAR CONTACT",draft.noContact?"OFF":"ON");
+            choice("发车位置",draft.position?s:"自动");
+            choice("发车方式",startNames[draft.start]);
+            choice("车辆碰撞",draft.noContact?"关":"开");
         } else if(draft.kind==0) {
-            choice("START TYPE",draft.flying?"FLYING":"STANDING");
-            choice("TYRE AND ENERGY USE",draft.consumption?"ON":"OFF");
-            text("DRIVE AT YOUR OWN PACE. CROSS THE LINE TO START A LAP.",173,530,20,ice);
-        } else text("FLYING START    /    CROSS THE LINE TO START THE CLOCK",173,449,20,ice);
-        choice("TIME OF DAY",hoursMenu[draft.hour]);
-        choice("WEATHER",skiesMenu[draft.sky]);
+            choice("发车方式",draft.flying?"行进间发车":"静止发车");
+            choice("轮胎磨损与能量消耗",draft.consumption?"开":"关");
+            text("自由驾驶，通过起点线开始计时。",173,530,20,ice);
+        } else text("行进间发车，通过起点线开始计时。",173,449,20,ice);
+        choice("时段",hoursMenu[draft.hour]);
+        choice("天气",skiesMenu[draft.sky]);
     }
-    text(draft.driverPage?"UP / DOWN   SELECT     < >   CHANGE     X   EVENT":
-         "L / R   CIRCUIT     X   DRIVER     Y   CUPS     -   CAREER",154,637,18,ice);
-    right("A   APPLY          B   CANCEL",1124,638,22,teal,1);
+    text(draft.driverPage?"↑ ↓   选择     ← →   调整     X   赛事":
+         "L / R   赛道     X   驾驶设定     Y   锦标赛     −   指挥生涯",154,637,18,ice);
+    right("A   应用          B   取消",1124,638,22,teal,1);
 }
 
 void career(){
@@ -568,7 +574,7 @@ void career(){
     text(t[0],126,113,42,white,1);right(t[1],1157,110,25,teal,1);
     text(t[3],128,159,20,ice);right(t[9],1157,160,20,ice);
     rect(125,181,1030,1,vec4(.13,.23,.27,.9));
-    text("CHAPTER EVENTS",129,225,19,teal,1);
+    text("阶段赛事",129,225,19,teal,1);
     for(int i=0;i<3;i++){
         float y=245+86*i;
         bool active=cups.cursor==i;
@@ -578,7 +584,8 @@ void career(){
         text(t[14+i],149,y+60,17,ice);
     }
     text(t[4],128,534,17,teal);
-    text(t[7],647,225,18,teal,1);
+    text(t[7],647,225,fitSize(t[7],290,18,Headline),teal,Headline);
+    right(t[19],1155,225,fitSize(t[19],197,17,Medium),ice,Medium);
     int goals[]={17,6,5};
     for(int i=0;i<3;i++){
         float y=245+60*i;
@@ -586,20 +593,20 @@ void career(){
         rect(649,y+21,12,12,done?teal:vec4(.21,.32,.39,1));
         text(t[goals[i]],679,y+35,21,done?teal:white,1);
     }
-    text(t[8],648,463,17,ice);text(t[2],647,526,24,white,1);
+    text(t[8],648,463,17,ice);text(t[2],647,526,fitSize(t[2],496,24,Italic),white,Italic);
     text(t[18],647,562,19,teal);
     rect(125,604,1030,1,vec4(.13,.23,.27,.9));
-    text("L / R   CHAPTER      UP / DOWN   EVENT      Y   NEXT",128,649,18,ice);
-    text(cups.flags&8?"A   START":"LOCKED",841,649,21,cups.flags&8?teal:ice,1);
-    right("B   CUPS",1150,649,19,ice);
+    text("L / R   阶段      ↑ ↓   赛事      Y   下一站",128,649,18,ice);
+    text(cups.flags&8?"A   开始":"未解锁",841,649,21,cups.flags&8?teal:ice,1);
+    right("B   锦标赛",1150,649,19,ice);
 }
 
 void calendar(){
     if(cups.view==4){career();return;}
     const auto &t=cups.lines;
     const bool locked=cups.flags&2;
-    const char *headers[]={"","CALENDAR","STANDINGS","B-SPEC TEAM"};
-    const char *labels[]={"CAR","DRIVER","AI LEVEL","START TYPE","POSITION"};
+    const char *headers[]={"","赛程","积分榜","车队训练"};
+    const char *labels[]={"车辆","车手","对手水平","发车方式","发车位置"};
     rect(0,0,1280,720,vec4(.002,.011,.021,.73));
     rect(79,38,1122,643,vec4(.011,.030,.048,.97));rect(79,38,1122,5,teal);
     text(t[0],126,113,43,white,1);
@@ -630,7 +637,7 @@ void calendar(){
             text(t[10+i],728,y+34,std::min(24.f,24.f*404/measure(t[10+i],24,1)),current?teal:white,1);
             text(t[14+i],728,y+61,17,ice);
         }
-        right(locked?"CAR AND LEVEL LOCKED":"< >   CHANGE SELECTION",1151,581,16,ice);
+        right(locked?"车辆和难度已锁定":"← →   调整",1151,581,16,ice);
     }else if(cups.view==2){
         for(int i=0;i<8;i++){
             if(!t[18+i][0])break;
@@ -648,19 +655,19 @@ void calendar(){
         text(t[30],144,536,20,ice);
     }
     rect(125,604,1030,1,vec4(.13,.23,.27,.9));
-    text("L / R   CUP       -   VIEW",128,649,19,ice);
+    text("L / R   锦标赛       −   切换",128,649,19,ice);
     if(cups.view==1){
-        text("Y   DRIVER     X   TUNE",409,649,19,ice);
-        if(locked && cups.round<4)text("R3   RESET",684,649,19,ice);
+        text("Y   车手     X   调校",409,649,19,ice);
+        if(locked && cups.round<4)text("R3   重置",684,649,19,ice);
         text(t[31],859,649,21,teal,1);
-    } else if(cups.view==3)text("A   TRAIN",859,649,21,teal,1);
-    right("B   BACK",1150,649,19,ice);
+    } else if(cups.view==3)text("A   训练",859,649,21,teal,1);
+    right("B   返回",1150,649,19,ice);
     if(cups.flags&1){
         rect(0,0,1280,720,vec4(.002,.009,.015,.79));
         rect(298,256,684,208,vec4(.026,.078,.109,1));rect(298,256,684,4,red);
-        text("RESET THIS CUP?",345,333,40,white,1);
-        text("Discard points and round progress for this cup.",345,376,21,ice);
-        text("A   RESET           B   CANCEL",345,425,21,teal,1);
+        text("重置本项锦标赛？",345,333,40,white,1);
+        text("本项锦标赛的积分和比赛进度将被清除。",345,376,21,ice);
+        text("A   重置           B   取消",345,425,21,teal,1);
     }
 }
 
@@ -672,7 +679,7 @@ void workshop(){
     rect(0,0,1280,720,vec4(.005,.019,.035,.76));
     rect(78,32,1124,656,vec4(.012,.034,.054,.97));
     rect(78,32,1124,5,teal);
-    text("WORKSHOP",119,95,42,white,1);
+    text("改装工坊",119,95,42,white,1);
     text(lines[8],392,90,18,ice);
     float size=std::min(30.f,30.f*382.f/measure(car.label,30,1));
     right(car.label,960,91,size,white,1);
@@ -684,7 +691,7 @@ void workshop(){
         text(s,x+15,88,25,active?dark:white,1);
     }
     text(lines[0],122,148,21,teal,1);
-    right("L / R    PAGE",690,147,17,ice);
+    right("L / R    翻页",690,147,17,ice);
     const float step=std::min(50.f,409.f/sheet.count);
     for(int j=0;j<sheet.count;j++){
         float y=164+j*step;
@@ -694,15 +701,15 @@ void workshop(){
         text(lines[10+2*j],137,y+step*.5f+8,20,focus?teal:ice);
         right(lines[11+2*j],687,y+step*.5f+8,22,focus?teal:white,1);
     }
-    text("SAVED     /     PREVIEW",764,148,19,ice);
-    const char *units[]={"PP","PS","KG","TYRE"};
+    text("已保存     /     修改后",764,148,19,ice);
+    const char *units[]={"PP","PS","KG","轮胎"};
     for(int i=0;i<4;i++){
         float y=167+i*51;
         text(units[i],765,y+30,19,ice);
         right(lines[1+i],1154,y+31,26,i?white:teal,1);
     }
     rect(762,379,392,1,ice);
-    const char *costs[]={"BALANCE","NEW TYRES","AFTER SAVE"};
+    const char *costs[]={"余额","购买轮胎","保存后"};
     snprintf(s,sizeof s,"%lld CR",ledger.credits);
     for(int i=0;i<3;i++){
         float y=417+i*44;
@@ -712,16 +719,16 @@ void workshop(){
     if(lines[6][0] && !(sheet.flags&1))right(lines[6],1154,557,19,red);
     else right(lines[7],1154,557,18,(sheet.flags&4)?teal:ice,1);
     rect(115,587,1040,1,vec4(.22,.4,.5,.87));
-    text("UP / DOWN   SELECT       < >   CHANGE       -   SLOT       Y   COPY",121,620,19,ice);
-    text("X   UNDO",122,661,19,(sheet.flags&2)?white:vec4(.41,.55,.62,1));
-    text("R3   RESTORE FACTORY",268,661,19,ice);
-    right("A   SAVE AND USE             B   BACK",1154,661,21,teal,1);
+    text("↑ ↓   选择       ← →   调整       −   方案       Y   复制",121,620,19,ice);
+    text("X   撤销",122,661,19,(sheet.flags&2)?white:vec4(.41,.55,.62,1));
+    text("R3   恢复原厂",268,661,19,ice);
+    right("A   保存并使用             B   返回",1154,661,21,teal,1);
     if(sheet.flags&1){
         rect(0,0,1280,720,vec4(.003,.01,.018,.8));
         rect(256,246,768,228,vec4(.012,.034,.054,1));
         rect(256,246,768,4,teal);
         text(lines[6],303,337,29,white,1);
-        text("A   CONFIRM            B   CANCEL",303,420,22,teal);
+        text("A   确认            B   取消",303,420,22,teal);
     }
 }
 
@@ -731,31 +738,31 @@ void strategy(const float *p,bool demo){
     const bool required=q[2] && !stops,ev=q[5]>0;
     const char *unit=ev?"%":"L";
     char s[112];
-    rect(251,605,638,74,dark,8);
-    const char *phaseNames[]={"ON TRACK","PIT REQUEST","PIT ENTRY","SERVICE","PIT EXIT"};
+    plate(332,425,616,77,13,slate);
+    const char *phaseNames[]={"赛道上","已预约进站","正在进站","维修中","正在出站"};
     const char *label=phaseNames[phase];
-    if(!phase)label=required?"PIT REQUIRED":stops?"PIT DONE":!directing && !q[15]?"MT   A +   Y -":"ON TRACK";
-    if(!phase && notice==3)label="FINAL LAP";
-    if(!phase && notice==4)label="NO SERVICE";
-    if(!phase && notice==5)label="CANCELLED";
-    text(label,272,634,19,required && !phase?red:teal,1);
-    snprintf(s,sizeof s,"%s   %d C    /    %d%% LIFE",fit.label(int(q[7])),int(roundf(q[8])),
-             int(roundf(100*std::clamp(1.f-q[6],0.f,1.f))));
-    text(s,464,634,18,white,1);
+    if(!phase)label=required?"规定进站":stops?"已完成进站":"赛道上";
+    if(!phase && notice==3)label="最后一圈";
+    if(!phase && notice==4)label="无法进站";
+    if(!phase && notice==5)label="已取消";
+    text(label,354,455,20,required && !phase?amber:teal,Medium);
+    const char* tyre=q[9]<0?"保留轮胎":fit.label(int(q[9]));
+    snprintf(s,sizeof s,"%s   →   %s",fit.label(int(q[7])),tyre);
+    text(s,537,455,18,white,Medium);
     snprintf(s,sizeof s,"%.1f / %d %s",q[3],int(q[4]),unit);
-    right(s,867,634,19,white,1);
-    if(phase==4)snprintf(s,sizeof s,"%d KM/H LIMIT     /     %d STOP%s COMPLETE",int(roundf(q[13])),stops,stops==1?"":"S");
+    right(s,925,455,19,white,Headline);
+    if(phase==4)snprintf(s,sizeof s,"限速 %d km/h    /    已进站 %d 次",int(roundf(q[13])),stops);
     else if(phase || notice==1){
-        const char *order=supply==2?(ev?"CHARGING":"FUELLING"):q[10]?(ev?"CHARGE":"REFUEL"):"NO FILL";
-        snprintf(s,sizeof s,"%s   /   %s    %.1f S",fit.label(int(q[9])),order,q[11]);
-    }else if(demo)snprintf(s,sizeof s,"AUTO DRIVER     /     %d STOP%s",stops,stops==1?"":"S");
-    else if(required && int(p[13])+2==int(p[grid::laps]))strcpy(s,"LAST LAP TO REQUEST PIT ASSIST");
-    else strcpy(s,"L3   NEXT TYRES");
-    text(s,272,663,17,ice);
+        const char *order=supply==2?(ev?"正在充电":"正在加油"):q[10]?(ev?"充电":"加油"):"不补给";
+        snprintf(s,sizeof s,"%s   /   %.1f 秒   %s",order,q[11],!demo && phase<3?"   L3  选胎":"");
+    }else if(demo)snprintf(s,sizeof s,"自动驾驶    /    已进站 %d 次",stops);
+    else if(required && int(p[13])+2==int(p[grid::laps]))strcpy(s,"终圈前请预约进站");
+    else strcpy(s,"L3   切换轮胎");
+    text(s,354,484,17,ice);
     const bool finalLap=p[grid::laps]>0 && p[13]+1>=p[grid::laps];
-    if(!demo)right(supply==2?"R3   END FILL":supply==1?"R3   TOGGLE FILL":
-                   phase==4?"AUTO EXIT":phase==3?"RELEASING":phase==1?"R3   CANCEL":
-                   finalLap?"MANUAL PIT ENTRY":"R3   REQUEST PIT",867,663,17,teal);
+    if(!demo)right(supply==2?"R3   结束补给":supply==1?"R3   切换补给":
+                   phase==4?"自动出站":phase==3?"准备出站":phase==1?"R3   取消":
+                   finalLap?"手动进站":"R3   预约进站",925,484,17,teal);
 }
 void layout(const float* p,int mode,bool paused,bool profile,int view) {
     char s[128];
@@ -767,154 +774,129 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     if (mode==0 && sheet.count) {workshop();flush();return;}
     if (mode==0 && choosing) {catalogue();flush();return;}
     if (mode==0) {
-        rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
-        logo();
         const auto &c=circuits[venue];
-        snprintf(s,sizeof s,"%s    /    %s      " SIMGT_NX_VERSION,c.info.title,c.info.nation);
-        right(s,1230,59,18,white);
-        if (ledger.visible) {
-            char best[32];clockText(ledger.best,best);
-            rect(48,93,326,115,dark,7);
-            snprintf(s,sizeof s,"%lld CR",ledger.credits);
-            text(s,66,126,29,teal,1);
-            if (ledger.state) right(saveNote(),355,124,16,ledger.state==1?ice:red);
-            else {
-                snprintf(s,sizeof s,"%d / %d WINS",ledger.wins,ledger.starts);
-                right(s,355,124,16,ice);
+        const auto &car=models[selectedCar];
+        const bool owned=car.copies!=0;
+        outline=true;
+        logo();
+        rect(204,37,1,26,rule);
+        text("车库",225,59,24,white,Medium);
+        if(ledger.visible){
+            snprintf(s,sizeof s,"%lld",ledger.credits);
+            right("Cr.",1228-measure(s,25,Headline)-13,57,17,amber,Headline);
+            right(s,1228,59,25,white,Headline);
+        }
+        outline=false;
+        // Keep the turntable clear. The card ends above the nose of the car.
+        plate(37,88,346,ledger.visible?252:152,18,slate);
+        snprintf(s,sizeof s,"%s   /   %d",car.names.make,car.year);
+        text(s,60,125,fitSize(s,210,16),ice);
+        plate(281,104,80,28,14,owned?amber:white);
+        center(owned?"已收藏":"自由试驾",321,124,15,ink,Medium);
+        text(car.names.label,58,171,fitSize(car.names.label,302,40,Italic),white,Italic);
+        text(ledger.visible?market[0]:car.names.code,60,201,17,ice);
+        if(ledger.visible){
+            rect(60,217,300,1,rule);
+            const char* fields[]={"最大功率","车重","性能点数"};
+            const char* units[]={"PS","kg","PP"};
+            for(int i=0;i<3;i++){
+                float x=60+98*i;
+                text(fields[i],x,242,15,ice,Medium);
+                const char* value=market[i+3];
+                float size=fitSize(value,i==2?80:65,22,Headline);
+                text(value,x,270,size,i==2?amber:white,Headline);
+                text(units[i],x+measure(value,size,Headline)+4,269,13,ice);
             }
-            text("PERSONAL BEST",66,157,16,ice);
-            right(best,355,158,22,white,1);
-            if (models[selectedCar].copies) snprintf(s,sizeof s,"OWNED    /    VIN %04d",serial);
-            else strcpy(s,"LOAN CAR");
-            text(s,66,190,17,teal);
+            text(market[1],60,297,fitSize(market[1],300,16),ice);
+            text(market[2],60,321,16,ice);
+            outline=true;
+            if(owned)snprintf(s,sizeof s,"VIN %04d   /   调校方案 %c",serial,'A'+activeSlot);
+            else snprintf(s,sizeof s,"自由试驾   /   调校方案 %c",'A'+activeSlot);
+            text(s,47,538,18,white,Medium);
+            if(ledger.state)text(saveNote(),47,571,20,ledger.state>1?red:amber,Medium);
+            else{
+                snprintf(s,sizeof s,"参赛 %d 次   /   获胜 %d 次",ledger.starts,ledger.wins);
+                text(s,47,572,17,ice,Medium);
+            }
+            char best[32];clockText(ledger.best,best);
+            text("个人最佳",47,607,17,ice,Medium);text(best,137,608,22,white,Instruments);
+            outline=false;
         }
-        rect(699,486,528,53,dark,7);rect(699,486,4,53,teal,7);
-        text("R    EVENT",720,520,20,teal);
-        if(options.race())snprintf(s,sizeof s,"%s    /    %d LAP%s",options.kind==grid::Endurance?"ENDURANCE":"SPRINT",options.laps,options.laps==1?"":"S");
-        else strcpy(s,events[eventChoice]);
-        right(s,1207,523,30,white,1);
-        rect(699,442,528,36,dark,7);
-        text("B    WEEKEND",720,467,19,teal);
-        right(c.info.title,1207,468,23,white,1);
-        rect(699,547,528,34,dark,7);
-        const char *choice=trace::current.dock==1?"DOCKED     SYSTEM POWER":
-            (fastPlay?"L3   HANDHELD     FAST":"L3   HANDHELD     STANDARD");
-        text(choice,719,570,18,white,0,.6f);
-        if (automatic) snprintf(s,sizeof s,"DOWN   AUTO     AA %s",filterName(manualAA));
-        else snprintf(s,sizeof s,"DOWN   %dp     AA %s",height,filterName(manualAA));
-        right(s,1207,570,17,ice);
-        rect(699,590,528,32,dark,7);
-        text(ledger.visible?"L   WORKSHOP       X   TEST       L + X   VIDEO TEST":
-             "X   TEST 540 / 720       L + X   TEST VIDEO SAVE",719,612,18,teal,0,.6f);
-        rect(49,499,4,97,teal);
-        const auto &display=models[selectedCar];
-        snprintf(s,sizeof s,"%s     /     %d     /     %s     /     %d PP",
-                 display.names.make,display.year,display.names.code,ledger.visible?activePP:display.pp);
-        if(ledger.visible) snprintf(s+strlen(s),sizeof s-strlen(s),"    /    SETUP %c",'A'+activeSlot);
-        text(s,70,521,18,teal,0,1);
-        float size=std::min(84.f,84.f*595.f/measure(display.names.label,84,1));
-        text(display.names.label,66,592,size,white,1);
-        rect(47,630,176,47,teal,9);text(options.race()?"A    RACE":"A    DRIVE",85,662,24,vec4(.01,.055,.08,1),1);
-        text("Y   DEMO",260,661,21,white);
-        text("-   CARS",405,661,21,teal);
-        text("ZL / ZR   ZOOM",580,661,19,ice);
-        text("< >   PAINT",780,661,19,ice);
-        text("STICK   ORBIT",943,661,19,ice);
-        right("+   EXIT",1225,661,19,ice);
+        plate(830,438,410,178,18,slate);
+        text("B    比赛周末",853,476,18,ice,Medium);
+        right(c.info.title,1216,476,fitSize(c.info.title,227,21,Medium),white,Medium);
+        rect(853,491,364,1,rule);
+        text("R    切换赛事",853,524,18,ice,Medium);
+        if(options.race())snprintf(s,sizeof s,"%s   /   %d 圈",kinds[options.kind],options.laps);
+        else strcpy(s,kinds[options.kind]);
+        right(s,1216,526,24,amber,Medium);
+        rect(853,542,364,1,rule);
+        const char *choice=trace::current.dock==1?"主机模式":fastPlay?"L3   掌机高性能":"L3   掌机标准";
+        text(choice,853,571,16,ice,Medium);
+        if(automatic)snprintf(s,sizeof s,"↓   自动    /    AA %s",filterName(manualAA));
+        else snprintf(s,sizeof s,"↓   %dp    /    AA %s",height,filterName(manualAA));
+        right(s,1216,571,16,ice);
+        text("X   测试     L + X   录屏测试",853,598,16,ice);
+        snprintf(s,sizeof s,"界面 %dp",screen.height);
+        right(s,1216,598,16,ice);
+        plate(38,638,1200,53,20,slate);
+        auto key=[](float x,const char *button,const char *label){
+            disk({x,664},14,white);center(button,x,670,16,ink,Headline);text(label,x+23,671,18,white,Medium);
+        };
+        key(66,"A",options.race()?"比赛":"出发");key(175,"Y","观摩");key(286,"−","选车");
+        if(ledger.visible)key(394,"L","改装工坊");
+        text("ZL / ZR   缩放      ← →   车身颜色      摇杆   旋转",556,671,18,ice,Medium);
+        key(1149,"+","退出");
     } else {
-        rect(37,34,230,91,dark,0); rect(37,34,4,91,teal);
-        if (sprint)
-            snprintf(s,sizeof s,"P%d / %d      LAP %d / %d",int(p[grid::rank]),entries,int(p[13])+1,int(p[grid::laps]));
-        else snprintf(s,sizeof s,"%s   /   LAP %02d",mode==2?"DEMO":eventChoice==4?"TIME TRIAL":"FREE RUN",int(p[13])+1);
-        text(s,55,64,18,teal,0,1);
-        clockText(p[11],s);text(s,53,110,45,white,1);
-        if (p[12]>.1f && p[12]<5999) {
-            rect(37,127,230,37,dark);text("BEST",55,152,16,teal);
-            clockText(p[12],s);right(s,246,154,25,white,1);
-        }
-        const auto w=p+grid::weather;
-        if(w[31] && !profile){
-            int minutes=int(w[2]*60.f+.0005f)%1440;
-            snprintf(s,sizeof s,"%02d:%02d   /   %d%% WET",minutes/60,minutes%60,int(100*w[26]+.5f));
-            rect(37,166,230,35,dark);text(s,55,190,17,ice);
-        }
+        instruments(p,profile);
         if(directing && !paused && !bench.done){
-            static const char *orders[]={"BALANCE","PUSH","ATTACK","DEFEND","SAVE","HARD"};
             const auto q=p+grid::command;
-            rect(354,34,571,76,dark,7);
-            snprintf(s,sizeof s,"B-SPEC    /    %s    /    %s",orders[int(q[1])],q[2]<0?"LEFT":q[2]>0?"RIGHT":"AUTO");
+            plate(354,30,571,80,13,dark);
+            snprintf(s,sizeof s,"车队指挥    /    %s    /    %s",radioNames[int(q[1])],q[2]<0?"左侧":q[2]>0?"右侧":"自动");
             text(s,377,65,21,teal,1);
             if(q[3]>0){
                 snprintf(s,sizeof s,"%.0f S",ceilf(q[3]));right(s,902,65,21,white);
             }else if(inCareer){
-                snprintf(s,sizeof s,"STAGE %d",int(p[grid::career]));right(s,902,65,17,white);
+                snprintf(s,sizeof s,"第 %d 站",int(p[grid::career]));right(s,902,65,17,white);
             }else if(inCup){
-                snprintf(s,sizeof s,"RD %d / 4",int(q[6]));right(s,902,65,17,white);
+                snprintf(s,sizeof s,"第 %d / 4 站",int(q[6]));right(s,902,65,17,white);
             }
             const auto v=p+grid::career;
             if(v[8]){
-                const char* live[]={"","PASS","TOW","BRAKE","GAS","LINE"};
-                snprintf(s,sizeof s,"RADIO   /   %s   /   %s",live[int(v[8])],v[9]<0?"LEFT":v[9]>0?"RIGHT":"AUTO");
+                const char* live[]={"","超车","尾流","制动","油门","走线"};
+                snprintf(s,sizeof s,"实时指挥   /   %s   /   %s",live[int(v[8])],v[9]<0?"左侧":v[9]>0?"右侧":"自动");
                 text(s,377,92,17,white);
-            }else text("A   PACE       Y   ATTACK       X   DEFEND       L   SIDE",377,92,17,ice);
+            }else text("A   节奏       Y   超车       X   防守       L   选侧",377,92,17,ice);
             if(inCareer && p[grid::countdown]<=0 && p[30]>3){
-                const char* goals[]={"PUSH SEC","CLEAN PASSES","CLEAN LAPS","SAVE SEC","CALLS","PIT + CLEAN LAP","WIN","SAFE LAPS"};
-                snprintf(s,sizeof s,"TOP %d      /      %s     %d / %d",int(v[4]),goals[int(v[1])],std::min(int(v[2]),int(v[3])),int(v[2]));
-                rect(404,113,471,36,dark,5);
+                const char* goals[]={"追击秒数","干净超车","干净圈","保胎省油秒数","攻防","进站并跑出干净圈","获胜","安全圈"};
+                snprintf(s,sizeof s,"前 %d 名      /      %s     %d / %d",int(v[4]),goals[int(v[1])],std::min(int(v[2]),int(v[3])),int(v[2]));
+                plate(404,113,471,36,10,dark);
                 text(s,427,138,18,v[3]>=v[2]?teal:white,1);
             }
         }
-        auto mapPos=[&](vec2 q){return vec2(1154,113)+(q-mapCenter)*vec2(mapFactor,-mapFactor);};
-        for (int pass=0;pass<2;++pass)
-            for (size_t i=0;i<route.size();++i)
-                line(mapPos(route[i]),mapPos(route[(i+1)%route.size()]),pass?3.f:7.f,pass?white:dark);
-        for(int i=1;i<entries;++i){
-            const float* q=p+grid::stride*i;
-            vec2 pos=mapPos(vec2(q[0],q[2]));
-            rect(pos.x-4,pos.y-4,8,8,dark);
-            rect(pos.x-2,pos.y-2,4,4,vec4(1,.59,.15,1));
-        }
-        vec2 pm=mapPos(vec2(p[0],p[2]));
-        rect(pm.x-6,pm.y-6,12,12,dark);
-        rect(pm.x-4,pm.y-4,8,8,teal);
-        rect(921,570,307,109,dark,20);
-        for(int i=0;i<36;i++) {
-            vec4 c=i<36*p[7]/float(std::max(1,ledger.visible && !bench.test?activeLimit:models[int(p[grid::model])].limit))?(i>=31?red:teal):vec4(.29,.36,.42,.71);
-            rect(952+i*7.8f,581,6,9,c,2);
-        }
-        snprintf(s,sizeof s,"%d",int(std::abs(p[6])+.5f));
-        right(s,1074,659,84,white,1);
-        text("KM/H",1083,655,19,ice);
-        rect(1155,606,56,56,teal,10);
-        if (p[8]<=.5f) strcpy(s,"R");
-        else if (models[int(p[grid::model])].direct) strcpy(s,"D");
-        else snprintf(s,sizeof s,"%d",int(p[8]));
-        text(s,1173,653,52,vec4(.02,.06,.08,1),1);
-        rect(41,635,188,42,dark,7);
-        text("BRK",56,662,15,ice);text("GAS",138,662,15,ice);
-        rect(94,649,34,13,vec4(.36,.39,.42,1));rect(94,649,34*p[10],13,red);
-        rect(178,649,35,13,vec4(.36,.39,.42,1));rect(178,649,35*p[9],13,teal);
         if(!paused && !bench.done && (!bench.test || bench.test==live::Enduro) &&
-           (p[30]>=6 || p[grid::pit] || p[grid::pit+14]>=0 || p[grid::pit+2])){
+           (p[grid::pit] || p[grid::pit+14]>=0 || (p[grid::pit+2] && p[13]+2>=p[grid::laps] && !p[grid::pit+1]))){
             strategy(p,mode==2);
-        }else if (p[30]<6 && !paused && !directing) {
-            rect(332,638,527,37,dark,6);
-            text(mode==2?"B  RETURN       R  CAMERA       -  PAUSE":"ZR  GAS       ZL  BRAKE       X  RECOVER       R  CAMERA",
-                357,663,17,white);
+        }else if (!bench.test && !paused && !directing) {
+            outline=true;
+            if(mode==2)center("观摩     B 返回     R 视角     − 暂停",640,57,17,white,Medium);
+            else if(p[30]<6 && p[grid::countdown]<=0)
+                center("ZR 油门     ZL 制动     X 复位     R 视角     − 暂停",640,57,17,white,Medium);
+            outline=false;
         }
         const float sinceGreen=p[30]-(!bench.test&&sprint&&options.start?4.f:0.f);
         if (!paused && (sprint || (!bench.test && eventChoice==4)) && (p[grid::countdown]>0 || sinceGreen<.72f)) {
             const bool go=p[grid::countdown]<=0;
-            if (go) strcpy(s,"GO");
+            if (go) strcpy(s,"出发");
             else snprintf(s,sizeof s,"%d",std::min(3,int(ceilf(p[grid::countdown]))));
-            rect(568,116,144,102,dark,14);
-            text(s,640-measure(s,90,1)*.5f,198,90,go?teal:white,1);
+            plate(575,120,130,80,15,dark);
+            center(s,640,go?176:183,go?46:62,go?amber:white,Headline);
         }
         if (bench.done) {
             rect(0,0,1280,720,vec4(.01,.03,.06,.60));
             rect(284,100,712,520,vec4(.015,.043,.067,.96));
             rect(284,100,712,4,teal);
-            text("TEST COMPLETE",324,167,50,white,1);
+            asciiText("TEST COMPLETE",324,167,50,white,1);
 #ifdef __SWITCH__
             right(appletGetOperationMode()==AppletOperationMode_Console?"DOCKED":"HANDHELD",952,161,18,teal);
 #else
@@ -929,7 +911,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 const float y=250+i*32;
                 text(bench.label(i+1),326,y,21,white);
 #ifdef __SWITCH__
-                if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour || bench.test==live::Enduro || bench.calendar() || bench.test==live::Climate) {
+                if (bench.untimed()) {
                     right("-",575,y,22,ice);right("-",696,y,22,ice);
                 } else {
                     snprintf(s,sizeof s,"%.1f",q.fps());right(s,575,y,22,teal);
@@ -943,30 +925,35 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 snprintf(s,sizeof s,"%d",q.frames);right(s,952,y,22,white);
             }
             rect(326,428,626,1,vec4(.30,.40,.44,.58));
-            if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour || bench.test==live::Enduro || bench.calendar() || bench.test==live::Climate)
-                text("Image comparison only. Timing disabled.",326,467,20,ice);
+            if (bench.untimed())
+                text("界面与功能检查，不计入性能统计。",326,467,20,ice);
             if (bench.test==live::Power || bench.test==live::Drive || bench.test==live::AA || bench.test==live::Auto)
-                text("Check measured clocks in the log.",326,467,20,ice);
+                text("请在运行记录中查看实际工作状态。",326,467,20,ice);
             if (bench.capturePair())
-                text(bench.captureResult==0?"Clip requested. Check the Album to verify.":
-                     bench.captureResult==-2?"Mac test only. No video requested.":"Clip request unavailable. See log.",326,467,20,ice);
-            text(bench.saved?"Frame log saved":"Log failed. Press + to retry.",326,503,21,bench.saved?teal:red);
+                text(bench.captureResult==0?"已请求保存录屏，请在本机确认。":
+                     bench.captureResult==-2?"Mac test only. No video requested.":"无法请求录屏，请查看记录。",326,467,20,ice);
+            asciiText(bench.saved?"Frame log saved":"Log failed. Press + to retry.",326,503,21,bench.saved?vec4(.20,1,.84,1):red);
             rect(326,542,626,1,vec4(.30,.40,.44,.58));
-            text("B    GARAGE",326,583,22,white);right("+    EXIT",952,583,22,white);
+            text("B    车库",326,583,22,white);asciiText("+    EXIT",952-asciiWidth("+    EXIT",22),583,22,white);
         } else if (paused) {
             rect(0,0,1280,720,vec4(.01,.03,.06,.67));
-            text("PAUSED",488,311,98,white,1);
-            text(inCareer?"-   RESUME         A   RESTART         B   CAREER":inCup?"-   RESUME         A   RESTART         B   CALENDAR":"-   RESUME         A   RESTART         B   GARAGE",411,390,23,teal);
-            text(directing?"A   Pace      Y   Attack      X   Defend      L   Side":"L   Handbrake      Right stick   Pedals      R   Camera",405,457,19,white);
+            plate(282,113,716,465,22,slate);
+            center("暂停",640,198,47,white,DisplayCN);
+            center(inCareer?"−   继续       A   重新开始       B   指挥生涯":
+                    inCup?"−   继续       A   重新开始       B   赛程":
+                    "−   继续       A   重新开始       B   车库",640,260,23,teal,Medium);
+            rect(335,291,610,1,rule);
+            center(directing?"A   节奏      Y   超车      X   防守      L   选侧":"L   手刹      右摇杆   油门与制动      R   视角",640,339,19,white);
             if(mode==1){
-                text("R3   Pit request or fill      L3   Next tyres",451,568,19,teal);
-                if(directing)text("Hold R + X pass / A tow / D-pad lane / ZL or ZR pedals",401,603,18,white);
-                if(!directing && !p[grid::pit+15])text("A   Shift up          Y   Shift down",484,603,19,white);
+                center("R3   预约进站或补给      L3   切换轮胎",640,381,19,white);
+                if(directing)center("按住 R    X 超车    A 尾流    方向键 走线    ZL / ZR 踏板",640,421,18,white);
+                if(!directing)center(p[grid::pit+15]?"自动变速     X  赛道救援":"A   升挡       Y   降挡       X   赛道救援",640,421,19,white);
             }
-            text("Up   Frame stats      Down   Resolution      +   Exit",413,492,19,white);
-            text("D-pad right   Mark trace while driving     +   Save & exit",396,527,19,ice);
+            rect(335,455,610,1,rule);
+            center("↑   性能数据       ↓   分辨率       ←   抗锯齿",640,499,17,ice);
+            center("行驶中按 → 标记       +   保存记录并退出",640,539,17,ice);
         }
-        if (bench.active() && !bench.race() && bench.test!=live::Fleet && bench.test!=live::Climate) {
+        if (bench.active() && !bench.race() && bench.test!=live::Fleet && bench.test!=live::Climate && bench.test!=live::Interface) {
             rect(385,34,499,47,dark,9);
             const char *stage=bench.test==live::Profile && !bench.capturePair() ?
                               (bench.candidate()?"TEST B":"BASE A") : bench.label(bench.pass);
@@ -974,35 +961,36 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             text(s,408,65,21,teal);
             if (bench.captureResult!=-1) {
                 rect(414,86,445,35,dark,6);
-                text(bench.captureResult==0?"SAVE REQUEST SENT":"UNAVAILABLE   /   HOLD CAPTURE NOW",434,110,18,white);
+                text(bench.captureResult==0?"已请求保存录屏":"请长按录屏键",434,110,18,white);
             }
         } else if (trace::marks>savedMarks && !paused && !bench.test) {
-            rect(42,565,296,31,dark,5);
-            snprintf(s,sizeof s,"MARK %02d     %.1f s      +   SAVE LOG",trace::marks,trace::sinceMark());
-            text(s,56,586,16,teal);
+            plate(42,386,310,33,7,dark);
+            snprintf(s,sizeof s,"标记 %02d     %.1f s      +   保存记录",trace::marks,trace::sinceMark());
+            text(s,56,409,16,teal);
         }
     }
-    if (profile && !bench.done) {
-        rect(38,187,318,154,dark);rect(38,187,4,154,teal);
+    if (profile && !bench.done && !paused) {
+        float offset=mode?0.f:880.f;
+        plate(offset+38,187,318,154,12,slate);rect(offset+38,187,4,154,teal);
         if (automatic && !bench.test)
-            snprintf(s,sizeof s,"AUTO %dp   /   %.1f FPS%s",height,stats.fps,manualAA==3?"   2X":manualAA==2?"   AA":"");
+            snprintf(s,sizeof s,"自动 %dp   /   %.1f FPS%s",height,stats.fps,manualAA==3?"   2X":manualAA==2?"   AA":"");
         else snprintf(s,sizeof s,"%d x %d    /    %.1f FPS%s",width,height,stats.fps,trace::current.variant==3?"   2X":trace::current.variant==2?"   AA":"");
-        text(s,54,215,21,teal);
-        snprintf(s,sizeof s,"Frame   %.2f ms   max %.2f",stats.mean,stats.peak);
-        text(s,54,243,18,white);
-        snprintf(s,sizeof s,"Sim   %.2f ms    /    %d steps",stats.sim,int(p[29]));
-        text(s,54,270,18,ice);
+        text(s,offset+54,215,21,teal);
+        snprintf(s,sizeof s,"单帧   %.2f ms   最高 %.2f",stats.mean,stats.peak);
+        text(s,offset+54,243,18,white);
+        snprintf(s,sizeof s,"运算   %.2f ms    /    %d 步",stats.sim,int(p[29]));
+        text(s,offset+54,270,18,ice);
         if (!bench.test && mode && fastPlay && trace::current.dock==0)
-            snprintf(s,sizeof s,"APM   %s    /    LEFT   AA",
-                     trace::current.apmConfig==0x92220007u?"FAST":"STANDARD");
-        else snprintf(s,sizeof s,"%d draws   /   %d k tris",batches,triangles/1000);
-        text(s,54,298,18,ice);
+            snprintf(s,sizeof s,"APM   %s    /    ←   AA",
+                     trace::current.apmConfig==0x92220007u?"高性能":"标准");
+        else snprintf(s,sizeof s,"提交 %d 次   /   %d k 三角形",batches,triangles/1000);
+        text(s,offset+54,298,18,ice);
 #ifdef __SWITCH__
-        snprintf(s,sizeof s,"P99   %.2f ms   /   %d frames",stats.p99,stats.valid);
+        snprintf(s,sizeof s,"P99   %.2f ms   /   %d 帧",stats.p99,stats.valid);
 #else
         snprintf(s,sizeof s,"Mac fixed step   /   not live FPS");
 #endif
-        text(s,54,326,18,teal);
+        text(s,offset+54,326,18,teal);
     }
     flush();
 }
@@ -1070,7 +1058,7 @@ bool prepareTarget(Target &target,int h){
 }
 
 // Allocate each size once. Switching between them never reallocates storage
-// or filters pixels outside the active image. HUD and output stay at 720p.
+// or filters pixels outside the active image. The output and the HUD keep their native size.
 bool renderTarget(){
     Target *target=height==540 ? &low : height==720 ? &high : nullptr;
 #ifndef __SWITCH__
@@ -1203,7 +1191,7 @@ bool readSegment(FILE *fp,const SectionIndex &part,bool common,float base,float 
         decoded+=size;
         if (drive_ns()>=next && atlas) {
             if (!beforeStart()) return false;
-            hud::loading(base+span*decoded/hdr[3],type<=2?"SKY & SURFACES":type<5?"CIRCUIT":(key>=10 && key<=12)?"TRACK GEOMETRY":"STARTING GRID");
+            hud::loading(base+span*decoded/hdr[3],type<=2?"正在加载天气与路面":type<5?"赛道":(key>=10 && key<=12)?"正在加载赛道":"正在准备发车");
             next=drive_ns()+65000000;
         }
     }
@@ -1219,7 +1207,7 @@ bool readTrack(int id,bool boot){
     std::unique_ptr<FILE,decltype(&fclose)> fp(fopen(scenes::path(),"rb"),fclose);
     if(!fp)return fail("Cannot reopen circuits");
     setvbuf(fp.get(),io.data(),_IOFBF,io.size());
-    if(!boot)hud::loading(0,"READING CIRCUIT");
+    if(!boot)hud::loading(0,"正在读取赛道");
     // Never discard the car data, or touch the disk during a timed lap.
     cursor=commonSize;
     meshes.clear();boxes.clear();route.clear();
@@ -1409,6 +1397,7 @@ void render(const float *p,bool beforeHud=false) {
     mat4 projection=perspective(radians(fov),16.f/9.f,.16f,680.f);
     projection[0][0]*=-1; // SimGT uses +Z forward, +X right.
     mat4 vp=projection*lookAt(eye,target,up);
+    if(mode)hud::raceMatrix=vp;
     if (mode && camera!=2) {
         // R34 Tour outer lamp centres, projected into the 1280x720 output.
         // This measures camera motion without an expensive framebuffer read.
@@ -1598,7 +1587,7 @@ void render(const float *p,bool beforeHud=false) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,framebuffer);
         glBlitFramebuffer(0,0,width,height,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_NEAREST);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER,output);glViewport(0,0,1280,720);
+    glBindFramebuffer(GL_FRAMEBUFFER,output);glViewport(0,0,screen.width,screen.height);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,scene);
     glBindVertexArray(vao);glUseProgram(resolveProgram);
     set(resolveProgram,"pixel",vec2(1.f/width,1.f/height));
@@ -1646,15 +1635,16 @@ bool comparePose(const float *p) {
     return renderTarget();
 }
 
-bool initialize() {
+bool initialize(const unsigned char *font,int size,const char *dial,int length) {
     glGetIntegerv(GL_FRAMEBUFFER_BINDING,&output);
     glGenVertexArrays(1,&vao);
-    hudProgram=program(shader::ui,shader::uiFrag);
+    hudProgram=program(shader::ui,shader::uiFrag+std::string(dial,length)+shader::uiMain);
     if (!hudProgram) return fail("HUD shader initialization failed");
     hud::init();
+    if(!hud::fontBank(font,size))return fail("Invalid SimGT MenuGlyphs");
     if (!scenes::start())return fail("Dev build requires the original SimGT NX 0.6.0 on SD. Use the full Drive NRO instead.");
     if (!load()) return false;
-    hud::loading(.88f,"SHADERS");
+    hud::loading(.88f,"正在准备着色器");
     std::string common=shader::common;
     skyProgram=program(shader::screen,common+shader::sky);
     const std::string trackVertex=std::string("#define STATIC_TRACK\n")+shader::geometry;
@@ -1665,17 +1655,39 @@ bool initialize() {
     resolveProgram=program(shader::screen,shader::resolve);
     depthProgram=program(shader::depth,shader::depthFrag);
     if (!(skyProgram && worldProgram && solidProgram && wireProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
-    hud::loading(.94f,"SUN & SHADOWS");
+    hud::loading(.94f,"正在准备光照");
     if (!renderTarget() || !prepareTarget(high,720)) return fail("Display target failed");
     prepareMultisample(lowAA,540);
     prepareMultisample(highAA,720);
     if (!lightMap()) return false;
-    hud::loading(.98f,"PREPARING GRID");
+    hud::loading(.98f,"正在准备参赛车辆");
     glFinish(); // One-time upload barrier, never on the driving path.
     return true;
 }
 bool opened=false;
 bool saveOnExit=false;
+}
+
+extern "C" int drive_words(int group,int count,const char* captions){
+    auto copy=[&](auto& table){
+        if(!captions || count!=int(std::size(table)))return 0;
+        memcpy(table,captions,sizeof table);
+        return 1;
+    };
+    switch(group){
+        case 0:return copy(skiesMenu);
+        case 1:return copy(hoursMenu);
+        case 2:return copy(difficulties);
+        case 3:return copy(assistLevels);
+        case 4:return copy(slowing);
+        case 5:return copy(radioNames);
+        case 6:return copy(invalidNames);
+        case 7:return copy(predictionLabels);
+        case 8:return copy(kinds);
+        case 9:return copy(shiftNames);
+        case 10:return copy(startNames);
+        default:return 0;
+    }
 }
 
 extern "C" int drive_venue(int id,int count,const VenueInfo *info,int metres){
@@ -1685,9 +1697,9 @@ extern "C" int drive_venue(int id,int count,const VenueInfo *info,int metres){
     return 1;
 }
 
-extern "C" int drive_open(){
+extern "C" int drive_open(const unsigned char *font,int size,const char *dial,int length){
     if (!startDisplay()) {shutdownDisplay();reportFailure("EGL initialization failed. Use application mode.");return 0;}
-    if (!initialize()) {
+    if (!initialize(font,size,dial,length)) {
         scenes::stop();
         shutdownDisplay();
         if (failure[0]) reportFailure(failure);
@@ -1697,7 +1709,7 @@ extern "C" int drive_open(){
     bench.requested=live::openSession();
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
+    return bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
 }
 
 extern "C" void drive_probe_result(int success) {
@@ -1752,6 +1764,7 @@ extern "C" int drive_compound(int row,int id,int count,const char *code) {
     if(!code || count>maxTyres || row<0 || row>=count || id<0 || id>=count)return 0;
     fit.count=count;fit.order[row]=id;
     snprintf(fit.names[id],sizeof fit.names[id],"%s",code);
+    snprintf(fit.titles[id],sizeof fit.titles[id],"%s",code+8);
     return 1;
 }
 // Read the same SGN2..5 fixed irradiance field as NightRig.Prepare.
@@ -1800,13 +1813,14 @@ extern "C" int drive_sky(int n,int m,int k,const unsigned char *air,const unsign
 extern "C" void drive_forecast(const int *tyres,int count){
     if(count==7)std::copy(tyres,tyres+7,starter);
 }
-extern "C" void drive_rating(int id,int slot,int points,int redline,int mask,int compound,int capacity,int electric) {
+extern "C" void drive_rating(int id,int slot,int points,int redline,int mask,int compound,int capacity,int electric,const char* display) {
     if(id!=selectedCar || id<0 || id>=modelCount)return;
     if(id!=fit.car || serial!=fit.vin || slot!=activeSlot || fit.mask!=mask || fit.compound!=compound){
         options.energy=options.tyre=-1;
     }
     fit.car=id;fit.vin=serial;fit.mask=mask;fit.compound=compound;
     fit.capacity=capacity;fit.ev=electric!=0;
+    memcpy(market,display,sizeof market);
     activeSlot=slot;activePP=points;activeLimit=redline;
 }
 extern "C" void drive_sheet(const char *labels,int count,int row,int active,int flags) {
@@ -1827,7 +1841,7 @@ static bool selectCircuit(int id){
     if(!readTrack(id,false) || !lightMap())return false;
     glFinish();
     loadUs=(drive_ns()-startLoad)/1000;
-    hud::loading(1,"READY");
+    hud::loading(1,"准备完成");
     return true;
 }
 extern "C" int drive_round(int course,int paint,int redline){
@@ -1837,6 +1851,43 @@ extern "C" int drive_round(int course,int paint,int redline){
     raceState=0;camera=0;stats={};frameDt=0;last=0;
     return 1;
 }
+// Short isolated path through the real input handlers. Keys never leave
+// the process. A physical B or + still cancels a run.
+static Input interfaceInput(int frame){
+    Input in{};
+    switch(frame){
+        case 1:case 10:case 11:case 12:case 16:case 17:in.pause=true;break;
+        case 2:case 5:case 6:case 13:case 14:case 18:case 19:case 20:in.back=true;break;
+        case 3:in.previous=true;break;
+        case 4:in.camera=true;break;
+        case 7:case 8:in.reset=true;break;
+        case 9:in.demo=true;break;
+        case 15:case 21:in.start=true;break;
+    }
+    return in;
+}
+static void interfaceFrame(){
+    int step=bench.tickWait++;
+    bool ok=true;
+    switch(step){
+        case 0:ok=ledger.visible && !mode && !choosing;break;
+        case 1:ok=choosing;break;
+        case 3:case 4:ok=sheet.count>0;break;
+        case 6:case 7:ok=planning && draft.driverPage==(step==7);break;
+        case 9:case 10:case 11:case 12:ok=cups.view==step-8;break;
+        case 15:case 16:case 17:case 21:ok=mode==1 && paused==(step==16);break;
+        case 18:ok=!mode && !planning;break;
+        case 19:ok=planning;break;
+        default:return;
+    }
+    if(!ok){
+        live::finish(false);bench.done=true;fail("Unexpected interface screen");return;
+    }
+    live::still(++bench.shot,height,true);
+    last=0;
+    if(step==21)bench.advance=true;
+}
+
 extern "C" int drive_input(float *axes) {
     axes[9]=axes[10]=0;
     axes[28]=axes[29]=axes[30]=axes[31]=axes[36]=axes[37]=0;
@@ -1854,13 +1905,26 @@ extern "C" int drive_input(float *axes) {
     trace::current.streamUs=trace::micros(drive_ns()-now);
     if (!poll(in)) {saveOnExit=in.exitRequested && trace::marks>savedMarks;return -1;}
     trace::current.message=in.message;
+    // The gallery explicitly exercises both surfaces, then restores the
+    // actual mode. No change to the operation mode, clocks or scene scale.
+#ifdef __SWITCH__
+    bool tv=appletGetOperationMode()==AppletOperationMode_Console;
+#else
+    bool tv=getenv("NX_TEST_TV")!=nullptr;
+#endif
+    if(bench.active() && bench.test==live::Interface && bench.tickWait>=17 && bench.tickWait<=20)tv=!tv;
+    int previousOutput=screen.height;
+    if(!selectDisplay(tv)){fail("Display surface change failed");return -1;}
+    if(previousOutput!=screen.height)last=0;
     float dt=last?(now-last)*1e-9f:0;
     last=now;
 #ifndef __SWITCH__
     dt=1.f/30;
 #endif
     int action=0;
-    if (!mode && !planning && !choosing && ledger.visible && !bench.test && !bench.requested) {
+    const bool gallery=bench.active() && bench.test==live::Interface && !bench.advance && !in.back;
+    if(gallery)in=interfaceInput(bench.tickWait);
+    if (!mode && !planning && !choosing && ledger.visible && (!bench.test || gallery) && !bench.requested) {
         // Open on release so holding L then pressing X still starts the capture test.
         if(sheet.count || cups.view){
             int key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
@@ -1888,7 +1952,7 @@ extern "C" int drive_input(float *axes) {
             bench.test==live::AA || bench.test==live::Drive || bench.race())
             probes::start(bench.test==live::Drive || bench.race());
     }
-    if (bench.test && in.back) {
+    if (bench.test && in.back && !gallery) {
         probes::stop();
         live::finish(false);
         bench={};
@@ -1909,7 +1973,7 @@ extern "C" int drive_input(float *axes) {
             bench.done=true;
             probes::stop();
             live::finish(true);
-            hud::loading(1.f,"SAVING TEST LOG");
+            hud::loading(1.f,"正在保存测试记录");
             bench.saved=bench.marked && trace::save();
             if (bench.saved) savedMarks=trace::marks;
             paused=true;
@@ -1934,8 +1998,8 @@ extern "C" int drive_input(float *axes) {
             if (supersample && bench.test==live::AA) target=1440;
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
-            mode=(bench.calendar() || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
-            profile=!bench.race() && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            mode=(bench.calendar() || bench.test==live::Interface || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
+            profile=!bench.race() && bench.test!=live::Interface && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
@@ -1948,7 +2012,7 @@ extern "C" int drive_input(float *axes) {
             return mode?3:2;
         }
     }
-    if (bench.test) in={};
+    if (bench.test && !gallery) in={};
     if(bench.active() && bench.calendar() && !mode){
         // Garage -> weekend -> calendar -> B-Spec -> start. Route the
         // same keys to the managed menu on the isolated launch.
@@ -1995,7 +2059,7 @@ extern "C" int drive_input(float *axes) {
         in.start=step==2;
         in.demo=step==3;
     }
-    if(!mode && !choosing && !sheet.count && (!bench.test || bench.test==live::Tour || bench.calendar()) &&
+    if(!mode && !choosing && !sheet.count && (!bench.test || gallery || bench.test==live::Tour || bench.calendar()) &&
        !bench.requested && (planning || in.back)){
         if(!planning){draft=options;draft.driverPage=false;optionRow=0;planning=true;sheet.openKey=false;}
         else if(in.back)planning=false;
@@ -2020,7 +2084,7 @@ extern "C" int drive_input(float *axes) {
         }
         in={};
     }
-    if (!mode && (!bench.test || bench.test==live::Fleet) && (choosing || in.pause)) {
+    if (!mode && (!bench.test || gallery || bench.test==live::Fleet) && (choosing || in.pause)) {
         if (!choosing) {
             choosing=true;
             highlight=int(std::find(order,order+modelCount,selectedCar)-order);
@@ -2166,6 +2230,7 @@ extern "C" void drive_frame(float *p) {
     probes::beginDraw();
     render(p);
     probes::endDraw();
+    if (bench.active() && bench.test==live::Interface)interfaceFrame();
     if (bench.active() && bench.test==live::Fleet) {
         const int frame=bench.shot;
         const int stage=(frame-1)%7,row=(frame-1)/7;
@@ -2248,7 +2313,7 @@ extern "C" void drive_close(int error){
         live::closeSession();
         scenes::stop();
         if (saveOnExit && !error) {
-            hud::loading(1.f,"SAVING FRAME LOG");
+            hud::loading(1.f,"正在保存运行记录");
             if (!trace::save()) fail("Frame log could not be saved. Check SD card free space.");
         }
         shutdownDisplay();

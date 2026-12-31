@@ -8,9 +8,6 @@ namespace SimGT
         const int EchoSize=196;
         Texture2D echoMap;
         readonly Color32[] echoPixels=new Color32[EchoSize*EchoSize];
-        static readonly float[] Ranges={2000,5000,10000};
-        static readonly string[] PredictionLabels={"现在","+30 s","+60 s","+120 s"};
-        static readonly int[] PredictionDelta={0,30,60,120};
         static readonly Color[] Returns={
             VFX.Hex(0x276ddd),VFX.Hex(0x32c8fa),VFX.Hex(0x42efc2),
             VFX.Hex(0xece779),VFX.Hex(0xff9848),VFX.Hex(0xf54a43)};
@@ -58,15 +55,8 @@ namespace SimGT
             const int half=EchoSize/2;
             float scale=radius/(half-1);
             Sky sky=race.sky;
-            bool moving=sky==Sky.Dynamic||sky==Sky.Storm;
             float amount=Weather.Rate(sky,lastEcho);
-            if(moving){
-                for(int j=0;j<echoGrid;j++){
-                    float z=ctr.y+scale*(2*j-half+.5f);
-                    for(int i=0;i<echoGrid;i++)
-                        echoRain[j*echoGrid+i]=Weather.Rate(sky,lastEcho,ctr.x+scale*(2*i-half+.5f),z);
-                }
-            }
+            bool moving=SampleEcho(sky,lastEcho,ctr.x,ctr.y,scale,half,echoGrid,echoRain);
             for(int j=0;j<EchoSize;j++){
                 for(int i=0;i<EchoSize;i++){
                     int k=j*EchoSize+i;
@@ -104,15 +94,6 @@ namespace SimGT
             int m=Mathf.FloorToInt(hour*60+.001f)%1440;
             return (m/60).ToString("D2")+":"+(m%60).ToString("D2");
         }
-        static string NowCast(Weather w){
-            if(w.rainfall>1.19f)return "Storm";
-            if(w.rainfall>.37f)return "Rain";
-            if(w.rainfall>.042f)return "Overcast";
-            if(w.overcast>.584f||w.cloud>.47f)return "Cloud";
-            if(w.night>.5f)return "Moon";
-            if(w.evening>.6f)return "Sunset";
-            return "Sun";
-        }
         void WeatherHUD(Vehicle v,float x,float y){
             var p=v.Mid;
             var clock=plan.TimeOfDay;
@@ -123,7 +104,7 @@ namespace SimGT
                 return;
             }
             var radius=Ranges[echoLevel];
-            if(!echoMap||Mathf.Abs(race.time-lastEcho)>=.22f||race.time<lastEcho||lastEcho<0)
+            if(!echoMap||EchoDue(race.time,lastEcho))
                 SweepMap(new Vector2(p.x,p.z),radius);
             float k=EaseOut((interfaceClock-radarStamp)/.265f);
             float r=108-7*(1-k);

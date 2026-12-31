@@ -7,10 +7,7 @@ namespace SimGT
     public sealed partial class ClubGame
     {
         static readonly string[] Options={"驾驶辅助","画面设置","视角与赛道","按键与操作","音乐与声音","Xbox 手柄","车队指挥"};
-        static readonly string[] Stages={"关闭","低","标准","高"};
         static readonly string[] Quality={"性能","均衡","高","最高"};
-        static readonly string[] Shift={"手动","自动"};
-        static readonly string[] SlowingModes={"关闭","仅收油","轻制动","加强制动与跟车"};
         static readonly string[] FollowModes={"紧跟","经典","均衡","偏松","宽松"};
 #if SIMGT_ONLINE
         const float DrivingRowHeight=640f/18;

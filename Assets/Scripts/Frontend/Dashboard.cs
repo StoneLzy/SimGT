@@ -22,20 +22,20 @@ namespace SimGT
             if(binnacle&&binnacle.width!=w)VFX.Release(ref binnacle);
             if(!binnacle)binnacle=VFX.Target(w,Mathf.RoundToInt(w*(243f/812f)),0,"Shift band",false);
             bool ev=v.spec.model.Electric;
-            int marks=ev?10:Mathf.CeilToInt((v.spec.limit+160)*.001f);
+            int marks=DialMarks(v);
             float maximum=marks*1000;
             float output=v.battery.NetKW;
-            float revs=ev?Mathf.Clamp01(Mathf.Abs(output)/(output<0?46+5.8f*v.spec.setup.intake:v.spec.hp*.7355f))*maximum:Mathf.Max(0,v.rpm);
+            float revs=DialReading(v,maximum);
             if(previousGear!=v.gear){previousGear=v.gear;gearStamp=interfaceClock;}
-            float flash=v.spec.model.Direct?0:Mathf.Clamp01((revs/v.spec.limit-.934f)*43)*(.529f+.471f*Mathf.Sin(interfaceClock*33));
-            bool manualInput=!race.ComputerDriver&&!Player.Guided&&!Player.done;
+            float flash=ShiftFlash(v,revs,interfaceClock);
+            bool manualInput=ManualPedals(race);
             // On a standing start the staged motor already has inertia.
             // A scripted needle sweep would indicate revs with no input.
             shiftNeedle=!started&&!race.OpenLaps?revs/maximum:
                 Mathf.Lerp(shiftNeedle,revs/maximum,1-Mathf.Exp(-uiDt*41));
             float gas=manualInput?v.requestedThrottle:v.throttle;
             displaySpeed=Mathf.Lerp(displaySpeed,v.Kmh,1-Mathf.Exp(-uiDt*38));
-            float steer=Mathf.Clamp(v.steer/.423f,-1,1);
+            float steer=SteeringInput(v);
             arc.SetVector("_Motor",new Vector4(shiftNeedle,ev?1.01f:v.spec.limit/maximum,marks,flash));
             arc.SetFloat("_Electric",ev?output<0?-1:1:0);
             arc.SetVector("_Pedal",new Vector4(v.brake,gas,steer,pilot.showInputs?1:0));
@@ -130,9 +130,7 @@ namespace SimGT
             bool distribution=pilot.showInputs&&v.spec.model.drive==Drive.AWD;
             // One header covers all four corners. Report the limiting
             // wheel rather than an average which can hide a worn tyre.
-            int least=100;
-            for(int j=0;j<4;j++)
-                least=Mathf.Min(least,Mathf.RoundToInt(100*Mathf.Clamp01(1-v.wheels[j].wear)));
+            int least=LeastTread(v);
             Title(RubberCodes[(int)v.tyre],x-7,y-2,40,37,22,frost);
             Type(Tyres[(int)v.tyre],x+35,y,75,34,16.8f,pearl,Face.Medium);
             Type(race.constantSupplies?"磨损关闭":"最低余量 "+least+"%",x+119,y,112,34,16.2f,

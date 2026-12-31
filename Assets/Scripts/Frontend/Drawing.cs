@@ -15,21 +15,12 @@ namespace SimGT
         static Color A(Color c,float a){c.a*=a;return c;}
         static Color Shade(float a)=>A(ink,a);
         static Color Snow(float a)=>A(Color.white,a);
-        static readonly string[] Tyres=Array.ConvertAll(Compound.All,r=>r.name);
-        static readonly string[] RubberCodes=Array.ConvertAll(Compound.All,r=>r.code);
         static readonly string[] CameraNames={"远距追车","近距追车","引擎盖","驾驶位","前保险杠","赛道转播","副驾驶位","中央车载"};
-        static readonly string[] TrackNames={"筑波赛车场","拉古纳塞卡赛道","铃鹿赛道","富士高速赛道","布兰兹哈奇大奖赛道","蒙扎国家赛车场","斯帕弗朗科尔尚赛道","红牛环赛道","伊莫拉赛车场","亚斯码头赛道","东京高速路·汐留","菲利普岛大奖赛赛道","戴通纳国际赛车场","纽博格林北环","纽博格林 GP","纽博格林 24h 联合环"};
         static readonly string[] TrackLatin={"TSUKUBA CIRCUIT","LAGUNA SECA","SUZUKA CIRCUIT","FUJI SPEEDWAY","BRANDS HATCH GP","MONZA","SPA-FRANCORCHAMPS","RED BULL RING","IMOLA","YAS MARINA CIRCUIT","TOKYO    /    SHIODOME","PHILLIP ISLAND   /   GRAND PRIX","DAYTONA    /    TRI-OVAL","NÜRBURGRING    /    NORDSCHLEIFE","NÜRBURGRING    /    GRAND PRIX","NÜRBURGRING    /    24H"};
         static readonly string[] Area={"JAPAN    /    IBARAKI","USA    /    CALIFORNIA","JAPAN    /    MIE","JAPAN    /    SHIZUOKA","UNITED KINGDOM    /    KENT","ITALY    /    LOMBARDY","BELGIUM    /    ARDENNES","AUSTRIA    /    SPIELBERG","ITALY    /    EMILIA-ROMAGNA","UAE    /    ABU DHABI","JAPAN    /    TOKYO","AUSTRALIA    /    VICTORIA","USA    /    FLORIDA","GERMANY    /    EIFEL","GERMANY    /    EIFEL","GERMANY    /    EIFEL"};
         static readonly string[] District={"日本   茨城","美国   加州","日本   三重","日本   静冈","英国   肯特","意大利   伦巴第","比利时   列日","奥地利   斯皮尔伯格","意大利   伊莫拉","阿联酋   阿布扎比","日本   东京都港区","澳大利亚   维多利亚州","美国   佛罗里达州","德国   艾费尔","德国   艾费尔","德国   艾费尔"};
-        static readonly string[] Skies={"晴天","晴天 · 黄昏","雨天","阵雨","雨转晴","暴雨","动态天气","多云"};
-        static readonly string[] Hours={"清晨","早上","正午","黄昏","夜晚","昼夜循环"};
-        static readonly string[] HourCode={"05:20","08:30","12:00","17:40","21:00","12 MIN"};
         static readonly string[] WeatherIcon={"Sun","Sunset","Rain","Overcast","Cloud","Storm","Repeat","Cloud"};
-        static readonly string[] Level={"入门","休闲","标准","进阶","专家"};
-        static readonly string[] EventNames={"冲刺赛","计时挑战","耐力赛","巡回锦标赛","自由模式"};
         static readonly string[] EventEnglish={"SPRINT","TIME TRIAL","ENDURANCE","CHAMPIONSHIP","FREE MODE"};
-        static readonly string[] InvalidReason={"有效","四轮出界","碰撞护墙","赛道救援","维修区计时","发生碰撞","发车圈"};
         static readonly string[] Titles={"RX-7","CIVIC","SKYLINE","458","911","GT-R"};
         static readonly string[] Editions={"TYPE RS","TYPE R","GT-R  V·SPEC II","SPIDER","TURBO  3.0","PREMIUM"};
         static readonly string[] Rail={"车库","改装工坊","赛事中心","圈速档案","设置"};

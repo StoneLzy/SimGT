@@ -3,9 +3,9 @@ using SimGT;
 
 // Layout shared with grid.h. The first 36 floats preserve the original
 // single-car pose ABI. All entries use one shared simulation time.
-internal sealed unsafe class Weekend
+internal sealed unsafe partial class Weekend
 {
-    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, CommandInfo=Climate+32, CareerInfo=CommandInfo+8, Size=CareerInfo+10;
+    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, CommandInfo=Climate+32, CareerInfo=CommandInfo+8, Size=Radar+MapPoints*MapPoints;
     internal readonly Session Run;
     readonly int course,round;
     internal readonly int CommandRound;
@@ -120,6 +120,7 @@ internal sealed unsafe class Weekend
             p[Stops+2*i]=e.stops;p[Stops+2*i+1]=e.penalties.missedStops;
             q[36]=e.rank;q[37]=e.finish;q[38]=e.penalty;q[39]=e.car.spec.setup.car;
         }
+        InstrumentsFrame(p+Instruments);
         p[Timing]=samples.Length;
         p[Timing+1]=Run.Forming?Math.Max(0,-Run.GreenClock):(float)remaining;
         p[Timing+2]=Run.Classified?2:Run.Ended?1:0;

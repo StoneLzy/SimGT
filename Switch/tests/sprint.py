@@ -15,13 +15,13 @@ import live
 import trace
 
 root=Path(sys.argv[1]).resolve()
-for case in sys.argv[2:] or ("fleet","grid","race","quality","enduro","climate","wet","cup","career"):
+for case in sys.argv[2:] or ("ui","fleet","grid","race","quality","enduro","climate","wet","cup","career"):
     with tempfile.TemporaryDirectory(dir=root) as folder:
         out=Path(folder)
         (out/"circuits.pack").symlink_to(root/"circuits.pack")
         parent,child=socket.socketpair()
         parent.settimeout(25)
-        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="495" if case=="fleet" else "3600" if case=="career" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
+        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="25" if case=="ui" else "495" if case=="fleet" else "3600" if case=="career" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
         with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
                                          pass_fds=[child.fileno()]) as game:
             child.close()
@@ -35,6 +35,21 @@ for case in sys.argv[2:] or ("fleet","grid","race","quality","enduro","climate",
         assert frames.read_bytes()==backup.read_bytes()
         rows=trace.read_log(frames)
         assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==(3 if case=="quality" else 2) for r in rows)
+        if case=="ui":
+            assert len(rows)==22 and not list(trace.measurements(rows))
+            assert not list(out.glob("check-*")) and not list(out.glob("driver-*.zst"))
+            screens=set()
+            tv=bool(os.environ.get("NX_TEST_TV"))
+            for i in range(1,17):
+                path=out/f"ui-{i}.png"
+                with Image.open(path) as img:
+                    expected=(1920,1080) if tv!=(13<=i<=15) else (1280,720)
+                    assert img.size==expected and min(ImageStat.Stat(img).stddev[:3])>8
+                if i<=12:screens.add(path.read_bytes())
+                (root/path.name).write_bytes(path.read_bytes())
+            assert len(screens)==12
+            print("Interface OK. 12 screens, native 720p / 1080p transition and restoration over 540p. Isolated book.")
+            continue
         if case in ("cup","career"):
             with (out/"classification.csv").open() as f: results=list(csv.DictReader(f))
             assert len(results)==(6 if case=="career" else 8) and all(int(r["laps"])==(1 if case=="career" else 2) for r in results)

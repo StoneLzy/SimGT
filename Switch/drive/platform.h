@@ -25,6 +25,15 @@ struct Input {
     bool previous=false, stats=false, power=false, aa=false, quality=false, spin=false, handbrake=false, color=false;
     float steer=0, gas=0, brake=0, x=0, y=0;
 };
+// Output dimensions are independent of the 3D render targets.
+// UI coordinates always use a 1280 x 720 design surface.
+struct Presentation {
+    int width=1280,height=720;
+    float scale()const{return height/720.f;}
+    size_t pixels()const{return size_t(width)*height;}
+};
+extern Presentation screen;
+bool selectDisplay(bool tv);
 bool startDisplay();
 bool poll(Input &input);
 void present();

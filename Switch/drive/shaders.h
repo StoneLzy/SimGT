@@ -387,19 +387,59 @@ static const char *ui = R"glsl(
 layout(location=0) in vec2 pos;
 layout(location=1) in vec2 uv;
 layout(location=2) in vec4 tint;
+layout(location=3) in float fontRange;
 out vec2 st;
 out vec4 paint;
+flat out float field;
 void main(){
     gl_Position=vec4(pos.x/640.-1.,1.-pos.y/360.,0.,1.);
-    st=uv;paint=tint;
+    st=uv;paint=tint;field=fontRange;
 })glsl";
 static const char *uiFrag = R"glsl(
 in vec2 st;
 in vec4 paint;
 out vec4 color;
 uniform sampler2D font;
+uniform sampler2D letters;
+flat in float field;
+// Shared ShiftDial.cginc uses HLSL spelling and top-down coordinates.
+#define float2 vec2
+#define float3 vec3
+#define float4 vec4
+#define lerp mix
+#define frac fract
+#define atan2 atan
+float saturate(float v){return clamp(v,0.,1.);}
+uniform float _Electric;
+uniform vec4 _Motor;
+uniform vec4 _Pedal;
+)glsl";
+static const char *uiMain = R"glsl(
 void main(){
-    float a=st.x<0.?1.:texture(font,st).r;
-    color=vec4(paint.rgb,paint.a*a);
+    if(field==999.){
+        vec4 band=shiftArc(st);
+        color=vec4(sqrt(max(band.rgb,vec3(0.)))*paint.rgb,band.a*paint.a);
+        return;
+    }
+    if(field==998.){
+        float d=length(st*2.-1.);
+        color=vec4(paint.rgb,paint.a*(1.-smoothstep(1.-fwidth(d),1.,d)));
+        return;
+    }
+    if(st.x<0.){color=paint;return;}
+    if(field==0.){color=vec4(paint.rgb,paint.a*texture(font,st).r);return;}
+    float d=texture(letters,st).r;
+    float shape=clamp((d-.5)*abs(field)+(field<0.?.59:.5),0.,1.);
+    if(field>0.){color=vec4(paint.rgb,paint.a*shape);return;}
+    // Adapt the original MenuGlyphs contour to the handheld pixel grid.
+    // Sample only inside the padded cell. The atlas is bottom-up.
+    vec2 stepUV=vec2(min(.69*6./abs(field),2.15)/4096.);
+    vec2 e=vec2(-stepUV.x,stepUV.y);
+    float a=texture(letters,st+stepUV).r,b=texture(letters,st+e).r;
+    float crest=max(d,max(max(a,b),max(texture(letters,st-stepUV).r,texture(letters,st-e).r)));
+    float rim=clamp((crest-.5)*abs(field)+.91,0.,1.)*clamp(crest*9.,0.,1.);
+    float back=.95*rim+(1.-.95*rim)*.58*smoothstep(.02,.7,max(a,b));
+    float cover=shape+(1.-shape)*back;
+    color=vec4(mix(vec3(.024,.035,.053),paint.rgb,shape/max(.001,cover)),paint.a*cover);
 })glsl";
 }

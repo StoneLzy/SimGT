@@ -12,10 +12,11 @@ internal static unsafe class Drive
     const string Native = "simdrive";
 #endif
     [DllImport(Native)] static extern int drive_venue(int id,int count,byte* info,int metres);
-    [DllImport(Native)] static extern int drive_open();
+    [DllImport(Native)] static extern int drive_open(byte* letters,int size,byte* dial,int length);
     [DllImport(Native)] static extern int drive_scratch(int begin);
     [DllImport(Native)] static extern void drive_probe_result(int success);
     [DllImport(Native)] static extern void drive_season(int round,int rank,int points,long balance,int xp,int valid);
+    [DllImport(Native)] static extern int drive_words(int group,int count,byte* captions);
     [DllImport(Native)] static extern int drive_compound(int row,int id,int count,byte* code);
     [DllImport(Native)] static extern int drive_car(int id,int count,byte* text,int year,int limit,int pp,int direct,int initial);
     [DllImport(Native)] static extern int drive_input(float* axes);
@@ -29,6 +30,12 @@ internal static unsafe class Drive
         byte[] data = new byte[checked((int)stream.Length)];
         stream.ReadExactly(data);
         return data;
+    }
+
+    internal static void Caption(byte* target,int size,string label){
+        // Native columns have a fixed byte width, not a character limit.
+        int n=System.Text.Encoding.UTF8.GetBytes(label.AsSpan(),new Span<byte>(target,size-1));
+        target[n]=0;
     }
 
     internal static void Label(byte* target,int size,string label,bool upper=true)
@@ -49,12 +56,32 @@ internal static unsafe class Drive
             throw new InvalidOperationException("Cannot load driver references for "+code);
         return road;
     }
+    static void RegisterWords(int group,string[] words){
+        byte* lines=stackalloc byte[48*words.Length];
+        new Span<byte>(lines,48*words.Length).Clear();
+        for(int i=0;i<words.Length;i++)Caption(lines+i*48,48,words[i]);
+        if(drive_words(group,words.Length,lines)==0)throw new InvalidOperationException("Menu index mismatch");
+    }
     static void RegisterCourses(){
+        RegisterWords(0,Array.ConvertAll(Weather.Options,sky=>ClubGame.Skies[(int)sky]));
+        var times=new string[ClubGame.Hours.Length];
+        for(int i=0;i<times.Length;i++)times[i]=ClubGame.Hours[i]+"    "+ClubGame.HourCode[i];
+        RegisterWords(1,times);
+        RegisterWords(2,ClubGame.Level);
+        RegisterWords(3,ClubGame.Stages);
+        RegisterWords(4,ClubGame.SlowingModes);
+        RegisterWords(5,ClubGame.RadioLabel);
+        RegisterWords(6,ClubGame.InvalidReason);
+        RegisterWords(7,ClubGame.PredictionLabels);
+        RegisterWords(8,Array.ConvertAll(new[]{Discipline.Free,Discipline.Sprint,Discipline.TimeTrial,Discipline.Endurance},
+            mode=>ClubGame.EventNames[(int)mode]));
+        RegisterWords(9,ClubGame.Shift);
+        RegisterWords(10,CupMenu.Starts);
         byte* text=stackalloc byte[52];
         for(int i=0;i<Tracks.Count;i++){
             new Span<byte>(text,52).Clear();
             Label(text,4,Tracks.Code[i]);
-            Label(text+4,44,Tracks.Venues[i]);
+            Caption(text+4,44,ClubGame.TrackNames[i]);
             Label(text+48,4,Tracks.Nations[i]);
             if(drive_venue(i,Tracks.Count,text,Tracks.Metres[i])==0)
                 throw new InvalidOperationException("Course index mismatch");
@@ -68,7 +95,8 @@ internal static unsafe class Drive
         byte* text=stackalloc byte[116];
         for(int i=0;i<Compound.Order.Length;i++){
             int t=Compound.Order[i];
-            Label(text,8,Compound.All[t].code);
+            Label(text,8,ClubGame.RubberCodes[t]);
+            Caption(text+8,24,ClubGame.Tyres[t]);
             if(drive_compound(i,t,Compound.All.Length,text)==0)throw new InvalidOperationException("Compound index mismatch");
         }
         for(int i=0;i<Model.All.Length;i++){
@@ -76,14 +104,19 @@ internal static unsafe class Drive
             var spec=new Spec(Setup.Factory(i));
             Label(text,24,m.file,false);
             Label(text+24,24,m.make);
-            Label(text+48,40,m.name);
+            Caption(text+48,40,m.name);
             Label(text+88,12,m.code);
-            Label(text+100,16,i<Session.RosterSize?Session.DriverName(i):"");
+            Caption(text+100,16,i==0?"自己":i<Session.RosterSize?Session.DriverName(i):"");
             if(drive_car(i,Model.All.Length,text,m.year,(int)spec.limit,(int)MathF.Round(spec.PP),
                          m.Direct?1:0,initial)==0) throw new InvalidOperationException("Unmatched vehicle assets");
         }
     }
 
+    static int Open(){
+        byte[] font=Data("MenuGlyphs");
+        byte[] dial=Data("ShiftDial");
+        fixed(byte* p=font,q=dial)return drive_open(p,font.Length,q,dial.Length);
+    }
     static int Main()
     {
 #if SWITCH_NX
@@ -99,7 +132,7 @@ internal static unsafe class Drive
         try
         {
             if(!test)RegisterCourses();
-            int launch=test?0:drive_open();
+            int launch=test?0:Open();
             if (!test && launch==0) return 1;
             int course=0;
             bool guides=launch==1 || launch>=4;
@@ -115,7 +148,7 @@ internal static unsafe class Drive
             // A remote test always uses the factory selection and never
             // opens the user's records, even after aborting to the garage.
             DriverBook book=null;
-            if(launch==4 || launch==5){
+            if(launch>=4){
                 if(drive_scratch(1)!=1)throw new InvalidOperationException("Could not isolate the test profile");
                 scratch=true;
                 book=new DriverBook(id);

@@ -42,7 +42,7 @@ internal unsafe sealed class CupMenu
         book.RefreshCar();
         if(view==4)stage=book.Career.selected;
         else Focus(current.cup,fresh && Entry==null);
-        note=book.State>=2?"SAVE FAILED   /   CHECK STORAGE":"";
+        note=book.State>=2?"保存失败，请检查存储卡":"";
         Show();
     }
     internal Series Prepare(){
@@ -84,8 +84,8 @@ internal unsafe sealed class CupMenu
         }
         if(key==8)stage=career.Next;
         if(key==11){
-            if(!career.Open(stage))note="LOCKED   /   COMPLETE PRIOR GOALS";
-            else if(book.State>=2)note="CHECK STORAGE BEFORE START";
+            if(!career.Open(stage))note="先完成上一站和晋级目标";
+            else if(book.State>=2)note="请先检查存储卡";
             else{
                 Contract=WeekendPlan.ForCommand(stage);
                 Entry=null;
@@ -103,7 +103,7 @@ internal unsafe sealed class CupMenu
             if(key==12)confirm=false;
             if(key==11){
                 if(book.ResetCup())Focus(current.cup);
-                else note="COULD NOT RESET   /   CHECK STORAGE";
+                else note="重置失败，请检查存储卡";
                 confirm=false;
             }
         } else if(key==12){
@@ -117,7 +117,7 @@ internal unsafe sealed class CupMenu
             Focus(Roll(current.cup,key==6?1:-1,Championship.All.Length));
         } else if(view==3){
             if(key==1||key==2)row=Roll(row,key==2?1:-1,3);
-            if(key==11)note=book.Train(row)?"TRAINING SAVED":book.State>=2?"CHECK STORAGE":"NO POINT AVAILABLE";
+            if(key==11)note=book.Train(row)?"训练已保存":book.State>=2?"请检查存储卡":"训练点不足或已满";
         } else if(view==1){
             if(key==1||key==2)row=Roll(row,key==2?1:-1,5);
             if(key==3||key==4)Change(key==4?1:-1);
@@ -129,7 +129,7 @@ internal unsafe sealed class CupMenu
             if(key==10&&current.Active)confirm=true;
             if(key==11){
                 if(results)Focus(current.cup,true);
-                else if(book.State>=2)note="CHECK STORAGE BEFORE STARTING A SEASON";
+                else if(book.State>=2)note="请先检查存储卡";
                 else {
                     Contract=null;Entry=Prepare();
                     int venue=Entry.Plan().course;
@@ -142,36 +142,32 @@ internal unsafe sealed class CupMenu
         }
         Show();return Result.Stay;
     }
-    static readonly string[] levels={"BEGINNER","CASUAL","STANDARD","ADVANCED","EXPERT"};
-    static readonly string[] starts={"STANDING","ROLLING 12 M","ROLLING 16 M","ROLLING 22 M"};
-    static readonly string[] hours={"DAWN","MORNING","NOON","DUSK","NIGHT","CYCLE"};
-    static readonly string[] skies={"CLEAR","CLEAR","RAIN","SHOWERS","CLEARING","STORM","DYNAMIC","CLOUDY"};
+    internal static readonly string[] Starts={"静止发车","滚动发车 12 m","滚动发车 16 m","滚动发车 22 m"};
     static void Hide()=>drive_cups(0,0,0,0,null);
-    static readonly string[] chapters={"ROOKIE","REGIONAL","INTERNATIONAL","PROFESSIONAL","WORLD FINALS"};
-    static readonly string[] tasks={"PUSH TIME   /   SEC","CLEAN PASSES","CLEAN LAPS","SAVE TIME   /   SEC","SUCCESSFUL CALLS","PIT AND CLEAN LAP","RACE WIN","SAFE LAPS"};
     void ShowCareer(){
         int chapter=stage/3;
         var c=book.Career;
         var r=TeamRound.Calendar[stage];
         var t=new string[32];
-        t[0]="B-SPEC    /    "+chapters[chapter];
+        t[0]="指挥生涯    /    "+TeamRound.Titles[chapter];
         t[1]=$"{chapter+1} / {TeamRound.Chapters}";
         t[2]=Model.All[book.Selected].name;
-        t[3]=c.Champion?"CHAMPION":$"GRADE {c.Grade}    /    {c.Points} OF {3*c.marks.Length} GOALS";
-        t[4]=$"CHAPTER     {c.ChapterScore(chapter)} / {TeamCareer.Required(chapter)} GOALS    +    ALL 3 FINISHES";
-        t[5]=tasks[(int)r.task]+"    "+r.goal;
-        t[6]=$"FINISH P{r.target} OR HIGHER";
-        t[7]=$"{r.laps} LAP{(r.laps==1?"":"S")}   /   {r.grid} CARS   /   {skies[(int)r.weather]}   /   {hours[(int)r.hour]}";
-        t[8]=$"{TeamCareer.Bonus(stage)} CR PER NEW GOAL";
-        t[9]=note!=""?note:c.Open(stage)?$"{book.Balance} CR":"LOCKED";
+        t[3]=c.Champion?"生涯通关":$"等级 {c.Grade}    /    已达成 {c.Points} / {3*c.marks.Length} 项目标";
+        t[4]=$"晋级目标  {c.ChapterScore(chapter)} / {TeamCareer.Required(chapter)}    +    完成全部三站";
+        t[5]=r.Task;
+        t[6]=$"进入前 {r.target} 名";
+        t[7]=$"{r.laps} 圈  /  {r.grid} 辆  /  {ClubGame.Skies[(int)r.weather]}  /  {ClubGame.Hours[(int)r.hour]}";
+        t[8]=$"每个首次达成的目标  +{TeamCareer.Bonus(stage)} Cr.";
+        t[9]=note!=""?note:c.Open(stage)?$"{book.Balance:N0} Cr.":"未解锁";
         for(int i=0;i<3;i++){
             int n=chapter*3+i;
             var next=TeamRound.Calendar[n];
-            t[10+i]=$"{n+1:00}    {Tracks.Venues[next.venue]}";
-            t[14+i]=!c.Open(n)?"LOCKED":c.best[n]==0?"READY":$"BEST P{c.best[n]}    /    {TeamCareer.Count(c.marks[n])} OF 3";
+            t[10+i]=$"{n+1:00}    {next.title}";
+            t[14+i]=!c.Open(n)?"未解锁":c.best[n]==0?"可参赛":$"最佳 P{c.best[n]}    /    {TeamCareer.Count(c.marks[n])} / 3";
         }
-        t[17]=r.Mode==Discipline.Endurance?"FINISH   /   PIT REQUIRED":"FINISH THE RACE";
-        t[18]=$"LV {book.Team.Level(0)}    /    {book.Team.Available} TRAINING PTS";
+        t[17]=r.Mode==Discipline.Endurance?"完成比赛并按规定进站":"完成比赛";
+        t[18]=$"车手等级 {book.Team.Level(0)}    /    训练点 {book.Team.Available}";
+        t[19]=ClubGame.TrackNames[r.venue];
         Publish(t,stage%3,stage,c.marks[stage]|(c.Open(stage)?8:0));
     }
     void Show(){
@@ -181,39 +177,40 @@ internal unsafe sealed class CupMenu
         var spec=new Spec(book.Prepared(s));
         var team=book.Team;
         string[] text=new string[32];
-        text[0]=s.Group.category;
+        text[0]=s.Group.title;
         text[1]=$"{s.cup+1:00} / {Championship.All.Length:00}";
-        text[2]=car.name;text[3]=directing?"B-SPEC":"DRIVE";
-        text[4]=levels[difficulty];text[5]=starts[start];
-        text[6]=position>0?"P"+position:"AUTO";
-        string source=book.Copies(model)>0?$"VIN {serial:0000}":"LOAN";
-        text[7]=$"{source}    /    SETUP {(char)('A'+slot)}    /    {MathF.Round(spec.PP)} PP";
-        text[8]=$"{count} CARS    /    {book.Balance} CR";
-        text[9]=note!=""?note:results?$"FINAL P{s.Position(0)}     /     {s.points[0]} PTS":
-            current.Active?$"ROUND {s.round+1}    /    P{s.Position(0)}     /     {s.points[0]} PTS":
-            book.Trophy>0?$"BEST P{book.Trophy}     /     {book.Titles} TITLES":"NEW SEASON";
+        text[2]=car.name;text[3]=directing?"车队指挥  B-Spec":"亲自驾驶";
+        text[4]=ClubGame.Level[difficulty];text[5]=Starts[start];
+        text[6]=position>0?"P"+position:"自动";
+        string source=book.Copies(model)>0?$"VIN {serial:0000}":"借用车";
+        text[7]=$"{source}    /    设定 {(char)('A'+slot)}    /    {MathF.Round(spec.PP)} PP";
+        text[8]=$"{count} 辆参赛    /    {book.Balance:N0} Cr.";
+        text[9]=note!=""?note:results?$"最终 P{s.Position(0)}    /    {s.points[0]} 分":
+            current.Active?$"第 {s.round+1} 站    /    P{s.Position(0)}    /    {s.points[0]} 分":
+            book.Trophy>0?$"最佳 P{book.Trophy}    /    {book.Titles} 次冠军":"新赛季";
         for(int i=0;i<4;i++){
             var p=s.Round(i);
-            text[10+i]=Tracks.Venues[p.course];
-            text[14+i]=$"{p.Length} LAPS    /    {skies[(int)p.sky]}    /    {hours[(int)p.TimeOfDay]}";
-            if(i<s.round)text[14+i]+=$"    /    P{s.history[i]}";
+            text[10+i]=ClubGame.TrackNames[p.course];
+            text[14+i]=$"{p.Length} 圈  /  {ClubGame.Skies[(int)p.sky]}  /  {ClubGame.Hours[(int)p.TimeOfDay]}";
+            if(i<s.round)text[14+i]+=$"  /  P{s.history[i]}";
         }
         for(int i=0;i<s.Count;i++){
             int place=s.Position(i);
-            text[17+place]=$"{place:00}    {Session.DriverName(i)}     /     {s.points[i]} PTS";
+            string name=i==0?"自己":Session.DriverName(i);
+            text[17+place]=$"{place:00}    {name}     /     {s.points[i]} 分";
         }
         int level=team.Level(0,out int xp,out int target);
-        text[26]=$"LV {level}     /     {xp} / {target} XP     /     {team.Available} FREE";
-        string[] branches={"LINE","BATTLE","STINT"};
-        for(int i=0;i<3;i++)text[27+i]=$"{branches[i]}     {team.training[i]} / {TeamBook.MaxTraining}";
-        text[30]=$"{team.drivers[0].starts} STARTS    /    {team.drivers[0].podiums} PODIUMS";
-        text[31]=results?"A   NEW SEASON":s.Active?"A   CONTINUE":"A   START";
+        text[26]=$"等级 {level}   /   {xp} / {target} XP   /   可用训练点 {team.Available}";
+        string[] branches={"走线","攻防","耐力"};
+        for(int i=0;i<3;i++)text[27+i]=$"{branches[i]}    {team.training[i]} / {TeamBook.MaxTraining}";
+        text[30]=$"参赛 {team.drivers[0].starts} 次    /    登台 {team.drivers[0].podiums} 次";
+        text[31]=results?"A   新赛季":s.Active?"A   继续":"A   开始";
         Publish(text,row,s.round,(confirm?1:0)|(locked?2:0)|(results?4:0));
     }
     void Publish(string[] text,int cursor,int round,int flags){
         byte* lines=stackalloc byte[32*64];
         new Span<byte>(lines,32*64).Clear();
-        for(int i=0;i<text.Length;i++)Drive.Label(lines+i*64,64,text[i]??"");
+        for(int i=0;i<text.Length;i++)Drive.Caption(lines+i*64,64,text[i]??"");
         drive_cups(view,cursor,round,flags,lines);
     }
 }

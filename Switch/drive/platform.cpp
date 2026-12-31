@@ -1,8 +1,45 @@
 #include "platform.h"
+Presentation screen;
 #ifdef __SWITCH__
 static EGLDisplay display;
 static EGLContext context;
 static EGLSurface surface;
+static EGLConfig config;
+static bool makeOutput(int w,int h) {
+    NWindow *win=nwindowGetDefault();
+    if(R_FAILED(nwindowSetDimensions(win,w,h)))return false;
+    surface=eglCreateWindowSurface(display,config,win,nullptr);
+    if(!surface)return false;
+    if(!eglMakeCurrent(display,surface,surface,context)){
+        eglDestroySurface(display,surface);surface=EGL_NO_SURFACE;
+        return false;
+    }
+    eglSwapInterval(display,1);
+    u32 actualW=0,actualH=0;
+    if(R_FAILED(nwindowGetDimensions(win,&actualW,&actualH)) || actualW!=u32(w) || actualH!=u32(h)){
+        eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+        eglDestroySurface(display,surface);surface=EGL_NO_SURFACE;
+        return false;
+    }
+    screen={w,h};
+    return true;
+}
+bool selectDisplay(bool tv){
+    const int h=tv?1080:720;
+    static int requested=0;
+    if(surface && requested==h)return true;
+    if(surface){
+        // libnx rejects dimension changes while buffers are installed.
+        // Mesa releases them on surface destruction. Retain the GL context
+        // (assets, programs and every 3D target) across the transition.
+        glFinish();
+        if(!eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT))return false;
+        if(!eglDestroySurface(display,surface))return false;
+        surface=EGL_NO_SURFACE;
+    }
+    requested=h;
+    return makeOutput(h*16/9,h) || (tv && makeOutput(1280,720));
+}
 static PadState pad;
 extern "C" int64_t drive_ns() {
     u64 ticks=armGetSystemTick(), hz=armGetSystemTickFreq();
@@ -20,18 +57,12 @@ bool startDisplay() {
     if (!display || !eglInitialize(display,nullptr,nullptr) || !eglBindAPI(EGL_OPENGL_API)) return false;
     EGLint cfg[] = {EGL_RENDERABLE_TYPE,EGL_OPENGL_BIT,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,
                     EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE};
-    EGLConfig config;
     EGLint n=0;
     if (!eglChooseConfig(display,cfg,&config,1,&n) || n<1) return false;
-    NWindow *win=nwindowGetDefault();
-    nwindowSetDimensions(win,1280,720);
-    surface=eglCreateWindowSurface(display,config,win,nullptr);
-    if (!surface) return false;
     EGLint attr[]={EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR,EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT_KHR,
                    EGL_CONTEXT_MAJOR_VERSION_KHR,4,EGL_CONTEXT_MINOR_VERSION_KHR,3,EGL_NONE};
     context=eglCreateContext(display,config,EGL_NO_CONTEXT,attr);
-    if (!context || !eglMakeCurrent(display,surface,surface,context)) return false;
-    eglSwapInterval(display,1);
+    if (!context || !selectDisplay(appletGetOperationMode()==AppletOperationMode_Console)) return false;
     return gladLoadGL()!=0;
 }
 void shutdownDisplay() {
@@ -40,7 +71,7 @@ void shutdownDisplay() {
     if (context) eglDestroyContext(display,context);
     if (surface) eglDestroySurface(display,surface);
     eglTerminate(display);
-    display=EGL_NO_DISPLAY;
+    display=EGL_NO_DISPLAY;surface=EGL_NO_SURFACE;context=EGL_NO_CONTEXT;
 }
 void reportFailure(const char *msg) {
     ErrorApplicationConfig c;
@@ -93,6 +124,20 @@ extern "C" int64_t drive_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
            std::chrono::steady_clock::now().time_since_epoch()).count();
 }
+bool selectDisplay(bool tv){
+    if(output && screen.height==(tv?1080:720))return true;
+    screen=tv?Presentation{1920,1080}:Presentation{};
+    GLint active=0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&active);
+    if(!output)glGenTextures(1,&output);
+    glBindTexture(GL_TEXTURE_2D,output);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,screen.width,screen.height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    glBindTexture(GL_TEXTURE_2D,active);
+    if(!fbo)glGenFramebuffers(1,&fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+}
 bool startDisplay() {
     CGLPixelFormatAttribute attributes[]={kCGLPFAOpenGLProfile,
         CGLPixelFormatAttribute(0x4100),kCGLPFAAccelerated,CGLPixelFormatAttribute(0)};
@@ -102,13 +147,8 @@ bool startDisplay() {
     CGLError err=CGLCreateContext(fmt,nullptr,&ctx);
     CGLDestroyPixelFormat(fmt);
     if (err!=kCGLNoError || CGLSetCurrentContext(ctx)!=kCGLNoError) return false;
-    glGenTextures(1,&output); glBindTexture(GL_TEXTURE_2D,output);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1280,720,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
-    glGenFramebuffers(1,&fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER,fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
     fprintf(stderr,"CGL %s, %s\n",glGetString(GL_RENDERER),glGetString(GL_VERSION));
-    return glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    return selectDisplay(getenv("NX_TEST_TV")!=nullptr);
 }
 void shutdownDisplay() {
     if (!ctx) return;
@@ -117,13 +157,14 @@ void shutdownDisplay() {
 }
 void reportFailure(const char *msg) { fprintf(stderr,"NX startup failed: %s\n",msg); }
 static void snapshot(int id) {
-    std::vector<uint32_t> pixels(1280*720),rgba(pixels.size());
+    const int w=screen.width,h=screen.height;
+    std::vector<uint32_t> pixels(screen.pixels()),rgba(pixels.size());
     glBindFramebuffer(GL_FRAMEBUFFER,fbo);
-    glReadPixels(0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
-    for (int i=0;i<720;++i) memcpy(&rgba[i*1280],&pixels[(719-i)*1280],1280*4);
+    glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    for (int i=0;i<h;++i) memcpy(&rgba[i*w],&pixels[(h-1-i)*w],w*4);
     auto cs=CGColorSpaceCreateDeviceRGB();
     auto data=CGDataProviderCreateWithData(nullptr,rgba.data(),rgba.size()*4,nullptr);
-    auto image=CGImageCreate(1280,720,8,32,1280*4,cs,kCGImageAlphaNoneSkipLast,data,nullptr,false,kCGRenderingIntentDefault);
+    auto image=CGImageCreate(w,h,8,32,w*4,cs,kCGImageAlphaNoneSkipLast,data,nullptr,false,kCGRenderingIntentDefault);
     char path[64];
     snprintf(path,sizeof(path),"nx-%04d.png",id);
     auto url=CFURLCreateFromFileSystemRepresentation(nullptr,(const UInt8*)path,strlen(path),false);

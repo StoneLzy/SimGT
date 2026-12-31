@@ -17,7 +17,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Drive.cs" />
+    <EmbeddedResource Include="../../Assets/Resources/Style/MenuGlyphs.bytes" LogicalName="MenuGlyphs" />
     <Compile Include="Weekend.cs" />
+    <Compile Include="Instruments.cs" />
+    <Compile Include="../../Assets/Scripts/Frontend/DriverDisplay.cs" />
+    <EmbeddedResource Include="../../Assets/Resources/FX/ShiftDial.cginc" LogicalName="ShiftDial" />
     <Compile Include="WeatherView.cs" />
     <Compile Include="../../Assets/Scripts/View/Sunlight.cs" />
     <EmbeddedResource Include="../../Assets/Resources/Radiance/Air.bytes" LogicalName="Air" />

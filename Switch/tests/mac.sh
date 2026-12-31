@@ -26,6 +26,16 @@ clang++ -std=c++17 -O2 -dynamiclib -Wall -I"$dir/include" -I/opt/homebrew/includ
 book=$(mktemp -d "$dir/journal.XXXXXX")
 trap 'rm -rf "$book"' EXIT
 NX_DRIVER_DIR="$book/records" NX_BOOK_TEST=1 dotnet "$dir/SimGTNX.dll"
+if [[ ${1:-} == --features ]]; then
+    # Rule, save, input, screen and classification checks only.
+    export NX_CHECK_TYPE=1
+    "$py" Switch/tests/smoke.py "$dir"
+    "$py" Switch/tests/workshop.py "$dir"
+    "$py" Switch/tests/circuits.py "$dir"
+    NX_TEST_TV=1 "$py" Switch/tests/sprint.py "$dir" ui
+    "$py" Switch/tests/sprint.py "$dir" ui fleet grid climate cup career enduro
+    exit 0
+fi
 clang++ -std=c++17 -Wall -Wextra -O2 Switch/tests/resolution.cpp -o "$dir/resolution"
 "$dir/resolution"
 "$py" Switch/tests/power.py

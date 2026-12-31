@@ -4,7 +4,6 @@ namespace SimGT
 {
     public sealed partial class ClubGame
     {
-        static readonly string[] RadioLabel={"常规","追击","超车","防守","保胎省油","全力","进站"};
         static readonly string[] RadioKey={"1","2","3","4","5","6","P"};
         static readonly string[] Instruction={
             "恢复常规节奏，按车距决定攻防","提升节奏，尽量缩短差距","找空隙超车，完成后恢复原节奏",

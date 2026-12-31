@@ -15,7 +15,7 @@ internal sealed unsafe partial class DriverBook
     [DllImport(Native)] static extern int drive_store(int slot,byte* src,int bytes);
     [DllImport(Native)] static extern void drive_balance(long balance,int wins,int starts,float best,int prize,int status);
     [DllImport(Native)] static extern void drive_offer(int model,int price,int copies);
-    [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline,int mask,int compound,int capacity,int electric);
+    [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline,int mask,int compound,int capacity,int electric,byte* display);
     [DllImport(Native)] static extern void drive_forecast(int* tyres,int count);
     [DllImport(Native)] static extern void drive_pick(int model,int serial,int paint,int freeSlots);
     const int Magic=0x584e4753,Version=6,Header=12,Capacity=2048;
@@ -87,7 +87,18 @@ internal sealed unsafe partial class DriverBook
         int* starters=stackalloc int[Weather.Options.Length];
         for(int i=0;i<Weather.Options.Length;i++)starters[i]=StartingTyre(Weather.Options[i]);
         drive_forecast(starters,Weather.Options.Length);
-        drive_rating(Selected,Slot,(int)MathF.Round(spec.PP),(int)spec.limit,Tyres,Tune.tyre,spec.model.EnergyCapacity,spec.model.Electric?1:0);
+        // Same tuned data as MotorGallery.Market, sent only on garage changes.
+        var model=spec.model;
+        byte* info=stackalloc byte[6*64];
+        new Span<byte>(info,6*64).Clear();
+        string drivetrain=model.frontERS?"MR + e-AWD":model.drive.ToString();
+        Drive.Caption(info,64,$"{model.code}     ·     {drivetrain}     ·     {model.transmission}");
+        Drive.Caption(info+64,64,spec.setup.Built3S?"3S-GE   2.0 L   I4   TURBO":model.engine);
+        Drive.Caption(info+128,64,$"长度  {model.length*1000:F0} mm     轴距  {model.wheelbase*1000:F0} mm");
+        Drive.Caption(info+192,64,$"{spec.hp:F0}");
+        Drive.Caption(info+256,64,$"{spec.mass:F0}");
+        Drive.Caption(info+320,64,$"{spec.PP:F2}");
+        drive_rating(Selected,Slot,(int)MathF.Round(spec.PP),(int)spec.limit,Tyres,Tune.tyre,spec.model.EnergyCapacity,spec.model.Electric?1:0,info);
     }
     internal void RefreshCar(){Pick();Show();}
     internal bool Buy(int model){
