@@ -36,7 +36,8 @@ if [[ ${1:-} == --features ]]; then
     NX_DRIVER_DIR="$book/school" NX_SCHOOL_TEST=all dotnet "$dir/SimGTNX.dll" > "$dir/school-all.log"
     NX_DRIVER_DIR="$book/guides" NX_SCHOOL_TEST=guides dotnet "$dir/SimGTNX.dll" > "$dir/guides-all.log"
     NX_TEST_TV=1 "$py" Switch/tests/sprint.py "$dir" ui
-    "$py" Switch/tests/sprint.py "$dir" ui school guides mastery fleet grid climate cup career enduro
+    "$py" Switch/tests/sprint.py "$dir" ui school guides mastery roadgrain fleet grid climate cup career enduro
+    "$py" Switch/tests/roadgrain.py "$dir"
     exit 0
 fi
 clang++ -std=c++17 -Wall -Wextra -O2 Switch/tests/resolution.cpp -o "$dir/resolution"
