@@ -1,0 +1,43 @@
+#pragma once
+#include "platform.h"
+
+// A normal release always uses its own RomFS. Only an explicitly linked
+// development NRO has a base060.ref. The filename is fixed to our own release.
+#ifdef __SWITCH__
+#include <switch/nro.h>
+#endif
+namespace scenes {
+#ifdef __SWITCH__
+inline bool mounted=false;
+constexpr const char* source="sdmc:/switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro";
+inline const char* path(){return mounted?"base060:/circuits.pack":"romfs:/circuits.pack";}
+inline void stop(){
+    if(mounted)romfsUnmount("base060");
+    mounted=false;
+}
+inline bool start(){
+    FILE *manifest=fopen("romfs:/base060.ref","rb");
+    if(!manifest)return true;
+    struct Reference { NroStart start; NroHeader header; NroAssetHeader assets; } expected{},actual{};
+    static_assert(sizeof(Reference)==184);
+    bool valid=fread(&expected,1,sizeof expected,manifest)==sizeof expected && fgetc(manifest)==EOF;
+    fclose(manifest);
+    if(!valid || expected.header.magic!=NROHEADER_MAGIC || expected.assets.magic!=NROASSETHEADER_MAGIC ||
+        expected.assets.version>NROASSETHEADER_VERSION || !expected.assets.romfs.size)return false;
+    FILE *base=fopen(source,"rb");
+    if(!base)return false;
+    valid=fread(&actual,1,128,base)==128 && !fseek(base,expected.header.size,SEEK_SET) &&
+          fread(&actual.assets,1,sizeof actual.assets,base)==sizeof actual.assets &&
+          !memcmp(&expected,&actual,sizeof expected) && !fseek(base,0,SEEK_END) &&
+          uint64_t(ftell(base))==actual.header.size+actual.assets.romfs.offset+actual.assets.romfs.size;
+    fclose(base);
+    if(!valid)return false;
+    mounted=R_SUCCEEDED(romfsMountFromFsdev(source,actual.header.size+actual.assets.romfs.offset,"base060"));
+    return mounted;
+}
+#else
+inline bool start(){return true;}
+inline void stop(){}
+inline const char* path(){return "circuits.pack";}
+#endif
+}

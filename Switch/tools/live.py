@@ -266,11 +266,15 @@ def run(address, test, rebuild=False, timeout=540):
     if not NX.is_file():raise FileNotFoundError(NX)
     folder=OUT/"live"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder.mkdir(parents=True)
-    nro=OUT/"SimGT-NX-Drive.nro"
+    quick=os.environ.get("NX_REUSE_060")=="1"
+    if quick:
+        from linked import make
+        nro=make()
+    else:nro=OUT/"SimGT-NX-Drive.nro"
     with nro.open("rb") as image:
         digest=hashlib.file_digest(image,"sha256").hexdigest()
     (folder/"SHA256SUMS").write_text(f"{digest}  {nro.name}\n")
-    name=SLOT
+    name=SLOT+("-Dev" if quick else "")
     cmd=[str(NX),"-a",address,"-s","-p",f"{name}/{name}.nro",str(nro),"sg-"+test]
     print(f"Sending {VERSION} with nxlink, {test}. Results in {folder}",flush=True)
     def expired(*_):
@@ -290,6 +294,9 @@ def run(address, test, rebuild=False, timeout=540):
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
+    if test=="tour":
+        (folder/"report.txt").write_text("16 track layouts and return to TC. Track changes and pictures exclude this run from FPS reporting.\n")
+        return folder
     if test=="fleet":
         (folder/"report.txt").write_text("All models selected and entered a driving session. Exclude from timing.\n")
         return folder

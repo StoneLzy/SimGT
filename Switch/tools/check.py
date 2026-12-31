@@ -22,7 +22,7 @@ def region(data, start, size):
     return memoryview(data)[start:start+size] if size>=128*1024**2 else bytes(data[start:start+size])
 
 
-def check_managed(romfs, mid):
+def check_managed(romfs, mid,linked=None):
     size, _, _, _, _, _, _, table, length, base = struct.unpack_from("<10Q", romfs)
     check(size == 80, "unexpected RomFS header")
     files = {}
@@ -37,7 +37,12 @@ def check_managed(romfs, mid):
     pointer = out / (mid.lower()+"-work.txt")
     fallback = pointer.read_text().strip() if pointer.exists() else root / ".work/nx/build"
     packed = Path(os.environ.get("NX_WORK", fallback)) / "native/aot/romfs"
-    check(set(files) == {p.name for p in packed.iterdir()}, "unexpected RomFS content")
+    expected={p.name for p in packed.iterdir()}
+    if linked is not None:
+        check(mid=="Drive" and files.get("base060.ref")==linked and len(linked)==184,"wrong scene manifest")
+        expected.remove("circuits.pack")
+        del files["base060.ref"]
+    check(set(files)==expected,"unexpected RomFS content")
     for name, body in files.items():
         with (packed/name).open("rb") as stream:
             check(body and hashlib.sha256(body).digest()==hashlib.file_digest(stream,"sha256").digest(),name)
@@ -55,7 +60,11 @@ def check_managed(romfs, mid):
                          "clkrstGetClockRate", "glad_glGetQueryObjectui64v",
                          "FrameSampler_Capture", "FrameSampler_Sample", "ChaseResponse_Offset",
                          "glad_glDrawElementsBaseVertex", "ZSTD_decompressDCtx"])
-        pack=files["circuits.pack"]
+        if linked is not None:
+            required.append("romfsMountFromFsdev")
+            with (packed/"circuits.pack").open("rb") as file:
+                pack=mmap.mmap(file.fileno(),0,access=mmap.ACCESS_READ)
+        else:pack=files["circuits.pack"]
         src=(root/"Assets/Scripts/Simulation/Tracks.cs").read_text()
         codes=re.findall(r'"([A-Z]{2})"',re.search(r'Code=\{(.*?)\}',src)[1])
         check(len(codes)==16 and struct.unpack_from("<4sIII",pack)==(b"NXGP",1,17,16),"unexpected circuit index")
@@ -81,9 +90,10 @@ def check_managed(romfs, mid):
         check(name in symbols, "no symbol " + name)
 
 
-def verify(mid):
+def verify(mid,linked=None):
     name = "SimGT-NX-" + mid
-    with (out / (name + ".nro")).open("rb") as stream:
+    file_name=name+("-Dev" if linked is not None else "")+".nro"
+    with (out/file_name).open("rb") as stream:
         nro=mmap.mmap(stream.fileno(),0,access=mmap.ACCESS_READ)
     elf = (out / (name + ".elf")).read_bytes()
     check(elf[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", elf, 18)[0] == 183, "not AArch64 ELF")
@@ -102,19 +112,21 @@ def verify(mid):
     nacp = region(nro, end + no, nl)
     title = nacp[:512].split(b"\0")[0].decode()
     expected = f"SimGT NX - Drive {VERSION}" if mid == "Drive" else "SimGT NX " + mid
+    if linked is not None:check(title==expected+" Dev","wrong Dev title")
     version = VERSION.encode() if mid == "Drive" else b"0.1.1"
     check(title.startswith(expected) and nacp[0x3060:0x3070].split(b"\0")[0] == version, "metadata")
     if mid in ("M1","Drive"):
-        check_managed(region(nro, end + ro, rl), mid)
+        check_managed(region(nro, end + ro, rl), mid,linked)
     else:
         check(mid == "M0" and not rl, "bad M0")
     check(end + max(no + nl, ro + rl) == len(nro), "trailing data")
-    print(hashlib.sha256(nro).hexdigest(), name + ".nro", len(nro), title)
+    print(hashlib.sha256(nro).hexdigest(), file_name, len(nro), title)
 
 
 def size_aligned(offset, length):
     return offset % 4096 == length % 4096 == 0 and length > 0
 
 
-for milestone in sys.argv[1:] or ("M0", "M1"):
-    verify(milestone)
+if __name__=="__main__":
+    for milestone in sys.argv[1:] or ("M0", "M1"):
+        verify(milestone)

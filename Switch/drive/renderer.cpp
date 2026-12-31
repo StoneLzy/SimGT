@@ -1,6 +1,7 @@
 #include "platform.h"
 #include "lab.h"
 #include "grid.h"
+#include "scene_base.h"
 #include "version.h"
 #include "probes.h"
 #include "resolution.h"
@@ -169,11 +170,6 @@ vec2 mapCenter;
 float mapFactor;
 float sceneRadius;
 int64_t loadUs=0;
-#ifdef __SWITCH__
-constexpr const char* libraryName="romfs:/circuits.pack";
-#else
-constexpr const char* libraryName="circuits.pack";
-#endif
 vector<Mesh> meshes;
 vector<vec2> route;
 struct Stats {
@@ -945,7 +941,7 @@ bool readTrack(int id,bool boot){
     venue=id;
     auto &part=library[venue+1];
     vector<char> io(256*1024);
-    std::unique_ptr<FILE,decltype(&fclose)> fp(fopen(libraryName,"rb"),fclose);
+    std::unique_ptr<FILE,decltype(&fclose)> fp(fopen(scenes::path(),"rb"),fclose);
     if(!fp)return fail("Cannot reopen circuits");
     setvbuf(fp.get(),io.data(),_IOFBF,io.size());
     if(!boot)hud::loading(0,"READING CIRCUIT");
@@ -969,7 +965,7 @@ bool readTrack(int id,bool boot){
 }
 bool load(){
     vector<char> io(256*1024);
-    std::unique_ptr<FILE,decltype(&fclose)> fp(fopen(libraryName,"rb"),fclose);
+    std::unique_ptr<FILE,decltype(&fclose)> fp(fopen(scenes::path(),"rb"),fclose);
     if (!fp) return fail("Cannot open circuit archive");
     setvbuf(fp.get(),io.data(),_IOFBF,io.size());
     uint32_t h[4];
@@ -1305,6 +1301,7 @@ bool initialize() {
     hudProgram=program(shader::ui,shader::uiFrag);
     if (!hudProgram) return fail("HUD shader initialization failed");
     hud::init();
+    if (!scenes::start())return fail("Dev build requires the original SimGT NX 0.6.0 on SD. Use the full Drive NRO instead.");
     if (!load()) return false;
     hud::loading(.88f,"SHADERS");
     std::string common=shader::common;
@@ -1340,6 +1337,7 @@ extern "C" int drive_venue(int id,int count,const VenueInfo *info,int metres){
 extern "C" int drive_open(){
     if (!startDisplay()) {shutdownDisplay();reportFailure("EGL initialization failed. Use application mode.");return 0;}
     if (!initialize()) {
+        scenes::stop();
         shutdownDisplay();
         if (failure[0]) reportFailure(failure);
         return 0;
@@ -1539,7 +1537,7 @@ extern "C" int drive_input(float *axes) {
         // Drive five seconds on each layout and loop back to the first. Use
         // the very same B / R / A / Y menu path as a player.
         int step=(bench.shot-1)%6;
-        in.back=step==0 || step==5;
+        in.back=step==0 || (step==5 && bench.shot<(circuitCount+1)*6);
         in.camera=step==1 && bench.shot>6;
         in.start=step==2;
         in.demo=step==3;
@@ -1747,6 +1745,7 @@ extern "C" void drive_close(int error){
     if (opened) {
         probes::stop();
         live::closeSession();
+        scenes::stop();
         if (saveOnExit && !error) {
             hud::loading(1.f,"SAVING FRAME LOG");
             if (!trace::save()) fail("Frame log could not be saved. Check SD card free space.");
