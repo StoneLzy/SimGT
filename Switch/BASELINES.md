@@ -328,3 +328,10 @@ HIGH 达到均值和 P99 条件，但护网目标未达，长于 20 毫秒的帧
 - 来源为 [发车设置](../Assets/Scripts/Frontend/GridSetup.cs)、[进站与完赛](../Assets/Scripts/Game/Competition.cs)、[周末计划](../Assets/Scripts/Game/WeekendPlan.cs)和 [Session](../Assets/Scripts/Simulation/Session.cs)。临时轮胎来自该车架库存。只在工坊确认购胎，比赛内换装无需再次付费。进站计数、漏停处罚和补给时长均由原模拟计算。
 - Mac 跑通预选轮胎、64 L 载油、关闭 ABS、手动升降挡、预约、换胎、取消、暂停与返回。直接检查了保留轮胎、最后一圈、取消或结束补给以及电车电量。原项目 `Tests/SimGT.Spec.csproj` 的 service、strategy、shifts、guidance、pitaccess、pitspeed 六组测试通过。另已重新编译 Online 测试项目。
 - 筑波八车四圈，掌机 540p、FAST、标准 AA。真机收到 20,305 帧及进站、停车、出站、完赛四张图。八车各[有效进站一次](tests/stops-0.6.2.csv)，[名次及罚时](tests/endurance-0.6.2.csv)与 Mac 相同。总时间差值按名次排序为 0、0、0、0、+8、−9、+1、+1 毫秒。示范车 P7，337.238 秒。取图阻塞，不能据此计算稳定帧率。手动按键已做 Mac 回归，真机跑的是自动车手。完整 16 站长距离和人工驾驶仍需覆盖。
+
+### 0.6.3　天气和时段
+
+- 复用原项目 [Weather](../Assets/Scripts/Simulation/Weather.cs) 的湿度、路面积水、时段、起步轮胎和 [Sunlight](../Assets/Scripts/View/Sunlight.cs) 的太阳方向。渲染读取原项目大气查找表及 14 份夜景照明数据。车灯、雨线和环境反射采用简化实现，烘焙的阴影没有逐帧跟随昼夜移动。
+- 真机同一地点做了[十次取样](tests/weather-0.6.3.csv)，覆盖 7 种天气选择和 6 种时间设置。每次仿真约 4 秒，首尾均为晴天正午。检查降水、积水、灯光和轮胎。Mac 同一固定时间首尾像素一致，验证了 42 组存档键值和旧版黄昏记录。取图测试不计帧率。
+- [21 点暴雨](tests/wet-0.6.3.csv)八车筑波，掌机 FAST、540p、标准抗锯齿，5,299 计时帧。平均 56.55 FPS，最慢连续一秒 42.29 FPS，P99 33.37 ms，328 帧超过 20 ms，无超过 40 ms 的帧。[八车排名](tests/wet-results-0.6.3.csv)和 Mac 一致，最大时间差 2 ms。
+- [晴天正午](tests/sprint-0.6.3.csv)相同设备和档位，4,649 计时帧。平均 59.41 FPS，最慢连续一秒 51.15 FPS，P99 33.32 ms，49 帧超过 20 ms，无超过 40 ms 的帧。718 次时钟采样完整，结束回到 0x20003。[全部八车成绩](tests/results-0.6.3.csv)和 0.5.0 逐字节一致。三项顺序完成后回 Park 并断开虚拟手柄。开发包及记录在本机 Builds/NX/0.6.3/，基于 cae4937。
