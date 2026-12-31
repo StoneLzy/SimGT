@@ -21,7 +21,10 @@ NX_MOTION_TEST=1 dotnet "$dir/SimGTNX.dll"
 NX_REPLAY=Switch/tests/save-0.2.2.csv dotnet "$dir/SimGTNX.dll"
 clang++ -std=c++17 -O2 -dynamiclib -Wall -I"$dir/include" -I/opt/homebrew/include -L/opt/homebrew/lib \
     -lzstd -framework OpenGL -framework CoreFoundation -framework CoreGraphics -framework ImageIO \
-    Switch/drive/{renderer,platform,audio,trace,lab,probes}.cpp -o "$dir/libsimdrive.dylib"
+    Switch/drive/{renderer,platform,audio,trace,lab,probes,journal}.cpp -o "$dir/libsimdrive.dylib"
+book=$(mktemp -d "$dir/journal.XXXXXX")
+trap 'rm -rf "$book"' EXIT
+NX_DRIVER_DIR="$book/records" NX_BOOK_TEST=1 dotnet "$dir/SimGTNX.dll"
 clang++ -std=c++17 -Wall -Wextra -O2 Switch/tests/resolution.cpp -o "$dir/resolution"
 "$dir/resolution"
 "$py" Switch/tests/power.py

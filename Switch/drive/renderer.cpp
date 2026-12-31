@@ -68,6 +68,15 @@ constexpr int pageSize=8;
 const vec3 liveries[grid::maxCars]={{0,0,0},{.86f,.56f,.012f},{.78f,.044f,.012f},{.8f,.82f,.87f},
     {.058f,.092f,.17f},{.015f,.25f,.34f},{.55f,.52f,.43f},{.11f,.40f,.14f}};
 int eventChoice=0;
+struct Ledger {
+    long long credits=0;
+    int wins=0,starts=0,award=0,state=0;
+    float best=0;
+    bool visible=false;
+} ledger;
+const char* saveNote() {
+    return ledger.state==1?"BACKUP LOADED":ledger.state==2?"READ ONLY":ledger.state==3?"SAVE FAILED":"";
+}
 const char* events[]={"FREE RUN","SPRINT   /   1 LAP","SPRINT   /   2 LAPS","SPRINT   /   3 LAPS","TIME TRIAL"};
 int raceState=0;
 constexpr int chunkIndices=512*3; // NXTC v6, consecutive indices in the original order.
@@ -292,6 +301,11 @@ void standings(const float* p,int mode) {
     if (final) snprintf(s,sizeof s,"FINAL POSITION     %d / %d",int(p[grid::rank]),int(p[grid::count]));
     else snprintf(s,sizeof s,"PROVISIONAL     %d / %d FINISHED",int(p[grid::finishers]),int(p[grid::count]));
     text(s,193,629,22,teal);
+    if (final && mode==1 && ledger.visible && !bench.test) {
+        if (ledger.state>=2) snprintf(s,sizeof s,"%s",saveNote());
+        else snprintf(s,sizeof s,"+ %d CR",ledger.award);
+        text(s,562,629,21,ledger.state>=2?red:teal,1);
+    }
     if (!bench.test) right(final?"A   RACE AGAIN          B   GARAGE":"B   GARAGE",1088,629,20,white);
 }
 
@@ -335,6 +349,19 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
         logo();
         right("TSUKUBA CIRCUIT    /    JAPAN      " SIMGT_NX_VERSION,1230,59,18,white);
+        if (ledger.visible) {
+            char best[32];clockText(ledger.best,best);
+            rect(48,93,326,85,dark,7);
+            snprintf(s,sizeof s,"%lld CR",ledger.credits);
+            text(s,66,126,29,teal,1);
+            if (ledger.state) right(saveNote(),355,124,16,ledger.state==1?ice:red);
+            else {
+                snprintf(s,sizeof s,"%d / %d WINS",ledger.wins,ledger.starts);
+                right(s,355,124,16,ice);
+            }
+            text("PERSONAL BEST",66,157,16,ice);
+            right(best,355,158,22,white,1);
+        }
         rect(699,486,528,53,dark,7);rect(699,486,4,53,teal,7);
         text("R    EVENT",720,520,20,teal);
         right(events[eventChoice],1207,523,30,white,1);
@@ -1047,7 +1074,11 @@ extern "C" int drive_open(){
     bench.requested=live::openSession();
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return 1;
+    return bench.requested ? 2 : 1;
+}
+
+extern "C" void drive_balance(int64_t credits,int wins,int starts,float best,int award,int status) {
+    ledger={credits,wins,starts,award,status,best,true};
 }
 
 // Model IDs belong to the simulation, independent of asset order and

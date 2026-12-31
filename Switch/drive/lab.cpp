@@ -1,6 +1,7 @@
 #include "lab.h"
 #include "grid.h"
 #include "version.h"
+#include <zstd.h>
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
@@ -169,20 +170,30 @@ bool still(int shot,int height,bool aa) {
     if (!data) {disconnect();return false;}
     glReadPixels(0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,data.get());
     if (glGetError()!=GL_NO_ERROR) {disconnect();return false;}
+    // An uncompressed frame is 3.5 MiB. On busy Wi-Fi the first still
+    // could hit the old five-second deadline and discard the whole batch.
+    std::unique_ptr<uint8_t[]> packed(new(std::nothrow) uint8_t[length]);
+    size_t size=packed ? ZSTD_compress(packed.get(),length,data.get(),length,1) : 0;
+    if (ZSTD_isError(size) || size>=length) size=0;
+    if (size) data.swap(packed);
     char tag[64];
-    int n=snprintf(tag,sizeof tag,"@still %d %d %d\n",shot,height,int(aa));
+    int n=snprintf(tag,sizeof tag,"@still %d %d %d %zu\n",shot,height,int(aa),size);
     if (!append(tag,size_t(n))) return false;
-    const int64_t end=drive_ns()+5000000000LL;
+    const size_t total=size?size:length;
+    const int64_t end=drive_ns()+30000000000LL;
+    int64_t progress=drive_ns();
     size_t offset=0;
-    while (connected() && drive_ns()<end) {
-        if (tail==head && offset==length) return true;
+    while (connected() && drive_ns()<end && drive_ns()-progress<8000000000LL) {
+        if (tail==head && offset==total) return true;
         if (tail==head) {
-            size_t part=std::min(length-offset,sizeof pending);
+            size_t part=std::min(total-offset,sizeof pending);
             if (!append(reinterpret_cast<char*>(data.get()+offset),part)) return false;
             offset+=part;
         }
         pollfd p{fd,POLLOUT,0};
+        size_t before=tail-head;
         if (::poll(&p,1,10)>0) pump();
+        if (tail-head<before) progress=drive_ns();
     }
     disconnect();
     return false;

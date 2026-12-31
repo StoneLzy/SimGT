@@ -16,16 +16,9 @@ if grep -q 'bool openGrid=' "$source/Session.cs"; then open=yes; fi
 case "${1:-check}" in
   check|series) check=yes ;;
 esac
-if [[ "$check" = yes ]]; then
-  # Compile the actual saved-season rules without the rest of the Unity profile.
-  awk '/^    public sealed class WeekendPlan/{copy=1;print "using System; namespace SimGT {"}
-       /^    public sealed partial class Pilot/{copy=0}
-       copy && !/^    \[Serializable\]/ {print}
-       END {print "}"}' Assets/Scripts/Game/Pilot.cs > "$out/SeasonRules.cs"
-fi
 nice -n 16 "$dotnet" build Tests/Podium/Podium.csproj -c Release -nologo -v:q \
   -p:BaseIntermediateOutputPath="$out/obj/" -p:BaseOutputPath="$out/bin/" \
   -p:SimSource="$source" -p:CheckLayout="$check" -p:OpenGrid="$open" \
-  -p:SeriesSource="$out/SeasonRules.cs" -p:NuGetAudit=false -p:UseSharedCompilation=false
+  -p:SeriesSource="$PWD/Assets/Scripts/Game/WeekendPlan.cs" -p:NuGetAudit=false -p:UseSharedCompilation=false
 if [[ "${1:-check}" = cost ]]; then export DOTNET_TieredCompilation=0; fi
 exec nice -n 16 "$dotnet" "$out/bin/Release/net8.0/Podium.dll" "$out" "$@"

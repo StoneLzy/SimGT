@@ -61,19 +61,31 @@ internal static unsafe class Drive
         const bool test = false;
 #else
         string replay = Environment.GetEnvironmentVariable("NX_REPLAY");
-        bool test = replay != null || Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
+        bool books=Environment.GetEnvironmentVariable("NX_BOOK_TEST")!=null;
+        bool test = books || replay != null || Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
 #endif
         int error = 0;
         try
         {
-            if (!test && drive_open() == 0) return 1;
+            int launch=test?0:drive_open();
+            if (!test && launch==0) return 1;
             var road = new Road(Data("TC"),"TC",Data("TCDrain"),Data("TCSpace"));
             int id = Array.FindIndex(Model.All, x=>x.file=="R34");
 #if !SWITCH_NX
+            if(books)return DriverBookTest.CheckBook(road,id);
             Session NewSession(bool demo) => new Weekend(road,id,demo).Run;
             if (replay != null) return MotionTest.Replay(replay, NewSession);
             if (test) return MotionTest.Check(NewSession(true));
 #endif
+            // A remote test always uses the factory selection and never
+            // opens the user's records, even after aborting to the garage.
+            DriverBook book=null;
+#if SWITCH_NX
+            if(launch==1)book=new DriverBook(id);
+#else
+            if(launch==1 && Environment.GetEnvironmentVariable("NX_DRIVER_DIR")!=null)book=new DriverBook(id);
+#endif
+            if(book!=null){id=book.Selected;book.Show();}
             RegisterCars(id);
             using var sound = new DriveAudio(id,Data);
             var game=new Weekend(road,id,false);
@@ -92,16 +104,19 @@ internal static unsafe class Drive
                 if (trace) Console.WriteLine(FormattableString.Invariant(
                     $"frame {++frame} {action} {run.ticks} {run.player.car.Kmh:F3} {run.player.car.s:F2} {run.player.resets} {run.player.car.steer:F5}"));
 #endif
-                if (action < 0) break;
+                if (action < 0){book?.Checkpoint();break;}
                 long start = drive_ns();
                 if(action==2 || action==3){
+                    book?.Checkpoint();
                     id=(int)axes[8];
+                    if(action==2)book?.Begin(id);
                     game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7]);
                     run=game.Run;
                 }
                 var command=new Command{analog=true,keyboard=false,
                     steer=axes[1],throttle=axes[2],brake=axes[3],handbrake=axes[4]};
                 game.Update(action,axes[0],command);
+                if(action!=0)book?.Observe(run);
                 game.Write(pose);
                 pose[28]=(drive_ns()-start)*1e-6f;
                 pose[29]=game.Steps;

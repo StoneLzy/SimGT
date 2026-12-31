@@ -15,6 +15,7 @@ def luma(path):
 
 
 def scores(folder):
+    # With NX_COMPARE_HIGH=1 (0.3.2+), aa=0 is standard ON and aa=1 is HIGH.
     previous = {}
     for index in [*range(241,249),551,826,1394,1760,2100]:
         ref=luma(folder/"ref"/f"nx-{30000+index}.png")

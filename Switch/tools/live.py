@@ -38,6 +38,29 @@ def private(text):
     return str(address)
 
 
+def read_still(stream, packed):
+    size=1280*720*4
+    if not 0<=packed<size:
+        raise ValueError("Invalid still packet length")
+    expected=packed or size
+    data=stream.read(expected)
+    if len(data)!=expected:
+        raise ValueError(f"Short still packet {len(data)}/{expected}")
+    if not packed: return data
+    try:
+        from compression import zstd
+    except ImportError:
+        import zstandard as zstd
+        if zstd.frame_content_size(data)!=size: raise ValueError("Unexpected image size")
+        return zstd.ZstdDecompressor(max_window_size=4096).decompress(data,max_output_size=size,allow_extra_data=False)
+    info=zstd.get_frame_info(data)
+    if info.decompressed_size!=size: raise ValueError("Unexpected image size")
+    reader=zstd.ZstdDecompressor()
+    image=reader.decompress(data,max_length=size+1)
+    if not reader.eof or reader.unused_data: raise ValueError("Malformed compressed image")
+    return image
+
+
 def write_picture(data, folder, name="latest.png", full=False):
     # Preview already arrives top-down. A full pre-HUD readback uses GL row order.
     width,height=(1280,720) if full else (320,180)
@@ -122,13 +145,16 @@ def read_stream(stream,folder,test):
                 classification.append(order)
                 continue
             if raw.startswith(b"@still "):
-                ids=tuple(int(v) for v in raw.split()[1:])
+                parts=raw.split()
+                if len(parts)!=5: raise ValueError("Malformed still header")
+                ids=tuple(int(v) for v in parts[1:4])
+                packed=int(parts[4])
                 if test not in ("stills","grid","fleet") or pictures>=len(stills) or ids!=stills[pictures]:
                     raise ValueError("Unexpected still or wrong order")
                 shot,h,aa=ids
                 name=f"pose-{shot}-{h}p-{'aa' if aa else 'base'}.png"
                 if test in ("grid","fleet"): name=f"{test}-{shot}.png"
-                write_picture(stream.read(1280*720*4),folder,name,True)
+                write_picture(read_still(stream,packed),folder,name,True)
                 print("Saved",name,flush=True)
                 pictures+=1
                 continue

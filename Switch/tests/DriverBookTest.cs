@@ -1,0 +1,60 @@
+using System;
+using System.IO;
+using SimGT;
+
+// Runs in an empty, host-only folder. The integrated grid test checks the
+// actual order across a complete race. Here we inject adjudicated results
+// to exercise the manual-only reward path, including late penalties.
+internal static class DriverBookTest
+{
+    static void Check(bool condition,string reason){
+        if(!condition)throw new Exception(reason);
+    }
+    internal static int CheckBook(Road road,int id){
+        string dir=Environment.GetEnvironmentVariable("NX_DRIVER_DIR");
+        Check(!string.IsNullOrWhiteSpace(dir)&&!Directory.Exists(dir),"Requires a fresh temporary path");
+        string a=Path.Combine(dir,"driver-0.zst"),b=Path.Combine(dir,"driver-1.zst");
+        var book=new DriverBook(id);
+        var demo=new Weekend(road,id,true,1).Run;
+        demo.ticks=100;demo.player.completed=1;
+        book.Observe(demo);book.Checkpoint();
+        Check(!Directory.Exists(dir)&&book.Races==0&&book.Balance==175000,"Demo touched save");
+        book.Begin(id);
+        var race=new Weekend(road,id,false,1).Run;
+        book.Observe(race);
+        Check(book.Races==0,"Counted a start before green");
+        race.ticks=100;
+        var e=race.player;
+        e.completed=1;e.last=79.125f;e.lastEligible=true;e.previous=Invalid.None;
+        book.Observe(race);
+        Check(book.Races==1&&book.Award==0&&book.CleanLaps==1&&!Directory.Exists(dir),"Premature payout or IO");
+        typeof(Session).GetProperty("Classified").SetValue(race,true);
+        e.rank=1;
+        book.Observe(race);book.Observe(race);book.Checkpoint();
+        int first=ShowroomStock.Prize(new WeekendPlan{level=3,grid=8,laps=1},1,true);
+        Check(book.Balance==175000+first&&book.Award==first&&book.Victories==1,"Payout mismatch");
+        Check(File.Exists(a)&&!File.Exists(b),"Saved more than once");
+        var saved=new DriverBook(0);
+        Check(saved.Balance==book.Balance&&saved.Best(id)==79.125f&&saved.Selected==id&&saved.State==0,"Reload failed");
+        saved.Begin(id);
+        var second=new Weekend(road,id,false,1,2).Run;
+        second.ticks=10;second.player.rank=5;second.player.contacts=1;
+        second.player.completed=1;second.player.previous=Invalid.ShortStart;
+        second.player.last=74;second.player.lastEligible=true;
+        typeof(Session).GetProperty("Classified").SetValue(second,true);
+        saved.Observe(second);saved.Checkpoint();
+        int next=ShowroomStock.Prize(new WeekendPlan{level=3,grid=8,laps=2},5,false);
+        var later=new DriverBook(0);
+        Check(later.CleanLaps==1&&later.Best(id)==79.125f&&later.Races==2&&later.Balance==book.Balance+next,"Invalid lap or prize");
+        byte[] raw=File.ReadAllBytes(b);raw[^1]^=1;File.WriteAllBytes(b,raw);
+        var safe=new DriverBook(0);
+        Check(safe.State==1&&safe.Balance==book.Balance,"Did not fall back");
+        safe.Begin(0);safe.Checkpoint();
+        Check(new DriverBook(id).Selected==0&&new DriverBook(id).Best(id)==79.125f&&safe.Best(0)==0,"Recovery lost record");
+        File.WriteAllBytes(a,new byte[]{1});File.WriteAllBytes(b,new byte[]{2});
+        var locked=new DriverBook(id);locked.Begin(0);locked.Checkpoint();
+        Check(locked.State==2&&File.ReadAllBytes(a)[0]==1&&File.ReadAllBytes(b)[0]==2,"Damaged files replaced");
+        Console.WriteLine($"Driver book OK: clean P1 {first}, P5 with contact {next}, one payout, two generations, corruption recovery, read-only fallback");
+        return 0;
+    }
+}
