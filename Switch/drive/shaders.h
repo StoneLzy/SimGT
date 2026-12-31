@@ -31,11 +31,15 @@ out vec4 color;
 void main(){
     vec4 p=invVP*vec4(uv*2.-1.,1.,1.);
     vec3 dir=normalize(p.xyz/p.w-eye);
+#ifdef WEATHER_VIEW
+    color=vec4(film(skyAt(dir)),1.);
+#else
     float h=clamp(dir.y,0.,1.);
     vec3 sky=environment(dir,0.)*mix(vec3(1.07,1.05,1.),vec3(.61,.85,1.18),sqrt(h));
     float d=max(0.,dot(dir,sun));
     sky+=vec3(1.,.77,.54)*(.3*pow(d,10.)+3.4*pow(d,450.));
     color=vec4(film(mix(vec3(.65,.71,.75),sky,smoothstep(-.06,.16,h))),1.);
+#endif
 })glsl";
 
 static const char *geometry = R"glsl(
@@ -82,7 +86,13 @@ out vec4 color;
 uniform sampler2DShadow shadows;
 float visibility(){
     if(any(lessThan(projected.xy,vec2(0.)))||any(greaterThan(projected.xy,vec2(1.))))return 1.;
-    return texture(shadows,vec3(projected.xy,projected.z-.00022));
+    float lit=texture(shadows,vec3(projected.xy,projected.z-.00022));
+#ifdef WEATHER_VIEW
+    float factor=(1.-smoothstep(.62,.976,cloudDeck))*(1.-.41*night);
+    return mix(1.,lit,mix(.977,.46,cloudDeck)*factor);
+#else
+    return lit;
+#endif
 }
 )glsl";
 
@@ -105,10 +115,18 @@ void main(){
     float light=material==8 ? max(0.,dot(n,sun)) : .54+.16*abs(dot(n,sun));
     float indirect=material==8 ? .24+.15*n.y : .29;
     float shade=visibility();
+#ifdef WEATHER_VIEW
+    vec3 lit=c*(indirect*skyLight+light*shade*directLight);
+#else
     vec3 lit=c*(indirect*vec3(.84,.97,1.2)+light*shade*vec3(1.02,.95,.81));
+#endif
     float dist=length(world-eye);
+#ifdef WEATHER_VIEW
+    color=vec4(film(mix(lit,horizon,rainFog(dist))),1.);
+#else
     float fog=1.-exp(-.000007*dist*dist);
     color=vec4(film(mix(lit,vec3(.59,.67,.76),fog)),1.);
+#endif
 })glsl";
 
 static const char *ground = R"glsl(
@@ -156,7 +174,29 @@ void main(){
     } else if(material==9)c=mix(c,vec3(.13,.19,.24),.63);
     else if(material==10)c=vec3(.13,.25,.29);
     else if(material==13)c+=.32;
+#ifdef WEATHER_VIEW
+    vec3 lit=c*(indirect*skyLight+light*shade*directLight);
+#else
     vec3 lit=c*(indirect*vec3(.84,.97,1.2)+light*shade*vec3(1.02,.95,.81));
+#endif
+#ifdef WEATHER_VIEW
+    vec3 floodLight=fixtures(world);
+    lit+=floodLight*c*(.42+.68*max(0.,n.y));
+    if(material==13)lit+=vec3(1.,.78,.54)*(2.4*night+.46*dusk);
+    if(lamps>.5)lit+=headlight(world)*(c+vec3(.052))*max(.08,n.y);
+    if(water>.001 && (material==1 || material==11 || material==12)){
+        vec3 view=delta/max(dist,.0001);
+        vec3 r=reflect(view,n);
+        float grazing=pow(1.-clamp(-dot(n,view),.0,1.),4.);
+        float amount=clamp(water*(.77+.23*weather[7].y),.0,1.);
+        // Filter the original environment in linear light on the wet surface.
+        vec3 reflection=environment(r,3.6-2.*amount)*skyLight*.62;
+        reflection=mix(horizon,reflection,smoothstep(.0,.28,r.y));
+        reflection+=directLight*pow(max(0.,dot(sun,r)),47.)*shade*1.14;
+        reflection+=floodLight*(.15+.38*grazing);
+        lit=lit*(1.-.35*amount)+reflection*amount*(.055+.48*grazing);
+    }
+#endif
     // Both shadow footprints fit within 4 m, including the solar offset.
     vec2 rel=world.xz-car.xz;
     if(((material>=1 && material<=4) || material==11 || material==12) && dot(rel,rel)<16.){
@@ -177,8 +217,12 @@ void main(){
             }
         }
     }
+#ifdef WEATHER_VIEW
+    color=vec4(film(mix(lit,horizon,rainFog(dist))),1.);
+#else
     float fog=1.-exp(-.000007*dist*dist);
     color=vec4(film(mix(lit,vec3(.59,.67,.76),fog)),1.);
+#endif
 })glsl";
 
 static const char *body = R"glsl(
@@ -217,13 +261,29 @@ void main(){
     float trees=.073+.033*sin(16.*r.x+12.*r.z)+.016*cos(38.*r.z);
     spec=mix(ground,spec,smoothstep(trees-.015,trees+.005,r.y));
     spec*=.55+.45*shade;
+#ifdef WEATHER_VIEW
+    float wet=weather[6].y*weather[7].z;
+    spec*=skyLight*(.72+.23*wet);
+    highlight=directLight;
+    if(material==20)reflectance*=1.+.22*wet;
+    vec3 col=c*(skyLight*(.31+.114*n.y)+highlight*(1.36*l*shade));
+    col+=fixtures(car)*(.52+.36*n.y)*(c+vec3(.043));
+    if(lamps>.5 && dot(car.xz-driverPos.xz,car.xz-driverPos.xz)>2.)col+=c*headlight(world)*.58;
+#else
     vec3 col=c*(vec3(.29,.34,.44)*(.76+.35*n.y)+highlight*(1.36*l*shade));
+#endif
     col+=spec*reflectance;
     col+=highlight*pow(h,gloss)*reflectance*shade*9.;
     col*=mix(.43,1.,ao);
     if(material==23)col+=vec3(1.8,.029,.006)*(.066+braking);
+#ifdef WEATHER_VIEW
+    if(material==23)col+=vec3(.6,.011,.002)*lamps;
+    if(material==24)col+=vec3(.82,.91,1.)*(.12+lamps*1.5);
+    color=vec4(film(mix(col,horizon,rainFog(length(eye-world)))),1.);
+#else
     if(material==24)col+=vec3(.17,.19,.21);
     color=vec4(film(col),1.);
+#endif
 })glsl";
 
 // Integrate each periodic wire over the projected pixel. Drawing this group
@@ -241,8 +301,13 @@ void main(){
     float coverage=(fill.x+fill.y-fill.x*fill.y)*(1.-smoothstep(43.,52.,dist));
     vec3 n=normalize(N);
     float light=max(0.,dot(n,sun))*visibility();
+#ifdef WEATHER_VIEW
+    vec3 lit=vcolor*.56*((.24+.15*n.y)*skyLight+light*directLight);
+    color=vec4(film(mix(lit,horizon,rainFog(dist))),coverage);
+#else
     vec3 lit=vcolor*.56*((.24+.15*n.y)*vec3(.84,.97,1.2)+light*vec3(1.02,.95,.81));
     color=vec4(film(mix(lit,vec3(.59,.67,.76),1.-exp(-.000007*dist*dist))),coverage);
+#endif
 }
 )glsl";
 

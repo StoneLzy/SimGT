@@ -15,13 +15,13 @@ import live
 import trace
 
 root=Path(sys.argv[1]).resolve()
-for case in sys.argv[2:] or ("fleet","grid","race","quality","enduro"):
+for case in sys.argv[2:] or ("fleet","grid","race","quality","enduro","climate","wet"):
     with tempfile.TemporaryDirectory(dir=root) as folder:
         out=Path(folder)
         (out/"circuits.pack").symlink_to(root/"circuits.pack")
         parent,child=socket.socketpair()
         parent.settimeout(25)
-        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="495" if case=="fleet" else "12000" if case=="enduro" else "2850")
+        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="495" if case=="fleet" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
         with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
                                          pass_fds=[child.fileno()]) as game:
             child.close()
@@ -35,6 +35,31 @@ for case in sys.argv[2:] or ("fleet","grid","race","quality","enduro"):
         assert frames.read_bytes()==backup.read_bytes()
         rows=trace.read_log(frames)
         assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==(3 if case=="quality" else 2) for r in rows)
+        if case=="climate":
+            with (out/"weather.csv").open() as f: samples=list(csv.DictReader(f))
+            assert len(samples)==10 and not list(trace.measurements(rows))
+            for i in range(1,11):
+                path=out/f"climate-{i}.png"
+                with Image.open(path) as image:
+                    assert image.size==(1280,720) and min(ImageStat.Stat(image).stddev[:3])>8
+                (root/path.name).write_bytes(path.read_bytes())
+            (root/"weather.csv").write_bytes((out/"weather.csv").read_bytes())
+            assert (out/"climate-1.png").read_bytes()==(out/"climate-10.png").read_bytes()
+            with Image.open(out/"climate-1.png") as day,Image.open(out/"climate-4.png") as storm:
+                assert ImageStat.Stat(storm).mean[1]<ImageStat.Stat(day).mean[1]*.7
+            print("Climate OK. All skies, all hours and return to noon.",len(rows))
+            continue
+        if case=="wet":
+            (root/"wet-frames.csv").write_bytes(frames.read_bytes())
+            (root/"wet-classification.csv").write_bytes((out/"classification.csv").read_bytes())
+            with (out/"classification.csv").open() as f: results=list(csv.DictReader(f))
+            assert len(results)==8 and all(int(r["laps"])==1 for r in results)
+            laps=[i for i in trace.measurements(rows) if i["window"]=="lap"]
+            assert len(laps)==1 and laps[0]["frames"]>2000
+            assert not rows[-1]["steps"] and rows[-2]["steps"]
+            assert not [i for i in trace.measurements(rows[:-1]) if i["window"]=="lap"]
+            print("Storm race OK. All eight cars classified in a night session.",len(rows))
+            continue
         if case=="enduro":
             with (out/"classification.csv").open() as f: results=list(csv.DictReader(f))
             with (out/"stops.csv").open() as f: stops=list(csv.DictReader(f))

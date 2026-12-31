@@ -16,6 +16,7 @@ internal sealed unsafe partial class DriverBook
     [DllImport(Native)] static extern void drive_balance(long balance,int wins,int starts,float best,int prize,int status);
     [DllImport(Native)] static extern void drive_offer(int model,int price,int copies);
     [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline,int mask,int compound,int capacity,int electric);
+    [DllImport(Native)] static extern void drive_forecast(int* tyres,int count);
     [DllImport(Native)] static extern void drive_pick(int model,int serial,int paint,int freeSlots);
     const int Magic=0x584e4753,Version=4,Header=12,Capacity=2048;
     const int LegacyStock=268,LegacyWords=768,Words=LegacyWords+(Capacity-128)*2;
@@ -83,6 +84,9 @@ internal sealed unsafe partial class DriverBook
     void Pick(){
         drive_pick(Selected,Vin,Paint,MaxExtra-data[Extras]);
         var spec=new Spec(Tune);
+        int* starters=stackalloc int[Weather.Options.Length];
+        for(int i=0;i<Weather.Options.Length;i++)starters[i]=StartingTyre(Weather.Options[i]);
+        drive_forecast(starters,Weather.Options.Length);
         drive_rating(Selected,Slot,(int)MathF.Round(spec.PP),(int)spec.limit,Tyres,Tune.tyre,spec.model.EnergyCapacity,spec.model.Electric?1:0);
     }
     internal void RefreshCar(){Pick();Show();}
@@ -132,7 +136,10 @@ internal sealed unsafe partial class DriverBook
     internal int State=>readOnly?2:failed?3:recovered?1:0;
 
     internal int Venue{get;private set;}
-    int Key(int id)=>Tracks.RecordIndex(id,Venue,Sky.Day,DayPart.Noon);
+    internal int StartingTyre(Sky sky)=>pilot.StartingTyre(pilot.Parked,sky,Tune.tyre);
+    Sky conditions;
+    DayPart period=DayPart.Noon;
+    int Key(int id)=>Tracks.RecordIndex(id,Venue,conditions,period);
     int Find(int model) {
         int key=Key(model);
         for(int i=0;i<data[Count];i++) if(data[Header+i*2]==key)return Header+i*2;
@@ -166,8 +173,8 @@ internal sealed unsafe partial class DriverBook
         data[Stock+car]=4;
         LoadProfile(car);
     }
-    internal void Begin(int car,int venue=0) {
-        Venue=venue;
+    internal void Begin(int car,int venue=0,Sky sky=Sky.Day,DayPart time=DayPart.Noon) {
+        Venue=venue;conditions=sky;period=Weather.ClockFor(sky,time);
         lastCompleted=Award=0;started=scored=false;
         if(data[Car]!=car){pilot.Select(car);data[Car]=car;data[Serial]=0;dirty=true;}
         Pick();
@@ -207,7 +214,7 @@ internal sealed unsafe partial class DriverBook
         }
         if(race.OpenLaps||!started||!race.Classified||scored)return;
         scored=dirty=true;
-        var plan=new WeekendPlan{course=Venue,mode=race.mode,level=race.difficulty,
+        var plan=new WeekendPlan{course=Venue,mode=race.mode,level=race.difficulty,sky=race.sky,period=race.period,
                                  laps=race.laps,grid=race.field.Length};
         Award=ShowroomStock.Prize(plan,e.rank,e.contacts==0&&e.resets==0);
         Balance=checked(Balance+Award);

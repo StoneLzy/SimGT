@@ -6,7 +6,9 @@
 #include "probes.h"
 #include "resolution.h"
 #include "shaders.h"
+#include "atmosphere.h"
 #include <zstd.h>
+#include <zlib.h>
 #include <vector>
 #include <array>
 #include <algorithm>
@@ -24,6 +26,12 @@ Bench bench;
 int savedMarks=0;
 
 GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene;
+struct Conditions {
+    GLuint sky=0,solid=0,world=0,wire=0,car=0,air=0,front=0,rain=0;
+    GLuint lamps=0;
+    vec4 layout{},tone{};
+    int shadowKey=0;
+} weather;
 struct Target {GLuint fbo=0,color=0,depth=0;};
 Target low, high;
 struct Multisample { GLuint fbo=0,color=0,depth=0; GLint samples=0; };
@@ -159,14 +167,23 @@ struct Fitment {
         return -1;
     }
 } fit;
+// Order matches Weather.Options and DayPart, including the 12 minute cycle.
+const char *skiesMenu[]={"CLEAR","CLOUDY","RAIN","STORM","SHOWERS","CLEARING","DYNAMIC"};
+const char *hoursMenu[]={"DAWN    05:20","MORNING    08:30","NOON    12:00","DUSK    17:40","NIGHT    21:00","CYCLE    24 H IN 12 MIN"};
+int starter[7]{};
+// All seven original forecasts, six day parts and a final dry reference.
+constexpr int climateCases[][2]={{0,2},{1,1},{2,2},{3,4},{4,3},{5,0},{6,5},{0,4},{0,3},{0,2}};
+constexpr int climates=sizeof(climateCases)/sizeof(climateCases[0]);
 struct WeekendSettings {
     int circuit=0,kind=0,laps=1,grid=8,level=3,position=0,start=0;
     bool noContact=false,flying=false,consumption=false;
     bool driverPage=false;
     int aid[7]={1,1,2,2,2,0,0}; // AT, ABS, TC, ESC, steering, cornering, braking
-    int energy=-1,tyre=-1;
+    int energy=-1,tyre=-1,sky=0,hour=2;
+    bool autoWet=true;
+    int gridTyre()const{return tyre>=0?tyre:autoWet?starter[sky]:fit.compound;}
     bool race()const{return kind==grid::Sprint || kind==grid::Endurance;}
-    int rows()const{return driverPage?9:kind==grid::Free?4:kind==grid::Trial?2:8;}
+    int rows()const{return driverPage?9:kind==grid::Free?6:kind==grid::Trial?4:10;}
     void change(int row,int dir){
         if(driverPage){
             if(row<7){
@@ -176,9 +193,11 @@ struct WeekendSettings {
             }else if(row==7 && fit.capacity){
                 const int step=fit.ev?5:1;
                 energy=std::clamp((energy<0?fit.capacity:energy)+step*dir,step,fit.capacity);
-            }else if(row==8)tyre=fit.next(tyre<0?fit.compound:tyre,dir);
+            }else if(row==8)tyre=fit.next(gridTyre(),dir);
             return;
         }
+        if(row==rows()-2){hour=(hour+dir+6)%6;return;}
+        if(row==rows()-1){sky=(sky+dir+7)%7;tyre=-1;return;}
         if(row==0)circuit=(circuit+dir+circuitCount)%circuitCount;
         if(row==1){
             kind=(kind+dir+4)%4;
@@ -201,6 +220,7 @@ struct WeekendSettings {
         axes[15]=float(start);axes[16]=noContact;axes[17]=flying;axes[18]=consumption;
         for(int i=0;i<7;i++)axes[19+i]=float(aid[i]);
         axes[26]=float(energy);axes[27]=float(tyre);
+        axes[32]=float(sky);axes[33]=float(hour);axes[34]=autoWet;
     }
 } options,draft;
 int optionRow=0;
@@ -266,6 +286,7 @@ GLuint program(const char *vs,const std::string &fs) {
     }
     glUseProgram(prog);
     set(prog,"skyMap",0);set(prog,"surfaces",1);set(prog,"shadows",2);
+    set(prog,"airLut",3);set(prog,"frontMap",4);set(prog,"venueFlux",5);
     return prog;
 }
 
@@ -478,7 +499,7 @@ void schedule(){
     right(draft.driverPage?models[selectedCar].names.label:s,1129,103,21,teal);
     int row=0;
     auto choice=[&](const char *label,const char *value) {
-        float h=draft.driverPage?48:54,y=145+row*h;
+        float h=draft.driverPage?48:draft.race()?44:54,y=145+row*h;
         bool focus=row==optionRow;
         if(focus){rect(147,y,987,h-1,vec4(.018,.203,.221,1));rect(147,y,4,h-1,teal);}
         rect(147,y+h-1,987,1,vec4(.13,.23,.27,.7));
@@ -500,24 +521,27 @@ void schedule(){
         choice("BRAKE ASSIST",slowing[a[6]]);
         snprintf(s,sizeof s,"%d / %d %s",draft.energy<0?fit.capacity:draft.energy,fit.capacity,fit.ev?"%":"L");
         choice(fit.ev?"START CHARGE":"START FUEL",s);
-        choice("START TYRES    /    IN STOCK",fit.label(draft.tyre<0?fit.compound:draft.tyre));
+        choice(draft.tyre<0 && draft.autoWet?"START TYRES    /    AUTO":"START TYRES    /    IN STOCK",fit.label(draft.gridTyre()));
+        text("Y    AUTO WET TYRES",173,605,17,ice);text(draft.autoWet?"ON":"OFF",408,605,17,teal);
     }else{
-    snprintf(s,sizeof s,"%s    /    %s    /    %d.%03d KM",c.info.title,c.info.nation,c.metres/1000,c.metres%1000);
-    choice("CIRCUIT",s);
-    choice("EVENT",kinds[draft.kind]);
-    if(draft.race()){
-        snprintf(s,sizeof s,"%d",draft.laps);choice("LAPS",s);
-        snprintf(s,sizeof s,"%d",draft.grid);choice("CARS",s);
-        choice("AI LEVEL",difficulties[draft.level]);
-        snprintf(s,sizeof s,"P%d",draft.position);
-        choice("START POSITION",draft.position?s:"AUTO");
-        choice("START TYPE",starts[draft.start]);
-        choice("CAR CONTACT",draft.noContact?"OFF":"ON");
-    } else if(draft.kind==0) {
-        choice("START TYPE",draft.flying?"FLYING":"STANDING");
-        choice("TYRE AND ENERGY USE",draft.consumption?"ON":"OFF");
-        text("DRIVE AT YOUR OWN PACE. CROSS THE LINE TO START A LAP.",173,490,20,ice);
-    } else text("FLYING START    /    CROSS THE LINE TO START THE CLOCK",173,449,20,ice);
+        snprintf(s,sizeof s,"%s    /    %s    /    %d.%03d KM",c.info.title,c.info.nation,c.metres/1000,c.metres%1000);
+        choice("CIRCUIT",s);
+        choice("EVENT",kinds[draft.kind]);
+        if(draft.race()){
+            snprintf(s,sizeof s,"%d",draft.laps);choice("LAPS",s);
+            snprintf(s,sizeof s,"%d",draft.grid);choice("CARS",s);
+            choice("AI LEVEL",difficulties[draft.level]);
+            snprintf(s,sizeof s,"P%d",draft.position);
+            choice("START POSITION",draft.position?s:"AUTO");
+            choice("START TYPE",starts[draft.start]);
+            choice("CAR CONTACT",draft.noContact?"OFF":"ON");
+        } else if(draft.kind==0) {
+            choice("START TYPE",draft.flying?"FLYING":"STANDING");
+            choice("TYRE AND ENERGY USE",draft.consumption?"ON":"OFF");
+            text("DRIVE AT YOUR OWN PACE. CROSS THE LINE TO START A LAP.",173,530,20,ice);
+        } else text("FLYING START    /    CROSS THE LINE TO START THE CLOCK",173,449,20,ice);
+        choice("TIME OF DAY",hoursMenu[draft.hour]);
+        choice("WEATHER",skiesMenu[draft.sky]);
     }
     text(draft.driverPage?"UP / DOWN   SELECT     < >   CHANGE     X   EVENT":
          "UP / DOWN   SELECT     < >   CHANGE     L / R   CIRCUIT     X   DRIVER",154,637,18,ice);
@@ -691,6 +715,12 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             rect(37,127,230,37,dark);text("BEST",55,152,16,teal);
             clockText(p[12],s);right(s,246,154,25,white,1);
         }
+        const auto w=p+grid::weather;
+        if(w[31] && !profile){
+            int minutes=int(w[2]*60.f+.0005f)%1440;
+            snprintf(s,sizeof s,"%02d:%02d   /   %d%% WET",minutes/60,minutes%60,int(100*w[26]+.5f));
+            rect(37,166,230,35,dark);text(s,55,190,17,ice);
+        }
         auto mapPos=[&](vec2 q){return vec2(1154,113)+(q-mapCenter)*vec2(mapFactor,-mapFactor);};
         for (int pass=0;pass<2;++pass)
             for (size_t i=0;i<route.size();++i)
@@ -756,7 +786,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 const float y=250+i*32;
                 text(bench.label(i+1),326,y,21,white);
 #ifdef __SWITCH__
-                if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour || bench.test==live::Enduro) {
+                if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour || bench.test==live::Enduro || bench.test==live::Climate) {
                     right("-",575,y,22,ice);right("-",696,y,22,ice);
                 } else {
                     snprintf(s,sizeof s,"%.1f",q.fps());right(s,575,y,22,teal);
@@ -770,7 +800,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 snprintf(s,sizeof s,"%d",q.frames);right(s,952,y,22,white);
             }
             rect(326,428,626,1,vec4(.30,.40,.44,.58));
-            if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour || bench.test==live::Enduro)
+            if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour || bench.test==live::Enduro || bench.test==live::Climate)
                 text("Image comparison only. Timing disabled.",326,467,20,ice);
             if (bench.test==live::Power || bench.test==live::Drive || bench.test==live::AA || bench.test==live::Auto)
                 text("Check measured clocks in the log.",326,467,20,ice);
@@ -792,7 +822,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             text("Up   Frame stats      Down   Resolution      +   Exit",413,492,19,white);
             text("D-pad right   Mark trace while driving     +   Save & exit",396,527,19,ice);
         }
-        if (bench.active() && !bench.race() && bench.test!=live::Fleet) {
+        if (bench.active() && !bench.race() && bench.test!=live::Fleet && bench.test!=live::Climate) {
             rect(385,34,499,47,dark,9);
             const char *stage=bench.test==live::Profile && !bench.capturePair() ?
                               (bench.candidate()?"TEST B":"BASE A") : bench.label(bench.pass);
@@ -1109,13 +1139,14 @@ void draw(const Mesh &m){
     ++batches;triangles+=m.count/3;
 }
 
-bool lightMap() {
-    // Static occluders are rendered once for this fixed daylight time.
+bool lightMap(vec3 light=sunlight,int key=0) {
+    // Bake for a fixed time of day at session change, never once per frame.
+    weather.shadowKey=key;
     const vec3 center=venue==0?vec3(140,0,40):vec3(mapCenter.x,0,mapCenter.y);
     float radius=venue==0?340.f:sceneRadius*1.10f+100.f;
     float distance=venue==0?600.f:radius*1.8f;
     lightVP=ortho(-radius,radius,-radius,radius,5.f,2.f*distance+50.f)*
-        lookAt(center+sunlight*distance,center,vec3(0,1,0));
+        lookAt(center+light*distance,center,vec3(0,1,0));
     if(!shadow)glGenTextures(1,&shadow);
     glBindTexture(GL_TEXTURE_2D,shadow);
     glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,2048,2048,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
@@ -1143,7 +1174,49 @@ bool paused=false, profile=false, autoRotate=true;
 float orbit=-.78f, orbitPitch=.16f, zoom=7.05f;
 float frameDt=0;
 int64_t last=0;
+// Keep the ordinary noon shaders unchanged. Weather adds no texture fetches
+// or lighting branches to the default timed race.
+bool loadWeather(int n,int m,int k,const unsigned char *air,const unsigned char *front){
+    if(n!=192 || m!=96 || k!=24 || !air || !front)return false;
+    GLint limit=0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE,&limit);
+    if(limit<2*m*k)return fail("Atmosphere texture unavailable");
+    auto map=[](GLuint &id,bool tile){
+        glGenTextures(1,&id);glBindTexture(GL_TEXTURE_2D,id);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,tile?GL_REPEAT:GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,tile?GL_REPEAT:GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,tile?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
+    };
+    glActiveTexture(GL_TEXTURE3);map(weather.air,false);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,n,2*m*k,0,GL_RGBA,GL_HALF_FLOAT,air);
+    glActiveTexture(GL_TEXTURE4);map(weather.front,true);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1024,1024,0,GL_RGBA,GL_UNSIGNED_BYTE,front);
+    glGenerateMipmap(GL_TEXTURE_2D);glActiveTexture(GL_TEXTURE0);
+    std::string common=std::string(shader::common)+shader::atmosphere;
+    const std::string track=std::string("#define STATIC_TRACK\n")+shader::geometry;
+    weather.sky=program(shader::screen,common+shader::sky);
+    weather.world=program(track.c_str(),common+shader::varyings+shader::cutout);
+    weather.solid=program(track.c_str(),common+shader::varyings+shader::ground);
+    weather.wire=program(track.c_str(),common+shader::varyings+shader::wire);
+    weather.car=program(shader::geometry,common+shader::varyings+shader::body);
+    weather.rain=program(shader::rainVertex,shader::rainFragment);
+    return weather.sky && weather.world && weather.solid && weather.wire && weather.car &&
+           weather.rain && glGetError()==GL_NO_ERROR;
+}
+
 void render(const float *p,bool beforeHud=false) {
+    const auto w=p+grid::weather;
+    bool lit=mode && w[31]>0;
+    int shadowKey=lit?(1+int(w[0])*6+int(w[1])):0;
+    const vec3 sun=lit?make_vec3(w+4):sunlight;
+    if(shadowKey!=weather.shadowKey){
+        if(!lightMap(sun,shadowKey))return;
+        last=0;
+    }
+    GLuint skyPass=lit?weather.sky:skyProgram,groundPass=lit?weather.solid:solidProgram;
+    GLuint foliagePass=lit?weather.world:worldProgram,wirePass=lit?weather.wire:wireProgram;
+    GLuint carPass=lit?weather.car:carProgram;
     const bool measure=bench.active() && bench.test!=live::Drive && !bench.race();
     const bool candidate=!measure || bench.candidate();
     auto &timing=trace::current;
@@ -1206,11 +1279,31 @@ void render(const float *p,bool beforeHud=false) {
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,skies);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,shadow);
+    if(lit){
+        glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,weather.air);
+        glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,weather.front);
+        glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_2D,weather.lamps);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    auto conditions=[&](GLuint program){
+        if(!lit)return;
+        // Convert the linear light table to this renderer's film curve.
+        const float exposure=1.f+.34f*w[11]+4.75f*w[7]*w[7];
+        const vec3 beam=make_vec3(w+8)*(.365f*exposure);
+        const vec3 dome=make_vec3(w+12)*vec3(2.38f,2.1f,1.7f)*exposure;
+        glUniform4fv(glGetUniformLocation(program,"weather[0]"),8,w);
+        glUniform4fv(glGetUniformLocation(program,"layoutUV"),1,value_ptr(weather.layout));
+        glUniform4fv(glGetUniformLocation(program,"ballast"),1,value_ptr(weather.tone));
+        set(program,"directLight",beam);set(program,"skyLight",dome);
+        set(program,"driverPos",car);set(program,"travel",vec2(f.x,f.z));
+        set(program,"exposure",exposure);
+        set(program,"horizon",dome*.52f+beam*.14f);
+    };
     stage(timing.setupUs);
     auto drawSky=[&]() {
         glBindVertexArray(vao);
-        glUseProgram(skyProgram);
-        set(skyProgram,"eye",eye);set(skyProgram,"sun",sunlight);set(skyProgram,"invVP",inverse(vp));
+        glUseProgram(skyPass);conditions(skyPass);
+        set(skyPass,"eye",eye);set(skyPass,"sun",sun);set(skyPass,"invVP",inverse(vp));
         glDrawArrays(GL_TRIANGLES,0,3);
         stage(timing.skyUs);
     };
@@ -1219,7 +1312,8 @@ void render(const float *p,bool beforeHud=false) {
     glBindVertexArray(geom);
     auto use=[&](GLuint program) {
         glUseProgram(program);
-        set(program,"VP",vp);set(program,"eye",eye);set(program,"sun",sunlight);
+        set(program,"VP",vp);set(program,"eye",eye);set(program,"sun",sun);
+        conditions(program);
         set(program,"car",car);set(program,"sunVP",lightVP);
     };
     // Both visibility paths use exactly the same per-material shader.
@@ -1230,7 +1324,7 @@ void render(const float *p,bool beforeHud=false) {
     auto ground=[&](GLuint program) {
         if (activeGround==program) return;
         use(program);
-        if (program==solidProgram) {
+        if (program==groundPass) {
             set(program,"forward",vec2(f.x,f.z));
             vec4 footprints[grid::maxCars];
             for (int i=1;i<entries;++i) {
@@ -1266,7 +1360,7 @@ void render(const float *p,bool beforeHud=false) {
         }
         if (!visible) continue;
         if (!candidate) {
-            ground(m.group==10?solidProgram:worldProgram);
+            ground(m.group==10?groundPass:foliagePass);
             draw(m);
             continue;
         }
@@ -1287,13 +1381,13 @@ void render(const float *p,bool beforeHud=false) {
     if (candidate) {
         // The pack stores opaque geometry first. Keep that order while
         // removing fragment discard from the opaque shader for early Z.
-        if (!solidDraws.counts.empty()) {ground(solidProgram);solidDraws.submit();}
-        if (!trackDraws.counts.empty()) {ground(worldProgram);trackDraws.submit();}
+        if (!solidDraws.counts.empty()) {ground(groundPass);solidDraws.submit();}
+        if (!trackDraws.counts.empty()) {ground(foliagePass);trackDraws.submit();}
     }
     stage(timing.trackUs);
     if (entries>1 || !mode || camera!=2) {
-        use(carProgram);
-        set(carProgram,"showroom",mode?0.f:1.f);
+        use(carPass);
+        set(carPass,"showroom",mode?0.f:1.f);
         for (int id=(mode && camera==2)?1:0;id<entries;++id) {
             const float *q=p+id*grid::stride;
             const vec3 pos(q[0],q[1],q[2]);
@@ -1305,9 +1399,9 @@ void render(const float *p,bool beforeHud=false) {
             const vec3 dir(sinf(q[3]),0,cosf(q[3])), side(dir.z,0,-dir.x);
             const mat4 base=id?chassis(q,pos,dir,side):body;
             const auto &asset=cars[models[int(q[grid::model])].asset+(id?1:0)];
-            set(carProgram,"car",pos);
-            set(carProgram,"paint",id?liveries[id]:paints[paintIndex]);
-            set(carProgram,"braking",q[10]);
+            set(carPass,"car",pos);
+            set(carPass,"paint",id?liveries[id]:paints[paintIndex]);
+            set(carPass,"braking",q[10]);
             for (const Mesh &m:asset.parts) {
                 mat4 transform=base;
                 if (m.group) {
@@ -1319,7 +1413,7 @@ void render(const float *p,bool beforeHud=false) {
                     if (m.group<=4) transform=rotate(transform,q[14+i],vec3(1,0,0));
                     transform=translate(transform,-pivot);
                 }
-                set(carProgram,"model",transform);draw(m);
+                set(carPass,"model",transform);draw(m);
             }
         }
     }
@@ -1335,13 +1429,25 @@ void render(const float *p,bool beforeHud=false) {
     }
     if (filtered && !wireDraws.counts.empty()) {
         glBindVertexArray(geom);
-        use(wireProgram);
+        use(wirePass);
         glDepthMask(GL_FALSE);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
         wireDraws.submit();
         glDisable(GL_BLEND);
         glDepthMask(GL_TRUE);
+    }
+    if(lit && w[25]>.015f && w[30]>.01f){
+        const GLuint rain=weather.rain;
+        glBindVertexArray(vao);glUseProgram(rain);
+        set(rain,"VP",vp);set(rain,"eye",eye);set(rain,"clockSec",p[30]);
+        set(rain,"drift",vec3(1.9f,0,-.95f));set(rain,"screen",vec2(width,height));
+        set(rain,"intensity",w[25]*w[30]);
+        int drops=int((2600.f+1700.f*w[27])*w[25]);
+        glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glDrawArrays(GL_TRIANGLES,0,drops*6);++batches;triangles+=drops*2;
+        glDepthMask(GL_TRUE);glDisable(GL_BLEND);
     }
     glDisable(GL_DEPTH_TEST);
     if (coverage) {
@@ -1504,6 +1610,52 @@ extern "C" int drive_compound(int row,int id,int count,const char *code) {
     snprintf(fit.names[id],sizeof fit.names[id],"%s",code);
     return 1;
 }
+// Read the same SGN2..5 fixed irradiance field as NightRig.Prepare.
+// Only one unpacked light texture is resident. Direct specular banks are omitted.
+extern "C" int drive_night(int course,const unsigned char *data,int length){
+    struct Header{uint32_t magic;int32_t n,k,count;float x,z,scale;} h;
+    if(!data || length<int(sizeof h) || course<0 || course>=circuitCount)return 0;
+    memcpy(&h,data,sizeof h);
+    int fmt=int(h.magic>>24)-'0';
+    if((h.magic&0xffffff)!=0x4e4753 || fmt<2 || fmt>5 || h.count<1 || h.count>384 ||
+        h.n<1 || h.n>2048 || h.k<1 || h.k>512 || !(h.scale>0))return 0;
+    int offset=sizeof h+16*h.count*(fmt==4?3:2);
+    if(offset+4>length)return 0;
+    int32_t bays=0;memcpy(&bays,data+offset,4);
+    if(bays<0 || bays>=48)return 0;
+    offset+=4+32*bays+4*h.k*h.k;
+    if(offset>=length)return 0;
+    vector<unsigned char> flux(size_t(h.n)*h.n*(fmt==2?2:4));
+    z_stream z{};
+    z.next_in=const_cast<unsigned char*>(data+offset);z.avail_in=length-offset;
+    z.next_out=flux.data();z.avail_out=flux.size();
+    if(inflateInit2(&z,-MAX_WBITS)!=Z_OK)return 0;
+    bool decoded=inflate(&z,Z_FINISH)==Z_STREAM_END && !z.avail_out;
+    inflateEnd(&z);
+    if(!decoded)return 0;
+    if(!weather.lamps)glGenTextures(1,&weather.lamps);
+    glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_2D,weather.lamps);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D,0,fmt==2?GL_RG8:GL_RGBA8,h.n,h.n,0,fmt==2?GL_RG:GL_RGBA,GL_UNSIGNED_BYTE,flux.data());
+    glActiveTexture(GL_TEXTURE0);
+    weather.layout=vec4(h.x,h.z,h.scale,fmt==3 || fmt==4?1.f:0.f);
+    const char *code=circuits[course].info.code;
+    auto is=[&](const char *test){return strcmp(code,test)==0;};
+    weather.tone=is("TK")?vec4(.856,.959,1.041,1.):is("YM")?vec4(.928,.969,1.026,.789):
+        is("DY")?vec4(.981,.958,.891,.813):is("FJ")||is("SZ")?vec4(.84,.939,1.092,.693):
+        is("NG")||is("NN")||is("NE")?vec4(.942,.964,1.01,.748):vec4(.976,.927,.881,.69);
+    return glGetError()==GL_NO_ERROR;
+}
+
+extern "C" int drive_sky(int n,int m,int k,const unsigned char *air,const unsigned char *front){
+    return loadWeather(n,m,k,air,front)?1:0;
+}
+extern "C" void drive_forecast(const int *tyres,int count){
+    if(count==7)std::copy(tyres,tyres+7,starter);
+}
 extern "C" void drive_rating(int id,int slot,int points,int redline,int mask,int compound,int capacity,int electric) {
     if(id!=selectedCar || id<0 || id>=modelCount)return;
     if(id!=fit.car || serial!=fit.vin || slot!=activeSlot || fit.mask!=mask || fit.compound!=compound){
@@ -1616,11 +1768,12 @@ extern "C" int drive_input(float *axes) {
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
             mode=(bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
-            profile=!bench.race() && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            profile=!bench.race() && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
             axes[5]=1;
+            if(bench.test==live::Wet){axes[32]=3;axes[33]=4;}
             axes[6]=bench.test==live::Enduro?grid::Endurance:bench.race()?grid::Sprint:grid::Free;
             axes[7]=bench.test==live::Enduro?4:1;axes[8]=float(defaultCar);axes[9]=-1; // factory test, bypass the manual setup
             raceState=0;
@@ -1629,6 +1782,15 @@ extern "C" int drive_input(float *axes) {
         }
     }
     if (bench.test) in={};
+    if(bench.active() && bench.test==live::Climate && bench.tickWait){
+        bench.tickWait=0;
+        axes[32]=float(climateCases[bench.shot][0]);
+        axes[33]=float(climateCases[bench.shot][1]);
+        std::fill(axes,axes+5,0.f);
+        axes[5]=1;axes[6]=grid::Free;axes[7]=1;axes[8]=float(defaultCar);axes[9]=-1;
+        last=0;frameDt=0;raceState=0;
+        return 3;
+    }
     if (bench.active() && bench.test==live::Fleet) {
         // The same picker, drive and return handling as local controls.
         // Two updates after launching let the car advance past the reset.
@@ -1660,6 +1822,7 @@ extern "C" int drive_input(float *axes) {
         if(!planning){draft=options;draft.driverPage=false;optionRow=0;planning=true;sheet.openKey=false;}
         else if(in.back)planning=false;
         else if(in.reset){draft.driverPage=!draft.driverPage;optionRow=0;}
+        else if(in.demo && draft.driverPage){draft.autoWet=!draft.autoWet;draft.tyre=-1;}
         else if(in.start){
             if(venue!=draft.circuit){
                 const int64_t startLoad=drive_ns();
@@ -1834,6 +1997,13 @@ extern "C" void drive_frame(float *p) {
             ++bench.shot;
         } else if(stage!=4)++bench.shot;
         if(frame==(circuitCount+1)*6)bench.advance=true;
+    }
+    if(bench.active() && bench.test==live::Climate && p[30]>=4 && r.steps){
+        live::climate(bench.shot,p);
+        if(live::connected())live::still(bench.shot+1,height,true);
+        last=0;
+        if(++bench.shot==climates)bench.advance=true;
+        else bench.tickWait=1;
     }
     if (bench.active() && bench.test==live::Enduro && live::connected()) {
         // One shot per physical transition, not a guessed time on the lap.

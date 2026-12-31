@@ -145,6 +145,7 @@ void present() {
     if (auto err=glGetError()) {fprintf(stderr,"GL error %x at %d\n",err,frame);abort();}
     if (frame==1 || frame==3 || frame==5 || frame==60 || frame==150 || frame==350 || frame==800 || frame==1500 || frame==2300)
         snapshot(frame);
+    if (getenv("NX_SKY_TEST") && (frame==9||frame==13||frame==22||frame==26))snapshot(frame);
     if (getenv("NX_PIT_TEST") && (frame==5||frame==14||frame==132||frame==136))snapshot(frame);
     if (getenv("NX_WEEKEND_TEST") && (frame==21||frame==23||frame==24||frame==170))snapshot(frame);
     if (getenv("NX_TUNE_TEST") && (frame==7 || frame==10 || frame==14 || frame==20 || frame==25)) snapshot(frame);
@@ -154,6 +155,17 @@ bool beforeStart() { return true; }
 void loadingPresent() {}
 bool poll(Input &s) {
     ++frame;
+    if (getenv("NX_SKY_TEST")) {
+        // Free run, Storm, 21:00. Back, then disable automatic rain tyres.
+        s.back=frame==2||frame==16||frame==18||frame==28;
+        s.stats=frame==3||frame==7;
+        s.mark=frame==4||frame==5||frame==6||frame==8||frame==9;
+        s.color=s.mark;
+        s.reset=frame==20;
+        s.demo=frame==21;
+        s.start=frame==10||frame==12||frame==23||frame==25;
+        return frame<=30;
+    }
     if (getenv("NX_PIT_TEST")) {
         // Endurance, MT, ABS off, power/fuel -1, different stock tyres.
         s.back=frame==2||frame==142;

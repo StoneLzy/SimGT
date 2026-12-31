@@ -64,3 +64,16 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
         for n in (5,14,132,136):
             (root/f"strategy-{n}.png").write_bytes((path/f"nx-{n:04}.png").read_bytes())
         print("Driver and pit controls OK. Manual gears, ABS, pre-race fuel and tyres, pit request and no garage changes.")
+
+    with tempfile.TemporaryDirectory(dir=root) as garage:
+        path=Path(garage)
+        (path/"circuits.pack").symlink_to(root/"circuits.pack")
+        env=dict(os.environ,NX_SKY_TEST="1",NX_DRIVER_DIR=str(path/"records"))
+        log=subprocess.check_output(["dotnet",str(root/"SimGTNX.dll")],cwd=path,env=env,timeout=40,text=True)
+        rows={int(r[1]):r[2:] for r in map(str.split,log.splitlines()) if r and r[0]=="sky"}
+        assert rows[13][:4]==["Storm","Night","Rain","True"],rows[13]
+        assert rows[26][:4]==["Storm","Night","Sport","False"],rows[26]
+        assert all(r[4:]==["1","0","175000"] for r in rows.values())
+        for n in (9,13,22,26):
+            (root/f"weather-menu-{n}.png").write_bytes((path/f"nx-{n:04}.png").read_bytes())
+        print("Weather controls OK. 16 venue fixtures, storm, 21:00, auto rain and stock override.")

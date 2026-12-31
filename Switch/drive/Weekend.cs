@@ -5,31 +5,35 @@ using SimGT;
 // single-car pose ABI. All entries use one shared simulation time.
 internal sealed unsafe class Weekend
 {
-    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Size=Stops+2*8;
+    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, Size=Climate+32;
     internal readonly Session Run;
+    readonly int course;
     internal readonly FrameSampler[] samples;
     double remaining,carry;
     internal int Steps {get; private set;}
     internal Weekend(Road road,int id,bool demo,int mode=0,int laps=1,Setup tune=null,int stock=0,WeekendPlan options=null,
-                     Assists assists=null,int energy=-1,int tyre=-1)
+                     Assists assists=null,int energy=-1,int tyre=-1,bool automaticWet=true)
     {
         var plan=options?.Copy()??new WeekendPlan{level=3};
+        course=plan.course;
         plan.mode=mode==1 ? Discipline.Sprint : mode==2 ? Discipline.TimeTrial : mode==3 ? Discipline.Endurance : Discipline.Free;
         plan.laps=laps;
         bool manual=tune!=null && !demo;
         if(tune!=null && tune.car!=id)throw new ArgumentException("Wrong vehicle setup");
         var entry=tune?.Copy()??Setup.Factory(id);
         int dry=Compound.All[entry.tyre].rain?-1:entry.tyre;
-        if(manual && (uint)tyre<Compound.All.Length && (stock&(1<<tyre))!=0){
+        if(tyre<0 && automaticWet && !manual)entry.tyre=Weather.GridTyre(plan.sky,entry.tyre);
+        if((uint)tyre<Compound.All.Length && (stock&(1<<tyre))!=0){
             entry.tyre=tyre;
             if(!Compound.All[tyre].rain)dry=tyre;
         }
         Run=new Session(road,entry,assists??new Assists(),plan.mode,plan.sky,plan.Length,plan.level,
-                        initialEnergy:manual&&energy>0?energy:-1,preferredDry:manual?dry:-1,
+                        initialEnergy:manual&&energy>0?energy:-1,preferredDry:dry,
                         demo:demo,entries:plan.Count,period:plan.TimeOfDay,openGrid:manual,
                         startPosition:manual?plan.startPosition:0,noContact:manual&&!plan.OpenLaps&&plan.noContact,
                         rolling:!plan.OpenLaps&&plan.startMode>0,interval:Session.SpacingChoice(plan.startMode),
                         freeFly:plan.freeFly,freeConsumption:plan.freeConsumption);
+        Run.suggestWet=automaticWet;
         if(manual)Run.SetPitStock(stock);
         // Same stage duration and split at the green light as Competition.Tick.
         remaining=Run.FreeRun || Run.rolling ? 0 : Run.TimeTrial ? 1.85 : 3.27;
@@ -110,6 +114,7 @@ internal sealed unsafe class Weekend
         p[Timing+5]=road.length;p[Timing+6]=road.sector1;p[Timing+7]=road.sector2;
         p[Timing+8]=road.entry;p[Timing+9]=road.exit;p[Timing+10]=road.box;
         p[Timing+11]=Run.ticks;
+        WeatherView.Write(Run,course,p+Climate);
         var player=Run.player;
         var car=player.car;
         p[Pit]=(int)player.service;p[Pit+1]=player.stops;p[Pit+2]=Run.NeedsPit?1:0;

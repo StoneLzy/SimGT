@@ -5,6 +5,7 @@
     <AssemblyName>SimGTNX</AssemblyName>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);SIMGT_DRIVE</DefineConstants>
     <DefineConstants Condition="'$(NX)' == 'true'">$(DefineConstants);SWITCH_NX</DefineConstants>
     <!-- Native-only edits must not change the managed assembly used as the AOT
          cache key. Release builds retain the Git revision next to the ELF. -->
@@ -17,6 +18,11 @@
   <ItemGroup>
     <Compile Include="Drive.cs" />
     <Compile Include="Weekend.cs" />
+    <Compile Include="WeatherView.cs" />
+    <Compile Include="../../Assets/Scripts/View/Sunlight.cs" />
+    <EmbeddedResource Include="../../Assets/Resources/Radiance/Air.bytes" LogicalName="Air" />
+    <EmbeddedResource Include="../../Assets/Resources/Radiance/Front.bytes" LogicalName="Front" />
+    <EmbeddedResource Include="../../Assets/Resources/Radiance/Light.bytes" LogicalName="Light" />
     <Compile Include="DriverBook.cs" />
     <Compile Include="NxGarage.cs" />
     <Compile Include="WorkshopStorage.cs" />
@@ -34,7 +40,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/**/*.cs" />
     <EmbeddedResource Include="../../Assets/Resources/Audio/Trackside.bytes" LogicalName="Trackside" />
     <EmbeddedResource Include="../../Assets/Resources/Audio/Orders.bytes" LogicalName="Orders" />
-    <EmbeddedResource Include="../../Assets/Resources/Courses/??.bytes;../../Assets/Resources/Courses/??Drain.bytes;../../Assets/Resources/Courses/??Space.bytes">
+    <EmbeddedResource Include="../../Assets/Resources/Courses/??.bytes;../../Assets/Resources/Courses/??Drain.bytes;../../Assets/Resources/Courses/??Space.bytes;../../Assets/Resources/Courses/??Night.bytes">
       <LogicalName>%(Filename)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>

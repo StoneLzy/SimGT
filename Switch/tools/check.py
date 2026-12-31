@@ -52,10 +52,14 @@ def check_managed(romfs, mid,linked=None):
     symbols = (packed.parent / f"build/SimGT-NX-{mid}.lst").read_text()
     required = ["SimGT_Session_StepOnce", "SimGT_Vehicle_Tick", "mono_aot_module_SimGTNX_info"]
     if mid == "Drive":
+        banks=list((root/"Assets/Resources/Courses").glob("??Night.bytes"))
+        check(len(banks)==14 and all(f.read_bytes() in files["SimGTNX.dll"] for f in banks),"track floodlights")
+        for item in ("Air","Front","Light"):
+            check((root/f"Assets/Resources/Radiance/{item}.bytes").read_bytes() in files["SimGTNX.dll"], item)
         for item in ("Orders", "Trackside"):
             check((root / f"Assets/Resources/Audio/{item}.bytes").read_bytes() in files["SimGTNX.dll"], item)
         required.extend(["drive_audio_open", "drive_audio_wait", "drive_audio_submit", "drive_audio_close",
-                         "audoutWaitPlayFinish", "appletReportUserIsActive", "SimGT_MotorDSP_Process", "Drive_Main", "drive_load", "drive_store", "drive_venue", "drive_sheet", "drive_rating", "drive_balance", "drive_offer", "drive_pick", "drive_scratch", "drive_probe_result", "drive_compound", "drive_car", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
+                         "audoutWaitPlayFinish", "appletReportUserIsActive", "SimGT_MotorDSP_Process", "Drive_Main", "drive_load", "drive_store", "drive_venue", "drive_sheet", "drive_rating", "drive_balance", "drive_offer", "drive_pick", "drive_scratch", "drive_probe_result", "drive_night", "drive_sky", "drive_forecast", "drive_compound", "drive_car", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
                          "nxlinkConnectToHost", "appletRequestFlushGamePlayingMovieForDebug",
                          "clkrstGetClockRate", "glad_glGetQueryObjectui64v",
                          "FrameSampler_Capture", "FrameSampler_Sample", "ChaseResponse_Offset",

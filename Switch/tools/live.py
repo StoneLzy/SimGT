@@ -17,7 +17,7 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
@@ -104,6 +104,9 @@ def read_stream(stream,folder,test):
     fleet={}
     venues=[]
     if test=="tour":stills=[(i,540,1) for i in range(1,18)]
+    weather=[]
+    forecasts=[(0,2),(7,1),(2,2),(5,4),(3,3),(4,0),(6,5),(0,4),(0,3),(0,2)]
+    if test=="climate":stills=[(i,540,1) for i in range(1,1+len(forecasts))]
     stops=[]
     if test=="enduro":stills=[(i,540,1) for i in range(1,5)]
     inventory=False
@@ -164,6 +167,19 @@ def read_stream(stream,folder,test):
                     raise ValueError(f"Invalid vehicle test {raw!r}")
                 fleet[index]=(key,int(steps))
                 continue
+            if raw.startswith(b"@sky "):
+                row=tuple(int(v) for v in raw.split()[1:])
+                num,sky,hour,minutes,lamps,tyre,rain,water,night,elapsed,ticks=row
+                if (test!="climate" or num!=len(weather) or num>=len(forecasts)
+                        or (sky,hour)!=forecasts[num] or num!=pictures
+                        or not 0<=minutes<1440 or not 0<=tyre<12 or lamps not in (0,1)
+                        or not all(0<=x<=1000 for x in (rain,water,night)) or elapsed<3999 or ticks<960
+                        or (sky in (2,5) and (rain!=1000 or not lamps or tyre!=4 or water<500))
+                        or (hour==4 and (not lamps or night!=1000))
+                        or (sky==0 and (rain or water or tyre!=1))):
+                    raise ValueError(f"Invalid weather frame {row}")
+                weather.append(row)
+                continue
             if raw.startswith(b"@stops "):
                 _,driver,done,missed=raw.split()
                 if (test!="enduro" or int(driver)!=len(stops) or len(stops)>=8 or
@@ -173,7 +189,7 @@ def read_stream(stream,folder,test):
                 continue
             if raw.startswith(b"@place "):
                 order=tuple(int(v) for v in raw.split()[1:])
-                if test not in ("race","grid","quality","enduro") or len(order)!=6 or len(classification)>=8:
+                if test not in ("race","grid","quality","enduro","wet") or len(order)!=6 or len(classification)>=8:
                     raise ValueError("Unexpected standings")
                 slot,model,rank,laps,penalty,total=order
                 if not (slot==len(classification) and 0<=model<128 and model not in {c[1] for c in classification} and 1<=rank<=8 and laps==(4 if test=="enduro" else 1) and 0<=penalty<total):
@@ -185,11 +201,11 @@ def read_stream(stream,folder,test):
                 if len(parts)!=5: raise ValueError("Malformed still header")
                 ids=tuple(int(v) for v in parts[1:4])
                 packed=int(parts[4])
-                if test not in ("stills","grid","fleet","tour","enduro") or pictures>=len(stills) or ids!=stills[pictures]:
+                if test not in ("stills","grid","fleet","tour","enduro","climate") or pictures>=len(stills) or ids!=stills[pictures]:
                     raise ValueError("Unexpected still or wrong order")
                 shot,h,aa=ids
                 name=f"pose-{shot}-{h}p-{'aa' if aa else 'base'}.png"
-                if test in ("grid","fleet","tour","enduro"): name=f"{test}-{shot}.png"
+                if test in ("grid","fleet","tour","enduro","climate"): name=f"{test}-{shot}.png"
                 write_picture(read_still(stream,packed),folder,name,True)
                 print("Saved",name,flush=True)
                 pictures+=1
@@ -221,7 +237,7 @@ def read_stream(stream,folder,test):
             if row["mark"] or row["start_us"]-start>=1000000:
                 out.flush()
                 mode={0:"handheld",1:"docked",-1:"Mac test"}.get(row["docked"],"?")
-                if test in ("stills","grid","fleet","tour","enduro"):
+                if test in ("stills","grid","fleet","tour","enduro","climate"):
                     print(f"{mode}   image comparison   lap {row['lap_ms']/1000:6.3f}s",flush=True)
                     state.clear()
                     continue
@@ -233,7 +249,7 @@ def read_stream(stream,folder,test):
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
+    expected={"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
               "suite":[1,2,3,4], "drive":[1,2,3,4], "auto":[1,2,3,4,5], "laps":[1,2], "save":[1,2], "preview":[1]}
     if marks!=expected[test]:
         raise ValueError(f"Incomplete test. Markers received in passes {marks}")
@@ -254,12 +270,17 @@ def read_stream(stream,folder,test):
             f.write("model,key,steps\n")
             for i,(name,steps) in sorted(fleet.items()): f.write(f"{i},{name},{steps}\n")
         print(f"All {len(fleet)} models selected and driven.")
+    if test=="climate":
+        if len(weather)!=len(forecasts):raise ValueError("Missing weather scenarios")
+        with (folder/"weather.csv").open("x") as results:
+            results.write("sample,sky,period,local_min,lamps,tyre,rain_milli,film_milli,night_milli,elapsed_ms,ticks\n")
+            for item in weather:results.write(",".join(map(str,item))+"\n")
     if test=="enduro":
         if len(stops)!=8: raise ValueError("Incomplete pit stop records")
         with (folder/"stops.csv").open("x") as results:
             results.write("driver,stops,missed_stops\n")
             for item in stops: results.write(",".join(map(str,item))+"\n")
-    if test in ("race","grid","quality","enduro"):
+    if test in ("race","grid","quality","enduro","wet"):
         places=sorted(classification,key=lambda r:r[2])
         if [r[2] for r in places]!=list(range(1,9)) or any(a[5]>b[5] for a,b in zip(places,places[1:])):
             raise ValueError("Unclassified or inconsistent race results")
@@ -267,7 +288,7 @@ def read_stream(stream,folder,test):
             results.write("driver,model,rank,laps,penalty_ms,total_ms\n")
             for item in places: results.write(",".join(map(str,item))+"\n")
         print("Classified all eight cars. Player P%d, %.3f s."%(classification[0][2],classification[0][5]/1000))
-    if test in ("stills","grid","fleet","tour","enduro") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
+    if test in ("stills","grid","fleet","tour","enduro","climate") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
     if test=="preview" and not pictures: raise ValueError("No preview frames received")
     print(f"Completed {count} frames, {pictures} previews. {path}",flush=True)
     return path
@@ -314,6 +335,9 @@ def run(address, test, rebuild=False, timeout=540):
     if test=="fleet":
         (folder/"report.txt").write_text("All models selected and entered a driving session. Exclude from timing.\n")
         return folder
+    if test=="climate":
+        (folder/"report.txt").write_text("7 forecasts, 6 times of day, 10 blocking pictures. Exclude from timing.\n")
+        return folder
     if test=="enduro":
         (folder/"report.txt").write_text("4 laps, 8 classified, all mandatory stops completed. Four blocking HUD images. Exclude from timing.\n")
         return folder
@@ -325,7 +349,7 @@ def run(address, test, rebuild=False, timeout=540):
         (folder/"report.txt").write_text("12 pre-HUD renders from 3 poses. Blocking readback. Exclude from timing.\n")
         return folder
     analysis=[sys.executable,str(ROOT/"Switch/tools/trace.py"),str(log),"--summary",str(folder/"summary.csv")]
-    if test in ("profile","power","aa","drive","auto","race","quality"):
+    if test in ("profile","power","aa","drive","auto","race","quality","wet"):
         analysis.extend(["--perfetto",str(folder/"timeline.json")])
     report=subprocess.check_output(analysis,text=True)
     (folder/"report.txt").write_text(report)
@@ -337,7 +361,7 @@ if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("ip",type=private,help="Sphaira IPv4. Only the supplied device is addressed.")
     cli.add_argument("--test",choices=TESTS,default="laps",
-                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing. auto = fixed 540p, adaptive, fixed 720p, adaptive, restored power 540p. race = timed one-lap sprint including classification. grid = same sprint with five images, no timing. fleet = select and drive each model briefly. quality = sprint with 2x MSAA. tour = run each layout for five seconds, then return to TC. enduro = 4 laps with all 8 cars, mandatory pit stops and four images. No video.")
+                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing. auto = fixed 540p, adaptive, fixed 720p, adaptive, restored power 540p. race = timed one-lap sprint including classification. grid = same sprint with five images, no timing. fleet = select and drive each model briefly. quality = sprint with 2x MSAA. tour = run each layout for five seconds, then return to TC. enduro = 4 laps with all 8 cars, mandatory pit stops and four images. climate = daylight, rain, night and return to noon. wet = timed storm race at night. No video.")
     builds=cli.add_mutually_exclusive_group()
     builds.add_argument("--build",action="store_const",const="full",help="full build before sending")
     builds.add_argument("--fast",dest="build",action="store_const",const="fast",help="reuse verified assets and AOT if unchanged")

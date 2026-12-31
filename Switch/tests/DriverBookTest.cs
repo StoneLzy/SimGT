@@ -46,6 +46,50 @@ internal static class DriverBookTest
         Check(!demo.Run.player.manualTyres&&demo.Run.player.service==Service.None,"Changed AI strategy");
         Console.WriteLine("Pit service OK. Stock, booking, cancel, last lap, skip / stop filling, EV charge and demo.");
     }
+    static unsafe void Conditions(Road road,int id){
+        var profile=new DriverBook(id);
+        float* state=stackalloc float[Weekend.Size];
+        float expected=40;
+        foreach(var sky in Weather.Options)foreach(DayPart time in Enum.GetValues<DayPart>()){
+            profile.Begin(id,0,sky,time);
+            int tyre=profile.StartingTyre(sky);
+            Check((profile.Tyres&(1<<tyre))!=0,"Automatic tyre outside stock");
+            var options=new WeekendPlan{sky=sky,period=time};
+            var weekend=new Weekend(road,id,false,0,1,profile.Tune,profile.Tyres,options,tyre:tyre);
+            var e=weekend.Run.player;
+            Check(weekend.Run.sky==sky && weekend.Run.period==time && (int)e.car.tyre==tyre,"Sky / tyres");
+            weekend.Update(1,.1f,default);
+            weekend.Write(state);
+            float* w=state+Weekend.Climate;
+            Check(w[0]==(int)sky && w[1]==(int)time && (w[3]>0)==weekend.Run.LightsAt(e),"Desk weather flags");
+            if(w[31]>0){
+                for(int i=0;i<32;i++)Check(float.IsFinite(w[i]),"Nonfinite climate");
+                Check(MathF.Abs(w[4]*w[4]+w[5]*w[5]+w[6]*w[6]-1)<.0001f && w[12]>0,"Invalid light");
+            }
+            if(sky==Sky.Rain||sky==Sky.Storm)Check(e.car.tyre==Tyre.Rain && e.car.rain>.85f,"Wet start");
+            if(time==DayPart.Cycle){
+                weekend.Run.ticks=240*480-1;weekend.Run.StepOnce(default);
+                weekend.Write(state);
+                Check(w[7]>.9f && w[3]==1 && w[2]>21,"Running clock at night");
+                weekend.Run.ticks=240*720-1;weekend.Run.StepOnce(default);
+                weekend.Write(state);
+                Check(MathF.Abs(w[2]-Weather.Hour(time))<.001f,"Day length");
+            }
+            e.completed=1;e.lastEligible=true;e.last=++expected;e.previous=Invalid.None;
+            profile.Observe(weekend.Run);
+        }
+        profile.Checkpoint();
+        profile=new DriverBook(id);
+        expected=40;
+        foreach(var sky in Weather.Options)foreach(DayPart time in Enum.GetValues<DayPart>()){
+            profile.Begin(id,0,sky,time);
+            Check(profile.Best(id)==++expected,"Weather records collided");
+        }
+        profile.Begin(id,0,Sky.Sunset);
+        Check(profile.Best(id)==44,"Legacy dusk key");
+        Check(profile.Tune.tyre==1 && profile.Balance==175000,"Weather touched garage");
+        Console.WriteLine("Weather OK. All 42 starting conditions, wet inventory, sun direction, cycle, legacy dusk and reloaded records.");
+    }
     internal static int CheckBook(Road road,int id){
         string dir=Environment.GetEnvironmentVariable("NX_DRIVER_DIR");
         Check(!string.IsNullOrWhiteSpace(dir)&&!Directory.Exists(dir),"Requires a fresh temporary path");
@@ -148,6 +192,8 @@ internal static class DriverBookTest
             recovered.Begin(model,venue);
             Check(recovered.Best(model)==100+model*Tracks.Count+venue,"Track records collided");
         }
+        File.Delete(a);File.Delete(b);
+        Conditions(road,id);
         File.Delete(a);File.Delete(b);
         Check(DriverBook.Probe(id,road),"Tuned grid / inventory probe");
         Console.WriteLine("Workshop OK: loan, duplicate VIN, stock, undo, rollback and tuned grid");

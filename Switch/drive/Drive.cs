@@ -22,7 +22,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern void drive_close(int error);
     [DllImport(Native)] static extern long drive_ns();
 
-    static byte[] Data(string name)
+    internal static byte[] Data(string name)
     {
         using var stream = typeof(Drive).Assembly.GetManifestResourceStream(name);
         byte[] data = new byte[checked((int)stream.Length)];
@@ -125,16 +125,19 @@ internal static unsafe class Drive
 #endif
             if(book!=null)id=book.Selected;
             RegisterCars(id);
+            WeatherView.Upload();
             book?.Register();
             using var sound = new DriveAudio(id,Data);
             WorkshopMenu workshop=null;
             var game=new Weekend(road,id,false,tune:book?.Tune,stock:book?.Tyres??0);
             var run=game.Run;
             float* pose=stackalloc float[Weekend.Size];
-            float* axes=stackalloc float[32];
+            float* axes=stackalloc float[35];
 #if !SWITCH_NX
             bool trace = Environment.GetEnvironmentVariable("NX_INPUT_TEST") != null;
             bool pitTest=Environment.GetEnvironmentVariable("NX_PIT_TEST")!=null;
+            bool weatherTest=Environment.GetEnvironmentVariable("NX_SKY_TEST")!=null;
+            if(weatherTest)for(int i=0;i<Tracks.Count;i++)WeatherView.Prepare(i,Sky.Storm,DayPart.Night);
             bool weekend=Environment.GetEnvironmentVariable("NX_WEEKEND_TEST")!=null;
             bool tuning=Environment.GetEnvironmentVariable("NX_TUNE_TEST")!=null;
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
@@ -172,16 +175,22 @@ internal static unsafe class Drive
                     id=(int)axes[8];
                     int target=(int)axes[11];
                     if(target!=course){course=target;road=Course(target);}
-                    if(action==2)book?.Begin(id,course);
+                    Sky sky=Weather.Options[(int)axes[32]];
+                    var period=(DayPart)(int)axes[33];
+                    bool automaticWet=axes[34]>0;
+                    WeatherView.Prepare(course,sky,period);
+                    if(action==2)book?.Begin(id,course,sky,period);
                     var active=book?.Selected==id&&axes[9]>=0?book:null;
                     var plan=new WeekendPlan{
-                        course=course,grid=(int)axes[12],level=(int)axes[13],startPosition=(int)axes[14],
+                        course=course,sky=sky,period=period,grid=(int)axes[12],level=(int)axes[13],startPosition=(int)axes[14],
                         startMode=(int)axes[15],noContact=axes[16]>0,freeFly=axes[17]>0,freeConsumption=axes[18]>0
                     };
                     var assists=new Assists{automatic=axes[19]>0,abs=axes[20]>0,tc=(int)axes[21],
                         stability=(int)axes[22],steer=(int)axes[23],corner=(int)axes[24],slowing=(int)axes[25]};
+                    int tyre=(int)axes[27];
+                    if(tyre<0 && automaticWet && active!=null)tyre=active.StartingTyre(sky);
                     game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7],active?.Tune,active?.Tyres??0,plan,
-                                     assists,(int)axes[26],(int)axes[27]);
+                                     assists,(int)axes[26],tyre,automaticWet);
                     run=game.Run;
                 }
                 if(axes[28]>0 || axes[29]>0)game.Service(axes[28]>0,axes[29]>0);
@@ -199,6 +208,7 @@ internal static unsafe class Drive
                 pose[35] = (drive_ns()-audioStart)*1e-3f;
                 drive_frame(pose);
 #if !SWITCH_NX
+                if(weatherTest)Console.WriteLine($"sky {++frame} {run.sky} {run.period} {run.player.car.tyre} {run.suggestWet} {book.Tune.tyre} {book.Paint} {book.Balance}");
                 if(pitTest){
                     var e=run.player;
                     var car=e.car;

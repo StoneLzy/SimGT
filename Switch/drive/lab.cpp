@@ -34,7 +34,7 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
-    if (test==live::Fleet || test==live::Tour) {
+    if (test==live::Climate || test==live::Fleet || test==live::Tour) {
         if (!marked) {trace::mark();marked=true;}
         return;
     }
@@ -53,7 +53,10 @@ void Bench::sample(const float *p) {
             captureResult=f.movie;
         }
     }
-    advance=race() ? p[grid::state]==grid::Results : p[13]>=1;
+    // If the player is the last finisher, all ranks are already available
+    // on the crossing tick. Always send a zero-step classified frame so a
+    // complete lap remains distinguishable from a truncated stream.
+    advance=race() ? p[grid::state]==grid::Results && !f.steps : p[13]>=1;
     if (race() && advance) live::classification(p);
 }
 
@@ -115,6 +118,8 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-grid")) return Grid;
     if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
     if (arg && !strcmp(arg,"sg-tour")) return Tour;
+    if (arg && !strcmp(arg,"sg-climate")) return Climate;
+    if (arg && !strcmp(arg,"sg-wet")) return Wet;
     if (arg && !strcmp(arg,"sg-enduro")) return Enduro;
     if (arg && !strcmp(arg,"sg-quality")) return Quality;
     return Off;
@@ -260,6 +265,16 @@ void vehicle(int id,const char *key,int ticks) {
     if (n>0 && size_t(n)<sizeof line) append(line,size_t(n));
 }
 
+void climate(int row,const float *p){
+    const float *w=p+grid::weather;
+    if(!connected())return;
+    char line[192];
+    int n=snprintf(line,sizeof line,"@sky %d %d %d %d %d %d %d %d %d %d %d\n",
+        row,int(w[0]),int(w[1]),int(w[2]*60+.001f),int(w[3]),int(p[grid::pit+7]),
+        w[31]?int(w[25]*1000):0,w[31]?int(w[26]*1000):0,w[31]?int(w[7]*1000):0,
+        int(p[30]*1000),int(p[grid::track+6]));
+    if(n>0 && size_t(n)<sizeof line)append(line,size_t(n));
+}
 void classification(const float *p) {
     if (!connected()) return;
     for (int i=0;i<int(p[grid::count]);++i) {
