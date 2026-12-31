@@ -111,28 +111,11 @@ def sky():
         return np.rint(np.concatenate((rgb/(12*m),m),axis=2)*255).astype("u1").tobytes()
 
 
-def sound():
-    data=bytearray()
-    with (ASSETS/"Audio/Trackside.bytes").open("rb") as f:
-        magic,n,count=struct.unpack("<4sII",f.read(12))
-        if magic!=b"TRS4" or n!=8192: raise ValueError("unknown audio format")
-        takes={}
-        for i in range(count):
-            events,rows,period,length=f.read(4)
-            name=f.read(length).decode("ascii")
-            pcm=f.read(rows*n*2)
-            if name in ("Skyline","SkylineIdle","LexusOff"):
-                takes[name]=struct.pack("<III",events,rows,period)+pcm
-        for key in ("Skyline","SkylineIdle","LexusOff"):
-            data+=takes[key]
-    return data
-
-
 def pack(target):
     compressor=zstd.ZstdCompressor(level=4,write_checksum=True)
     sizes=collections.Counter()
     with open(target,"wb") as f:
-        f.write(b"NXTC"+struct.pack("<IIII",2,0,0,0))
+        f.write(b"NXTC"+struct.pack("<IIII",3,0,0,0))
         total=count=0
         def block(t,id,data):
             nonlocal total,count
@@ -149,7 +132,6 @@ def pack(target):
                 # Texture array uses one normalized UV domain for every slice.
                 block(2,index,tex.convert("RGBA").resize((1024,1024),Image.Resampling.LANCZOS)
                       .transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
-        block(3,0,sound())
         with (ASSETS/"Courses/TC.bytes").open("rb") as road:
             countMeters=struct.unpack("<8I",road.read(32))[1]
             route=np.frombuffer(road.read(countMeters*60),"<f4").reshape(-1,15)

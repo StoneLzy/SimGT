@@ -33,7 +33,5 @@ void shutdownDisplay();
 void reportFailure(const char *msg);
 bool beforeStart();
 void loadingPresent();
-void advanceSound(float rpm, float gas, float speed, float skid);
-void setSamples(const uint8_t* bytes, size_t size);
-void stopSound();
+void sampleSound();
 extern "C" int64_t drive_ns();

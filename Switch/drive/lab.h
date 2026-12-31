@@ -17,6 +17,7 @@ struct Bench {
     int test=0,pass=0,requested=0;
     bool done=false, marked=false, advance=false, saved=false;
     int captureResult=-1;
+    int64_t nextActivity=0;
     struct Summary {
         int frames=0, peak=0;
         int64_t total=0,triangleTotal=0;
@@ -27,7 +28,7 @@ struct Bench {
     bool capturePair() const {
         return test==live::Capture || (test==live::Suite && pass>2) || (test==live::Profile && pass>4);
     }
-    bool candidate() const {return test==live::Profile && pass!=1 && pass!=4;}
+    bool candidate() const {return test!=live::Profile || (pass!=1 && pass!=4);}
     int targetHeight() const {
         if (test==live::Profile) return pass==3 || pass==4 ? 720 : 540;
         return test==live::Laps || test==live::Suite ? (pass==2?720:540) : resolution;

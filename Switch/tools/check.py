@@ -44,12 +44,15 @@ def check_managed(romfs, mid):
     symbols = (packed.parent / f"build/SimGT-NX-{mid}.lst").read_text()
     required = ["SimGT_Session_StepOnce", "SimGT_Vehicle_Tick", "mono_aot_module_SimGTNX_info"]
     if mid == "Drive":
-        required.extend(["Drive_Main", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
+        for item in ("Orders", "Trackside"):
+            check((root / f"Assets/Resources/Audio/{item}.bytes").read_bytes() in files["SimGTNX.dll"], item)
+        required.extend(["drive_audio_open", "drive_audio_wait", "drive_audio_submit", "drive_audio_close",
+                         "audoutWaitPlayFinish", "appletReportUserIsActive", "SimGT_MotorDSP_Process", "Drive_Main", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
                          "nxlinkConnectToHost", "appletRequestFlushGamePlayingMovieForDebug",
                          "clkrstGetClockRate", "glad_glGetQueryObjectui64v",
                          "FrameSampler_Capture", "FrameSampler_Sample", "ChaseResponse_Offset",
                          "glad_glDrawElementsBaseVertex", "ZSTD_decompressDCtx"])
-        check(files["tsukuba.pack"].startswith(b"NXTC"+struct.pack("<I",2)), "unexpected circuit version")
+        check(files["tsukuba.pack"].startswith(b"NXTC"+struct.pack("<I",3)), "unexpected circuit version")
         check(b"force_full_application = true" in files["aot_config.ini"], "launch mode")
     else:
         required.extend(["nx_poll", "nx_ticks", "nx_frequency", "nx_result", "nx_error", "Physics_Main"])

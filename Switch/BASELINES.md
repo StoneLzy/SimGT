@@ -207,3 +207,12 @@ AI 视频第 3.73–3.90 秒，外尾灯中点的横向位置在约 687 和 679 
 2026-12-31 记录用户反馈。性能回归与开发并行。以 60 Hz 为例，每次刷新约 16.67 ms，接近 16.7 和 33.3 ms 的帧交替会影响观感。实机 CSV 测的是主循环间隔，不能代替显示器逐帧呈现时间。用同车、同路线、同机位比较每项代价，内容齐备后再定最终帧率与画质档位。[Unity 的目标设备性能测试建议](https://unity.com/how-to/best-practices-for-profiling-game-performance) · [帧节奏示意，适用于理解长短帧](https://developer.android.com/games/sdk/frame-pacing)
 
 当前[合成着色器](drive/shaders.h)在高反差处混入四邻域均值，最细的栅栏和标线仍可能闪烁。评估真正的边缘抗锯齿时先独立处理场景，HUD 始终在合成后以 720p 绘制。固定跟车画面，分别比较轮廓锯齿、远景细线、运动闪烁和拖影，配套测量 GPU 增量与 P99。优先保证输入和音频稳定，未指定强制算法。[AMD FSR 1](https://gpuopen.com/fidelityfx-superresolution/) 需要已抗锯齿的输入。[FSR 2](https://gpuopen.com/fidelityfx-superresolution-2/) 有时域抗锯齿，需要颜色、深度和运动矢量。当前没有运动矢量输出。未找到可用于一代 Switch 自制环境的公开 NSSR 接口。
+
+### 0.2.4 独立混音与实机回归
+
+2026-12-31 15:47，掌机，NRO SHA-256 为 `70cfa6414e7cf080e493b7474743bc98ea775674110914fbd1b8e21ef68a5aa6`。[六圈数据](tests/handheld-0.2.4.csv) · [保存窗口](tests/save-0.2.4.csv) · [音频线程](drive/DriveAudio.cs) · [设备缓冲](drive/audio.cpp) · [libnx audout](https://switchbrew.github.io/libnx/audout_8h.html)
+
+- 旧版推进发动机循环时以每转计算，项目的 [PowerVoice](../Assets/Scripts/Simulation/PowerVoice.cs) 以两转计算。现复用桌面端 MotorDSP、Orders 和 Trackside，独立线程每块合成 480 帧，48 kHz 双声道，设备有四个 10 ms 缓冲。无音乐。新 NRO 为 120,028,844 字节。
+- Mac 离线固定 R34 满油门从 2,200 升到 7,000 rpm，再单独维持 6,000 rpm。稳态最后两秒的主峰由 600 Hz 回到 300 Hz，与直六四冲程的点火频率一致。本机 Builds/NX/0.2.4 下的两段同响度 WAV 只含前七秒加速。未做主机扬声器听感验收。
+- 新版 A/B 分别为 540p 50.63 / 53.17 FPS 和 720p 37.10 / 41.03 FPS。B 组 540p 两次均为 53.17 FPS。计时圈没有新增 GC0。正常驾驶采用 B。Mac 收到 21,808 个连续帧，Perfetto 复核 21,800 个 GPU 计时，AI 重放里程与圈表最大差异为 1 dm、1 ms。前台活动报告 23 次全部成功。记录目录为 Builds/NX/live/20261231-154725-537885。
+- 最后一次采样累计 45,433 个音频块。audio_gap_us、audio_mix_us 是每段呈现间隔内最大的提交间隔和混音时长，audio_empty 统计发现在设备释放缓冲后队列为空的次数。全程未观测到空队列，不能排除其他时刻或系统混音阶段的变化。保存时连续 16 帧超过 40 ms，合计 1.85 秒，8.65 FPS。只将它用于保存时的图形性能测量，不从录像音量判断断音或解释正常加速听感。

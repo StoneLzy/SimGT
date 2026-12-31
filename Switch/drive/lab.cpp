@@ -30,7 +30,6 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
-    f.variant=candidate();
     if (f.lap>=(capturePair()?53300:24000) && !marked) {
         marked=true;
         trace::mark();

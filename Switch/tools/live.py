@@ -21,7 +21,8 @@ FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,sw
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
           "variant,setup_us,sky_us,track_us,car_us,resolve_us,hud_us,probe_us,gpu_frame,gpu_us,"
-          "cpu_khz,gpu_khz,emc_khz,clock_age_ms")
+          "cpu_khz,gpu_khz,emc_khz,clock_age_ms,"
+          "audio_blocks,audio_mix_us,audio_gap_us,audio_empty,activity_rc")
 PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 
 
@@ -160,6 +161,7 @@ def run(address, test, rebuild=False, timeout=540):
     report=subprocess.check_output(analysis,text=True)
     (folder/"report.txt").write_text(report)
     print(report,end="")
+    return folder
 
 
 if __name__=="__main__":

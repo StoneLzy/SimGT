@@ -45,6 +45,7 @@ int64_t begin() {
     current={};
     current.start=now;
     current.movie=-1;
+    current.activity=-1;
     current.tailX=-1;
     current.dock=-1;
     current.gpuFrame=current.gpuUs=-1;
@@ -79,16 +80,18 @@ float sinceMark() {return (current.start-lastMark)*1e-9f;}
 const char header[]="frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
     "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,docked,"
     "capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,variant,setup_us,sky_us,track_us,car_us,"
-    "resolve_us,hud_us,probe_us,gpu_frame,gpu_us,cpu_khz,gpu_khz,emc_khz,clock_age_ms\n";
+    "resolve_us,hud_us,probe_us,gpu_frame,gpu_us,cpu_khz,gpu_khz,emc_khz,clock_age_ms,"
+    "audio_blocks,audio_mix_us,audio_gap_us,audio_empty,activity_rc\n";
 
 int format(char *out,size_t bytes,unsigned i,const Frame &r) {
     return snprintf(out,bytes,"%u,%lld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
-        ",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+        ",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
         i,(long long)(r.start/1000),r.elapsed,r.cpu,r.input,r.sim,r.draw,r.audio,r.swap,r.steps,
         r.mode,r.view,r.height,r.lap,r.meters,r.calls,r.tris,r.mark,r.message,r.gc,r.usedKiB,
         r.scenario,r.pass,r.dock,r.movie,r.movieUs,r.tailX,r.clockMs,r.streamUs,
         r.variant,r.setupUs,r.skyUs,r.trackUs,r.carUs,r.resolveUs,r.hudUs,
-        r.probeUs,r.gpuFrame,r.gpuUs,r.cpuKHz,r.gpuKHz,r.emcKHz,r.clockAgeMs);
+        r.probeUs,r.gpuFrame,r.gpuUs,r.cpuKHz,r.gpuKHz,r.emcKHz,r.clockAgeMs,
+        r.audioBlocks,r.audioMix,r.audioGap,r.audioEmpty,r.activity);
 }
 
 bool save() {

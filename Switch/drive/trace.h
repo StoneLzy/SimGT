@@ -8,6 +8,7 @@ struct Frame {
     int mode, view, height, lap, meters, calls, tris, mark, message, gc, usedKiB;
     int scenario, pass, dock, movie, movieUs, tailX, clockMs, streamUs;
     int variant, setupUs, skyUs, trackUs, carUs, resolveUs, hudUs;
+    int audioBlocks, audioMix, audioGap, audioEmpty, activity;
     int probeUs, gpuFrame, gpuUs, cpuKHz, gpuKHz, emcKHz, clockAgeMs;
 };
 extern const char header[];

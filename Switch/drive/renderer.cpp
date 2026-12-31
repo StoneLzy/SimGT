@@ -38,7 +38,7 @@ struct Mesh {
     float radius;
     size_t firstBox;
 };
-constexpr int chunkIndices=512*3; // NXTC v2, consecutive indices in the original order.
+constexpr int chunkIndices=512*3; // NXTC v3, consecutive indices in the original order.
 struct Box {vec3 center,half;};
 vector<Box> boxes;
 struct TrackDraws {
@@ -412,8 +412,7 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
         glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,key,1024,1024,1,GL_RGBA,GL_UNSIGNED_BYTE,data);
         if (key==6) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-    } else if (type==3) setSamples(data,size);
-    else if (type==4 && size && size%sizeof(vec2)==0){
+    } else if (type==4 && size && size%sizeof(vec2)==0){
         route.resize(size/sizeof(vec2));memcpy(route.data(),data,size);
     } else if (type==5 && size>=32 && key<=11){
         struct Section {uint32_t vertices,indices;vec3 lo,hi;} h;
@@ -451,7 +450,7 @@ bool load(){
     setvbuf(fp.get(),io.data(),_IOFBF,io.size());
     uint32_t hdr[5];
     if (fread(hdr,1,sizeof hdr,fp.get())!=sizeof hdr || memcmp(hdr,"NXTC",4) ||
-        hdr[1]!=2 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>96*1024*1024) return fail("Unexpected NXTC header");
+        hdr[1]!=3 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>96*1024*1024) return fail("Unexpected NXTC header");
     capacity=hdr[4];
     geometryInit();
     vector<uint8_t> raw,packed;
@@ -473,7 +472,7 @@ bool load(){
         decoded+=size;
         if (drive_ns()>=next && atlas) {
             if (!beforeStart()) return false;
-            hud::loading(.86f*decoded/hdr[3],type<=2?"SKY & SURFACES":type<5?"ENGINE & CIRCUIT":key<10?"SKYLINE GT-R":"TRACK GEOMETRY");
+            hud::loading(.86f*decoded/hdr[3],type<=2?"SKY & SURFACES":type<5?"CIRCUIT":key<10?"SKYLINE GT-R":"TRACK GEOMETRY");
             next=drive_ns()+65000000;
         }
     }
@@ -521,7 +520,7 @@ float frameDt=0;
 int64_t last=0;
 void render(const float *p) {
     const bool measure=bench.active();
-    const bool candidate=measure && bench.candidate();
+    const bool candidate=!measure || bench.candidate();
     auto &timing=trace::current;
     int64_t then=measure?drive_ns():0;
     auto stage=[&](int &field) {
@@ -743,6 +742,15 @@ extern "C" int drive_input(float *axes) {
         bench={};
         paused=false;
     }
+#ifdef __SWITCH__
+    // Refresh the idle countdown only during a finite foreground benchmark.
+    // No button events, persistent power changes, or keep-awake on results.
+    if (bench.test && !bench.done && now>=bench.nextActivity &&
+        appletGetFocusState()==AppletFocusState_InFocus) {
+        trace::current.activity=int(appletReportUserIsActive());
+        bench.nextActivity=now+20000000000LL;
+    }
+#endif
     if (bench.advance) {
         bench.advance=false;
         if (bench.pass==bench.passes()) {
@@ -764,6 +772,7 @@ extern "C" int drive_input(float *axes) {
             mode=2;camera=0;paused=false;profile=true;paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
+            axes[5]=1;
             trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;
             return 3;
         }
@@ -796,6 +805,7 @@ extern "C" int drive_input(float *axes) {
     // Reset before displaying the new mode, without integrating menu time.
     if (action==2 || action==3) {last=0;stats={};dt=0;}
     frameDt=dt;
+    axes[5]=mode && !paused ? 1.f : 0.f;
     axes[0]=dt;axes[1]=in.steer;axes[2]=in.gas;axes[3]=in.brake;axes[4]=in.handbrake?1:0;
     trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs-trace::current.probeUs;
     return action;
@@ -803,6 +813,7 @@ extern "C" int drive_input(float *axes) {
 
 extern "C" void drive_frame(float *p) {
     auto &r=trace::current;
+    r.variant=bench.active() ? bench.candidate() : 1;
     r.mode=paused?-mode:mode; r.view=camera; r.height=height; r.gc=int(p[34]);
     r.steps=int(p[29]); r.sim=int(p[28]*1000); r.lap=int(p[11]*1000); r.meters=int(p[26]*10);
     r.clockMs=int(p[30]*1000);
@@ -814,9 +825,9 @@ extern "C" void drive_frame(float *p) {
     probes::endDraw();
     const int64_t drawn=drive_ns();
     r.draw=trace::micros(drawn-before); r.calls=batches; r.tris=triangles;
-    advanceSound(mode && !paused?p[7]:0,p[9],p[6],p[27]);
+    sampleSound();
     const int64_t mixed=drive_ns();
-    r.audio=trace::micros(mixed-drawn);
+    r.audio=int(p[35])+trace::micros(mixed-drawn);
     if (bench.active() && bench.test==live::Preview) live::preview(output);
     int64_t ready=drive_ns();
     r.streamUs+=trace::micros(ready-mixed);
@@ -829,7 +840,6 @@ extern "C" void drive_frame(float *p) {
 }
 
 extern "C" void drive_close(int error){
-    stopSound();
     if (opened) {
         probes::stop();
         live::closeSession();

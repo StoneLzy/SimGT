@@ -45,10 +45,11 @@ internal static unsafe class Drive
             if (replay != null) return MotionTest.Replay(replay, NewSession);
             if (test) return MotionTest.Check(NewSession(true));
 #endif
+            using var sound = new DriveAudio(id,Data);
             var run = NewSession(false);
             var sampler = new FrameSampler();
             sampler.Capture(run.player,true);
-            float* pose = stackalloc float[FrameSampler.Count+1];
+            float* pose = stackalloc float[FrameSampler.Count+2];
             float* axes = stackalloc float[8];
             double carry = 0;
             bool demo = false;
@@ -93,6 +94,9 @@ internal static unsafe class Drive
                 pose[29] = steps;
                 pose[30] = run.time;
                 pose[34] = GC.CollectionCount(0);
+                long audioStart = drive_ns();
+                sound.Update(run.player.car,axes[5]>0,action>=2);
+                pose[35] = (drive_ns()-audioStart)*1e-3f;
                 drive_frame(pose);
 #if !SWITCH_NX
                 if (action >= 2 || steps > 0 && run.ticks % 2400 == 0)

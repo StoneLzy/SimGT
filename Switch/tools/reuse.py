@@ -19,6 +19,7 @@ def inputs():
     yield from (ASSETS/"Style"/(face+".ttf") for face in ("Barlow-SemiBold", "BarlowCondensed-BoldItalic"))
     yield ASSETS/"Courses/TC.bytes"
     yield ASSETS/"Audio/Trackside.bytes"
+    yield ASSETS/"Audio/Orders.bytes"
     yield ASSETS/"Radiance/kloofendal_48d_partly_cloudy_puresky.hdr"
     for directory in ("sdk", "runtime"):
         yield from sorted(p for p in (ROOT/".work/nx"/directory).rglob("*") if p.is_file())
