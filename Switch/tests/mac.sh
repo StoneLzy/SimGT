@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+sdk=/Applications/Unity/Hub/Editor/6000.6.0f1/Unity.app/Contents/Resources/Scripting/DotNetSdk
+if [[ -x $sdk/dotnet ]]; then export PATH="$sdk:$PATH"; fi
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+dir="$PWD/.work/nx/mac"
+py=${NX_PYTHON:-.work/venv/bin/python}
+mkdir -p "$dir/include"
+if [[ ! -f "$dir/include/glm/glm.hpp" ]]; then
+    docker run --rm --network none --pull never --platform linux/arm64 -v "$dir/include:/sdk" \
+        "$(cat "${NX_DEV_ROOT:-../Switch_Games_Devs}/scripts/image")" \
+        cp -R /opt/devkitpro/portlibs/switch/include/glm /sdk/
+fi
+"$py" Switch/tools/pack.py "$dir/tsukuba.pack"
+dotnet build Switch/drive/Drive.csproj -c Release -p:NX=false -o "$dir"
+clang++ -std=c++17 -O2 -dynamiclib -Wall -I"$dir/include" -I/opt/homebrew/include -L/opt/homebrew/lib \
+    -lzstd -framework OpenGL -framework CoreFoundation -framework CoreGraphics -framework ImageIO \
+    Switch/drive/{renderer,platform,audio}.cpp -o "$dir/libsimdrive.dylib"
+"$py" Switch/tests/smoke.py "$dir"

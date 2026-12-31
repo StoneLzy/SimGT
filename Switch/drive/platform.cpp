@@ -1,0 +1,153 @@
+#include "platform.h"
+#ifdef __SWITCH__
+static EGLDisplay display;
+static EGLContext context;
+static EGLSurface surface;
+static PadState pad;
+extern "C" int64_t drive_ns() {
+    u64 ticks=armGetSystemTick(), hz=armGetSystemTickFreq();
+    return int64_t(ticks/hz)*1000000000LL + int64_t(ticks%hz)*1000000000LL/hz;
+}
+bool startDisplay() {
+    padConfigureInput(1,HidNpadStyleSet_NpadStandard);
+    padInitializeDefault(&pad);
+    appletSetScreenShotPermission(AppletScreenShotPermission_Enable);
+    if (appletGetAppletType()!=AppletType_Application && appletGetAppletType()!=AppletType_SystemApplication) {
+        reportFailure("Application mode required. Hold R while opening a game.");
+        return false;
+    }
+    display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (!display || !eglInitialize(display,nullptr,nullptr) || !eglBindAPI(EGL_OPENGL_API)) return false;
+    EGLint cfg[] = {EGL_RENDERABLE_TYPE,EGL_OPENGL_BIT,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,
+                    EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE};
+    EGLConfig config;
+    EGLint n=0;
+    if (!eglChooseConfig(display,cfg,&config,1,&n) || n<1) return false;
+    NWindow *win=nwindowGetDefault();
+    nwindowSetDimensions(win,1280,720);
+    surface=eglCreateWindowSurface(display,config,win,nullptr);
+    if (!surface) return false;
+    EGLint attr[]={EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR,EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT_KHR,
+                   EGL_CONTEXT_MAJOR_VERSION_KHR,4,EGL_CONTEXT_MINOR_VERSION_KHR,3,EGL_NONE};
+    context=eglCreateContext(display,config,EGL_NO_CONTEXT,attr);
+    if (!context || !eglMakeCurrent(display,surface,surface,context)) return false;
+    eglSwapInterval(display,1);
+    return gladLoadGL()!=0;
+}
+void shutdownDisplay() {
+    if (!display) return;
+    eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+    if (context) eglDestroyContext(display,context);
+    if (surface) eglDestroySurface(display,surface);
+    eglTerminate(display);
+    display=EGL_NO_DISPLAY;
+}
+void reportFailure(const char *msg) {
+    ErrorApplicationConfig c;
+    if (R_SUCCEEDED(errorApplicationCreate(&c,"SimGT NX could not start.",msg))) errorApplicationShow(&c);
+}
+void present() { eglSwapBuffers(display,surface); }
+void loadingPresent() { present(); }
+bool beforeStart() {
+    if (!appletMainLoop()) return false;
+    padUpdate(&pad);
+    return !(padGetButtonsDown(&pad) & HidNpadButton_Plus);
+}
+static float axis(int v) {
+    return copysignf(fminf(1.f,fmaxf(0.f,(fabsf(float(v))-3300.f)/29467.f)),float(v));
+}
+bool poll(Input &s) {
+    if (!beforeStart()) return false;
+    const u64 d=padGetButtonsDown(&pad), h=padGetButtons(&pad);
+    s.start=d&HidNpadButton_A; s.demo=d&HidNpadButton_Y; s.back=d&HidNpadButton_B;
+    s.reset=d&HidNpadButton_X; s.camera=d&HidNpadButton_R; s.pause=d&HidNpadButton_Minus;
+    s.stats=d&HidNpadButton_Up; s.quality=d&HidNpadButton_Down; s.spin=d&HidNpadButton_StickR;
+    s.color=d&(HidNpadButton_Left|HidNpadButton_Right);
+    s.handbrake=h&HidNpadButton_L;
+    auto right=padGetStickPos(&pad,1);
+    s.steer=axis(padGetStickPos(&pad,0).x);
+    s.x=axis(right.x); s.y=axis(right.y);
+    s.gas=(h&HidNpadButton_ZR)?1.f:fmaxf(0.f,s.y);
+    s.brake=(h&HidNpadButton_ZL)?1.f:fmaxf(0.f,-s.y);
+    return true;
+}
+#else
+#include <chrono>
+#include <vector>
+#include <CoreGraphics/CoreGraphics.h>
+#include <ImageIO/ImageIO.h>
+static CGLContextObj ctx;
+static GLuint fbo,output;
+static int frame=0;
+extern "C" int64_t drive_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+           std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+bool startDisplay() {
+    CGLPixelFormatAttribute attributes[]={kCGLPFAOpenGLProfile,
+        CGLPixelFormatAttribute(0x4100),kCGLPFAAccelerated,CGLPixelFormatAttribute(0)};
+    CGLPixelFormatObj fmt=nullptr;
+    GLint count=0;
+    if (CGLChoosePixelFormat(attributes,&fmt,&count)!=kCGLNoError || !fmt) return false;
+    CGLError err=CGLCreateContext(fmt,nullptr,&ctx);
+    CGLDestroyPixelFormat(fmt);
+    if (err!=kCGLNoError || CGLSetCurrentContext(ctx)!=kCGLNoError) return false;
+    glGenTextures(1,&output); glBindTexture(GL_TEXTURE_2D,output);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1280,720,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    glGenFramebuffers(1,&fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
+    fprintf(stderr,"CGL %s, %s\n",glGetString(GL_RENDERER),glGetString(GL_VERSION));
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+}
+void shutdownDisplay() {
+    if (!ctx) return;
+    CGLSetCurrentContext(nullptr);
+    CGLDestroyContext(ctx); ctx=nullptr;
+}
+void reportFailure(const char *msg) { fprintf(stderr,"NX startup failed: %s\n",msg); }
+static void snapshot(int id) {
+    std::vector<uint32_t> pixels(1280*720),rgba(pixels.size());
+    glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+    glReadPixels(0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    for (int i=0;i<720;++i) memcpy(&rgba[i*1280],&pixels[(719-i)*1280],1280*4);
+    auto cs=CGColorSpaceCreateDeviceRGB();
+    auto data=CGDataProviderCreateWithData(nullptr,rgba.data(),rgba.size()*4,nullptr);
+    auto image=CGImageCreate(1280,720,8,32,1280*4,cs,kCGImageAlphaNoneSkipLast,data,nullptr,false,kCGRenderingIntentDefault);
+    char path[64];
+    snprintf(path,sizeof(path),"nx-%04d.png",id);
+    auto url=CFURLCreateFromFileSystemRepresentation(nullptr,(const UInt8*)path,strlen(path),false);
+    auto dst=CGImageDestinationCreateWithURL(url,CFSTR("public.png"),1,nullptr);
+    CGImageDestinationAddImage(dst,image,nullptr);
+    if (!CGImageDestinationFinalize(dst)) abort();
+    CFRelease(dst); CFRelease(url); CGImageRelease(image); CGDataProviderRelease(data); CGColorSpaceRelease(cs);
+}
+void present() {
+    if (auto err=glGetError()) {fprintf(stderr,"GL error %x at %d\n",err,frame);abort();}
+    if (frame==1 || frame==3 || frame==5 || frame==60 || frame==150 || frame==350 || frame==800 || frame==1500 || frame==2300)
+        snapshot(frame);
+}
+bool beforeStart() { return true; }
+void loadingPresent() {}
+bool poll(Input &s) {
+    ++frame;
+    if (getenv("NX_INPUT_TEST")) {
+        s.start=frame==3 || frame==340;
+        s.gas=(frame>3 && frame<160)?1.f:0.f;
+        s.steer=(frame>40 && frame<50)?.2f:0.f;
+        s.pause=frame==80 || frame==110 || frame==335;
+        s.brake=(frame>=160 && frame<220)?1.f:0.f;
+        s.reset=frame==240;
+        s.back=frame==360;
+        s.demo=frame==370;
+        return frame<=390;
+    }
+    s.demo=frame==4;
+    s.camera=frame==140 || frame==300 || frame==410;
+    s.stats=frame==320 || frame==390;
+    s.quality=frame==120 || frame==430;
+    if (frame==2) s.color=true;
+    int limit=getenv("NX_FRAMES")?atoi(getenv("NX_FRAMES")):180;
+    return frame<=limit;
+}
+#endif

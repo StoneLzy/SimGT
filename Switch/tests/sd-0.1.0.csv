@@ -1,0 +1,5 @@
+capture,order,pattern,span_mib,request_kib,count,mib_per_s,max_seek_read_ms
+114655,1,sequential,8,4,2048,10.11,6.911
+114655,2,sequential,8,64,128,32.06,5.419
+114655,3,sequential,8,256,32,60.99,6.502
+114655,4,permuted,8,64,128,33.30,3.108

@@ -92,3 +92,5 @@ __pycache__/
 !/Docs/Media/Light/Suzuka-Grid-2.2.png
 !/Docs/Media/Light/Grid-Online-v0.1.0.png
 !/Docs/Media/Light/Nordschleife-v3.0.0.jpg
+!/Switch/m1/Physics.csproj
+!/Switch/drive/Drive.csproj

@@ -1,0 +1,4 @@
+capture,scenario,entries,weather,rate_hz,warmup_ticks,measured_groups,ticks_per_group,mean_ms,p50_ms,p99_ms,max_ms,gt_33_333_ms,gc0,distance_m,km_h
+114733,TC-R34,1,dry,240,240,900,8,1.092,1.153,1.380,4.256,0,0,710.14,96.60
+114733,TC-R34,8,dry,240,240,900,8,9.806,9.668,13.038,13.424,0,0,650.18,48.32
+114733,TC-R34,8,rain,240,240,900,8,10.122,9.911,13.262,14.374,0,0,589.61,64.69

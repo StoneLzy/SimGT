@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>SimGTNX</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants Condition="'$(NX)' == 'true'">$(DefineConstants);SWITCH_NX</DefineConstants>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Physics.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/**/*.cs" />
+    <EmbeddedResource Include="../../Assets/Resources/Courses/TC.bytes" LogicalName="TC" />
+    <EmbeddedResource Include="../../Assets/Resources/Courses/TCDrain.bytes" LogicalName="TCDrain" />
+    <EmbeddedResource Include="../../Assets/Resources/Courses/TCSpace.bytes" LogicalName="TCSpace" />
+  </ItemGroup>
+</Project>

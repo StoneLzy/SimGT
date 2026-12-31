@@ -1,0 +1,591 @@
+#include "platform.h"
+#include "shaders.h"
+#include <zstd.h>
+#include <vector>
+#include <array>
+#include <algorithm>
+#include <string>
+#include <memory>
+#define GLM_FORCE_PURE
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+using namespace glm;
+using std::vector;
+
+namespace {
+
+GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene, depthBuffer;
+GLuint skyProgram, worldProgram, carProgram, depthProgram, resolveProgram, hudProgram;
+GLint output;
+int width=960, height=540, batches=0, triangles=0;
+char failure[1024];
+const vec3 sunlight=normalize(vec3(-.62f,1.f,.37f));
+mat4 lightVP;
+vec3 eye;
+const vec3 paints[]={vec3(.018,.098,.57),vec3(.82,.84,.86),vec3(.56,.012,.014),vec3(.026,.032,.04)};
+int paintIndex=0;
+struct Mesh {
+    size_t offset;
+    int base;
+    int group,count;
+    vec3 center;
+    float radius;
+};
+GLuint geom, storage;
+size_t capacity, cursor;
+vector<Mesh> meshes;
+vector<vec2> route;
+struct Stats {
+    float fps=0,mean=0,peak=0,sim=0;
+    float elapsed=0,high=0,cpu=0;
+    int n=0,position=0,valid=0;
+    float p99=0;
+    std::array<float,300> ring{};
+
+    void tick(float dt,float stepTime) {
+        ring[position]=dt;
+        position=(position+1)%ring.size();
+        valid=std::min(int(ring.size()),valid+1);
+        elapsed+=dt; high=std::max(high,dt);cpu+=stepTime;
+        ++n;
+        if (elapsed>=1) {
+            fps=n/elapsed;mean=1000*elapsed/n;peak=high*1000;sim=cpu/n;
+            auto copy=ring;
+            int rank=(valid*99+99)/100-1;
+            std::nth_element(copy.begin(),copy.begin()+rank,copy.begin()+valid);
+            p99=copy[rank]*1000.f;
+            n=0; elapsed=0;high=0;cpu=0;
+        }
+    }
+} stats;
+inline void set(GLuint p,const char *n,int v){glUniform1i(glGetUniformLocation(p,n),v);}
+inline void set(GLuint p,const char *n,float v){glUniform1f(glGetUniformLocation(p,n),v);}
+inline void set(GLuint p,const char *n,vec2 v){glUniform2fv(glGetUniformLocation(p,n),1,value_ptr(v));}
+inline void set(GLuint p,const char *n,vec3 v){glUniform3fv(glGetUniformLocation(p,n),1,value_ptr(v));}
+inline void set(GLuint p,const char *n,const mat4 &v){glUniformMatrix4fv(glGetUniformLocation(p,n),1,GL_FALSE,value_ptr(v));}
+
+GLuint program(const char *vs,const std::string &fs) {
+    if (failure[0]) return 0;
+    GLuint prog=glCreateProgram();
+    for (auto stage:{GL_VERTEX_SHADER,GL_FRAGMENT_SHADER}) {
+        GLuint shaderID=glCreateShader(stage);
+        const char *src[]={"#version 330 core\n",stage==GL_VERTEX_SHADER?vs:fs.c_str()};
+        glShaderSource(shaderID,2,src,nullptr);
+        glCompileShader(shaderID);
+        GLint compiled=0;
+        glGetShaderiv(shaderID,GL_COMPILE_STATUS,&compiled);
+        if (!compiled) {
+            glGetShaderInfoLog(shaderID,sizeof(failure)-1,nullptr,failure);
+            return 0;
+        }
+        glAttachShader(prog,shaderID);
+        glDeleteShader(shaderID);
+    }
+    glLinkProgram(prog);
+    GLint linked=0;
+    glGetProgramiv(prog,GL_LINK_STATUS,&linked);
+    if (!linked) {
+        glGetProgramInfoLog(prog,sizeof(failure)-1,nullptr,failure);
+        return 0;
+    }
+    glUseProgram(prog);
+    set(prog,"skyMap",0);set(prog,"surfaces",1);set(prog,"shadows",2);
+    return prog;
+}
+
+namespace hud {
+struct Point { vec2 position,uv;vec4 color; };
+GLuint array,buffer;
+vector<Point> stream;
+float advance[192];
+const vec4 white(1),ice(.82,.90,.97,1),teal(.20,1,.84,1),dark(.024,.057,.086,.86),red(1,.29,.21,1);
+void init() {
+    stream.reserve(13000);
+    glGenVertexArrays(1,&array);glBindVertexArray(array);
+    glGenBuffers(1,&buffer);glBindBuffer(GL_ARRAY_BUFFER,buffer);
+    for (int i=0;i<3;i++){
+        glEnableVertexAttribArray(i);
+        glVertexAttribPointer(i,i==2?4:2,GL_FLOAT,GL_FALSE,sizeof(Point),(void*)(uintptr_t)(i*8));
+    }
+}
+void quad(vec2 p,vec2 q,vec2 r,vec2 s,vec4 c,vec2 tl=vec2(-1),vec2 br=vec2(-1)){
+    Point a{p,tl,c}, b{q,vec2(br.x,tl.y),c}, d{r,br,c}, e{s,vec2(tl.x,br.y),c};
+    stream.insert(stream.end(),{a,b,d,a,d,e});
+}
+void rect(float x,float y,float w,float h,vec4 c,float slant=0){
+    quad({x+slant,y},{x+w+slant,y},{x+w,y+h},{x,y+h},c);
+}
+void line(vec2 a,vec2 b,float t,vec4 c){
+    vec2 d=b-a;
+    if (dot(d,d)<.00001f) return;
+    vec2 s=normalize(vec2(-d.y,d.x))*t*.5f;
+    quad(a+s,b+s,b-s,a-s,c);
+}
+float measure(const char *str,float size,int face=0,float spacing=0){
+    float sum=0;
+    for (;*str;++str) sum+=advance[face*96+*str-32]*(size/48.f)+spacing;
+    return sum;
+}
+void text(const char *str,float x,float y,float size,vec4 color,int face=0,float spacing=0){
+    float scale=size/48.f;
+    for (;*str;++str) {
+        int code=face*96+*str-32;
+        if (*str!=' ') {
+            vec2 st(float(code%16),float(code/16)), cells(16,12);
+            float l=x-6*scale,t=y-49*scale,r=l+64*scale,b=t+64*scale;
+            quad({l,t},{r,t},{r,b},{l,b},color,(st+.5f/64.f)/cells,(st+1.f-.5f/64.f)/cells);
+        }
+        x+=advance[code]*scale+spacing;
+    }
+}
+void right(const char *s,float x,float y,float size,vec4 c,int face=0){
+    text(s,x-measure(s,size,face),y,size,c,face);
+}
+void flush(){
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(hudProgram);
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,atlas);
+    glBindVertexArray(array); glBindBuffer(GL_ARRAY_BUFFER,buffer);
+    glBufferData(GL_ARRAY_BUFFER,stream.size()*sizeof(Point),stream.data(),GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES,0,stream.size());
+    glDisable(GL_BLEND);
+    stream.clear();
+}
+void logo(){
+    rect(46,38,7,24,teal,9); rect(57,38,7,24,teal,9);
+    text("SimGT",74,63,36,white,1);
+    text("NX",166,62,25,teal,1);
+}
+void loading(float part,const char *label){
+    glBindFramebuffer(GL_FRAMEBUFFER,output);
+    glViewport(0,0,1280,720);
+    glClearColor(.023,.049,.079,1);glClear(GL_COLOR_BUFFER_BIT);
+    logo();
+    text("JAPAN     /     2.045 KM",59,318,17,teal,0,2);
+    text("TSUKUBA CIRCUIT",50,415,115,white,1);
+    rect(56,603,1168,4,vec4(.12,.18,.23,1));rect(56,603,1168*part,4,teal);
+    text(label,56,644,21,ice);
+    char s[32];snprintf(s,sizeof s,"%d%%",int(part*100));
+    right(s,1224,644,21,teal);
+    flush();loadingPresent();
+}
+void clockText(float time,char* str){
+    if (time<=0 || time>5999) {strcpy(str,"--:--.---");return;}
+    int ms=int(time*1000);
+    snprintf(str,32,"%d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000);
+}
+void layout(const float* p,int mode,bool paused,bool profile,int view) {
+    char s[128];
+    if (mode==0) {
+        rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
+        logo();
+        right("TSUKUBA CIRCUIT    /    JAPAN",1230,59,18,white);
+        rect(49,499,4,97,teal);
+        text("NISSAN     /     2000     /     BNR34",70,521,18,teal,0,1);
+        text("SKYLINE GT-R",66,593,86,white,1);
+        text("V-spec II",517,592,36,ice,1);
+        rect(47,630,176,47,teal,9);text("A    DRIVE",85,662,24,vec4(.01,.055,.08,1),1);
+        text("Y   DEMO",260,661,21,white);
+        text("STICK   ORBIT",405,661,19,ice);
+        text("ZL / ZR   ZOOM",580,661,19,ice);
+        text("< >   PAINT",780,661,19,ice);
+        right("+   EXIT",1225,661,19,ice);
+    } else {
+        rect(37,34,230,91,dark,0); rect(37,34,4,91,teal);
+        snprintf(s,sizeof s,"%s   /   LAP %02d",mode==2?"DEMO":"FREE RUN",int(p[13])+1);
+        text(s,55,64,18,teal,0,1);
+        clockText(p[11],s);text(s,53,110,45,white,1);
+        if (p[12]>.1f && p[12]<5999) {
+            rect(37,127,230,37,dark);text("BEST",55,152,16,teal);
+            clockText(p[12],s);right(s,246,154,25,white,1);
+        }
+        const vec2 origin(1111,109);
+        auto mapPos=[&](vec2 q){return origin+vec2(q.x,-q.y)*.326f;};
+        for (int pass=0;pass<2;++pass)
+            for (size_t i=0;i<route.size();++i)
+                line(mapPos(route[i]),mapPos(route[(i+1)%route.size()]),pass?3.f:7.f,pass?white:dark);
+        vec2 pm=mapPos(vec2(p[0],p[2]));
+        rect(pm.x-6,pm.y-6,12,12,dark);
+        rect(pm.x-4,pm.y-4,8,8,teal);
+        rect(921,570,307,109,dark,20);
+        for(int i=0;i<36;i++) {
+            vec4 c=i<36*p[7]/8000.f?(i>=31?red:teal):vec4(.29,.36,.42,.71);
+            rect(952+i*7.8f,581,6,9,c,2);
+        }
+        snprintf(s,sizeof s,"%d",int(std::abs(p[6])+.5f));
+        right(s,1074,659,84,white,1);
+        text("KM/H",1083,655,19,ice);
+        rect(1155,606,56,56,teal,10);
+        if (p[8]>.5f) snprintf(s,sizeof s,"%d",int(p[8])); else strcpy(s,"R");
+        text(s,1173,653,52,vec4(.02,.06,.08,1),1);
+        rect(41,635,188,42,dark,7);
+        text("BRK",56,662,15,ice);text("GAS",138,662,15,ice);
+        rect(94,649,34,13,vec4(.36,.39,.42,1));rect(94,649,34*p[10],13,red);
+        rect(178,649,35,13,vec4(.36,.39,.42,1));rect(178,649,35*p[9],13,teal);
+        if (p[30]<6 && !paused) {
+            rect(332,638,527,37,dark,6);
+            text(mode==2?"B  RETURN       R  CAMERA       -  PAUSE":"ZR  GAS       ZL  BRAKE       X  RECOVER       R  CAMERA",
+                357,663,17,white);
+        }
+        if (paused) {
+            rect(0,0,1280,720,vec4(.01,.03,.06,.67));
+            text("PAUSED",488,311,98,white,1);
+            text("-   RESUME         A   RESTART         B   GARAGE",411,390,23,teal);
+            text("L   Handbrake      Right stick   Pedals      R   Camera",405,457,19,white);
+            text("Up   Frame stats      Down   Resolution      +   Exit",413,492,19,white);
+        }
+    }
+    if (profile) {
+        rect(38,187,318,154,dark);rect(38,187,4,154,teal);
+        snprintf(s,sizeof s,"%d x %d    /    %.1f FPS",width,height,stats.fps);
+        text(s,54,215,21,teal);
+        snprintf(s,sizeof s,"Frame   %.2f ms   max %.2f",stats.mean,stats.peak);
+        text(s,54,243,18,white);
+        snprintf(s,sizeof s,"Sim   %.2f ms    /    %d steps",stats.sim,int(p[29]));
+        text(s,54,270,18,ice);
+        snprintf(s,sizeof s,"%d draws   /   %d k tris",batches,triangles/1000);
+        text(s,54,298,18,ice);
+#ifdef __SWITCH__
+        snprintf(s,sizeof s,"P99   %.2f ms   /   %d frames",stats.p99,stats.valid);
+#else
+        snprintf(s,sizeof s,"Mac fixed step   /   not live FPS");
+#endif
+        text(s,54,326,18,teal);
+    }
+    flush();
+}
+} // namespace hud
+
+bool fail(const char *msg) {
+    if (!failure[0]) snprintf(failure,sizeof(failure),"%s",msg);
+    return false;
+}
+void surface(GLuint &id,int w,int h,const void *data,bool mono=false,bool mip=true) {
+    glGenTextures(1,&id);glBindTexture(GL_TEXTURE_2D,id);
+    glTexImage2D(GL_TEXTURE_2D,0,mono?GL_R8:GL_RGBA8,w,h,0,mono?GL_RED:GL_RGBA,GL_UNSIGNED_BYTE,data);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,mip?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    if (mip) glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+bool renderTarget(){
+    if (!framebuffer) {glGenFramebuffers(1,&framebuffer); glGenRenderbuffers(1,&depthBuffer);}
+    if (scene) glDeleteTextures(1,&scene);
+    glActiveTexture(GL_TEXTURE0);
+    surface(scene,width,height,nullptr,false,false);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,scene,0);
+    glBindRenderbuffer(GL_RENDERBUFFER,depthBuffer);
+    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,width,height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depthBuffer);
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+}
+
+void geometryInit(){
+    glGenVertexArrays(1,&geom);
+    glBindVertexArray(geom);
+    glGenBuffers(1,&storage);
+    glBindBuffer(GL_ARRAY_BUFFER,storage);
+    glBufferData(GL_ARRAY_BUFFER,capacity,nullptr,GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,storage);
+    for (int i=0;i<5;i++) glEnableVertexAttribArray(i);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,24,nullptr);
+    glVertexAttribPointer(1,3,GL_BYTE,GL_TRUE,24,(void*)12);
+    glVertexAttribPointer(2,4,GL_UNSIGNED_BYTE,GL_TRUE,24,(void*)16);
+    glVertexAttribPointer(3,2,GL_HALF_FLOAT,GL_FALSE,24,(void*)20);
+    glVertexAttribPointer(4,1,GL_UNSIGNED_BYTE,GL_FALSE,24,(void*)15);
+}
+
+bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
+    glActiveTexture(GL_TEXTURE0);
+    if (type==0 && size==sizeof(hud::advance)+1024*768){
+        memcpy(hud::advance,data,sizeof(hud::advance));
+        surface(atlas,1024,768,data+sizeof(hud::advance),true);
+    } else if (type==1 && size==2048*1024*4){
+        surface(skies,2048,1024,data);
+    } else if (type==2 && key<7 && size==1024*1024*4){
+        if (key==0) {
+            glGenTextures(1,&surfaces);
+            glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
+            glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA8,1024,1024,7,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        }
+        glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,key,1024,1024,1,GL_RGBA,GL_UNSIGNED_BYTE,data);
+        if (key==6) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    } else if (type==3) setSamples(data,size);
+    else if (type==4 && size && size%sizeof(vec2)==0){
+        route.resize(size/sizeof(vec2));memcpy(route.data(),data,size);
+    } else if (type==5 && size>=32 && key<=11){
+        struct Section {uint32_t vertices,indices;vec3 lo,hi;} h;
+        static_assert(sizeof(Section)==32);
+        memcpy(&h,data,sizeof h);
+        size_t vertexBytes=size_t(h.vertices)*24, indexBytes=size_t(h.indices)*2;
+        if (h.vertices>65535 || h.indices%3 || vertexBytes+indexBytes+32!=size ||
+            cursor+vertexBytes+indexBytes>capacity) return fail("Bad geometry range");
+        glBindBuffer(GL_ARRAY_BUFFER,storage);
+        glBufferSubData(GL_ARRAY_BUFFER,cursor,size-32,data+32);
+        meshes.push_back({cursor+vertexBytes,int(cursor/24),int(key),int(h.indices),
+                          (h.lo+h.hi)*.5f,length(h.hi-h.lo)*.5f});
+        cursor+=vertexBytes+(indexBytes+23)/24*24;
+    } else return fail("Unexpected pack section");
+    return glGetError()==GL_NO_ERROR || fail("GPU upload failed");
+}
+
+bool load(){
+#ifdef __SWITCH__
+    const char *file="romfs:/tsukuba.pack";
+#else
+    const char *file="tsukuba.pack";
+#endif
+    vector<char> io(256*1024);
+    std::unique_ptr<FILE,decltype(&fclose)> fp(fopen(file,"rb"),fclose);
+    if (!fp) return fail("Cannot open Tsukuba pack");
+    setvbuf(fp.get(),io.data(),_IOFBF,io.size());
+    uint32_t hdr[5];
+    if (fread(hdr,1,sizeof hdr,fp.get())!=sizeof hdr || memcmp(hdr,"NXTC",4) ||
+        hdr[1]!=1 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>96*1024*1024) return fail("Unexpected NXTC header");
+    capacity=hdr[4];
+    geometryInit();
+    vector<uint8_t> raw,packed;
+    std::unique_ptr<ZSTD_DCtx,decltype(&ZSTD_freeDCtx)> decoder(ZSTD_createDCtx(),ZSTD_freeDCtx);
+    uint64_t decoded=0;
+    int64_t next=0;
+    for (unsigned i=0;i<hdr[2];++i) {
+        uint32_t info[4];
+        if (fread(info,1,sizeof info,fp.get())!=sizeof info) return fail("Incomplete section header");
+        auto [type,key,length,size]=info;
+        if (length==0 || length>12*1024*1024 || size>12*1024*1024 || !size || !decoder)
+            return fail("Invalid block size");
+        if (packed.size()<length) packed.resize(length);
+        if (raw.size()<size) raw.resize(size);
+        if (fread(packed.data(),1,length,fp.get())!=length) return fail("Short read from SD. Stop and check media.");
+        if (ZSTD_decompressDCtx(decoder.get(),raw.data(),size,packed.data(),length)!=size)
+            return fail("Asset checksum error. Check the copy of SimGT NX.");
+        if (!upload(type,key,raw.data(),size)) return false;
+        decoded+=size;
+        if (drive_ns()>=next && atlas) {
+            if (!beforeStart()) return false;
+            hud::loading(.86f*decoded/hdr[3],type<=2?"SKY & SURFACES":type<5?"ENGINE & CIRCUIT":key<10?"SKYLINE GT-R":"TRACK GEOMETRY");
+            next=drive_ns()+65000000;
+        }
+    }
+    fp.reset();
+    return (cursor==capacity && decoded==hdr[3] && !route.empty() && skies && surfaces && atlas && !meshes.empty())
+        || fail("Incomplete Tsukuba pack");
+}
+
+void draw(const Mesh &m){
+    glDrawElementsBaseVertex(GL_TRIANGLES,m.count,GL_UNSIGNED_SHORT,(const void*)m.offset,m.base);
+    ++batches;triangles+=m.count/3;
+}
+
+bool lightMap() {
+    // Static occluders are rendered once for this fixed daylight time.
+    const vec3 center(140,0,40);
+    lightVP=ortho(-340.f,340.f,-340.f,340.f,5.f,1250.f)*
+        lookAt(center+sunlight*600.f,center,vec3(0,1,0));
+    glGenTextures(1,&shadow);glBindTexture(GL_TEXTURE_2D,shadow);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,2048,2048,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_MODE,GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC,GL_LEQUAL);
+    GLuint fb;
+    glGenFramebuffers(1,&fb);glBindFramebuffer(GL_FRAMEBUFFER,fb);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,shadow,0);
+    glDrawBuffer(GL_NONE);glReadBuffer(GL_NONE);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) return fail("Shadow target failed");
+    glViewport(0,0,2048,2048);
+    glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LESS);glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.6f,2);
+    glUseProgram(depthProgram);set(depthProgram,"sunVP",lightVP);
+    glBindVertexArray(geom);
+    for (auto &m:meshes) if (m.group==10) draw(m);
+    glDisable(GL_POLYGON_OFFSET_FILL);glDeleteFramebuffers(1,&fb);
+    return glGetError()==GL_NO_ERROR || fail("Shadow pass failed");
+}
+
+int mode=0, camera=0;
+bool paused=false, profile=false, autoRotate=true;
+float orbit=-.78f, orbitPitch=.16f, zoom=7.05f, heading=0;
+float lastMode=-1;
+int64_t last=0;
+void render(const float *p,float dt) {
+    vec3 car(p[0],p[1],p[2]);
+    vec3 f(sinf(p[3]),0,cosf(p[3])),right(f.z,0,-f.x),up(0,1,0);
+    mat4 body(1.f);
+    body[2]=vec4(normalize(f+up*p[4]),0);
+    body[1]=vec4(normalize(up-f*p[4]-right*p[5]),0);
+    body[0]=vec4(cross(vec3(body[1]),vec3(body[2])),0);
+    body[3]=vec4(car,1);
+    if (mode!=lastMode) heading=p[3];
+    heading+=atan2f(sinf(p[3]-heading),cosf(p[3]-heading))*(1-expf(-dt*9.f));
+    lastMode=float(mode);
+    vec3 dir(sinf(heading),0,cosf(heading)),target;
+    float fov=48;
+    if (!mode) {
+        eye=car+(f*cosf(orbit)+right*sinf(orbit))*zoom*cosf(orbitPitch)+up*(.78f+zoom*sinf(orbitPitch));
+        target=car+up*.32f; fov=34.f;
+    } else if (camera==2) {
+        eye=car+vec3(body[2])*1.72f+up*1.06f;
+        target=eye+vec3(body[2])*16.f-up*.77f;
+        fov=65;
+    } else {
+        float speed=clamp(p[6]*.005f,0.f,1.f);
+        eye=car-dir*((camera?8.1f:6.3f)+speed*.45f)+up*(camera?3.38f:2.09f);
+        target=car+f*3.0f+up*(.78f+p[4]*4.0f);
+        fov=(camera?49.f:47.f)+speed*6.f;
+    }
+    mat4 projection=perspective(radians(fov),16.f/9.f,.16f,680.f);
+    projection[0][0]*=-1; // SimGT uses +Z forward, +X right.
+    mat4 vp=projection*lookAt(eye,target,up);
+    glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);glViewport(0,0,width,height);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,skies);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
+    glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,shadow);
+    glDisable(GL_DEPTH_TEST);glBindVertexArray(vao);
+    glUseProgram(skyProgram);
+    set(skyProgram,"eye",eye);set(skyProgram,"sun",sunlight);set(skyProgram,"invVP",inverse(vp));
+    glDrawArrays(GL_TRIANGLES,0,3);
+    glEnable(GL_DEPTH_TEST);
+    glBindVertexArray(geom);
+    auto use=[&](GLuint program) {
+        glUseProgram(program);
+        set(program,"VP",vp);set(program,"eye",eye);set(program,"sun",sunlight);
+        set(program,"car",car);set(program,"sunVP",lightVP);
+    };
+    use(worldProgram);
+    set(worldProgram,"model",mat4(1));set(worldProgram,"forward",vec2(f.x,f.z));
+    vec4 planes[6]; mat4 tp=transpose(vp);
+    for(int i=0;i<6;++i) {
+        vec4 plane=tp[3]+(i%2?1.f:-1.f)*tp[i/2];
+        planes[i]=plane/length(vec3(plane));
+    }
+    batches=triangles=0;
+    for(const auto &m:meshes) {
+        if (m.group<10 || distance(m.center,eye)>325.f+m.radius) continue;
+        bool visible=true;
+        for(auto plane:planes) if (dot(plane,vec4(m.center,1)) < -m.radius) {visible=false;break;}
+        if (visible) draw(m);
+    }
+    if (!mode || camera!=2) {
+        use(carProgram);
+        set(carProgram,"paint",paints[paintIndex]);set(carProgram,"braking",p[10]);
+        set(carProgram,"showroom",mode?0.f:1.f);
+        for (auto &m:meshes) {
+            if (m.group>=10) continue;
+            mat4 transform=body;
+            if (m.group) {
+                int i=(m.group-1)%4;
+                vec3 pivot((i%2?1.f:-1.f)*(i<2?.74f:.745f),.326f,i<2?1.3325f:-1.3325f);
+                vec3 origin=car+right*pivot.x+f*pivot.z;
+                origin.y=p[22+i];
+                transform=rotate(translate(mat4(1),origin),p[3]+p[18+i],up);
+                if (m.group<=4) transform=rotate(transform,p[14+i],vec3(1,0,0));
+                transform=translate(transform,-pivot);
+            }
+            set(carProgram,"model",transform);draw(m);
+        }
+    }
+    glDisable(GL_DEPTH_TEST);
+    glBindFramebuffer(GL_FRAMEBUFFER,output);glViewport(0,0,1280,720);
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,scene);
+    glBindVertexArray(vao);glUseProgram(resolveProgram);
+    set(resolveProgram,"pixel",vec2(1.f/width,1.f/height));
+    set(resolveProgram,"fade",mode?0.f:1.f);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    hud::layout(p,mode,paused,profile,camera);
+}
+
+bool initialize() {
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING,&output);
+    glGenVertexArrays(1,&vao);
+    hudProgram=program(shader::ui,shader::uiFrag);
+    if (!hudProgram) return fail("HUD shader initialization failed");
+    hud::init();
+    if (!load()) return false;
+    hud::loading(.88f,"SHADERS");
+    std::string common=shader::common;
+    skyProgram=program(shader::screen,common+shader::sky);
+    worldProgram=program(shader::geometry,common+shader::varyings+shader::ground);
+    carProgram=program(shader::geometry,common+shader::varyings+shader::body);
+    resolveProgram=program(shader::screen,shader::resolve);
+    depthProgram=program(shader::depth,shader::depthFrag);
+    if (!(skyProgram && worldProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
+    hud::loading(.94f,"SUN & SHADOWS");
+    if (!renderTarget()) return fail("Display target failed");
+    if (!lightMap()) return false;
+    hud::loading(.98f,"PREPARING GRID");
+    glFinish(); // One-time upload barrier, never on the driving path.
+    return true;
+}
+bool opened=false;
+}
+
+extern "C" int drive_open(){
+    if (!startDisplay()) {shutdownDisplay();reportFailure("EGL initialization failed. Use application mode.");return 0;}
+    if (!initialize()) {
+        shutdownDisplay();
+        if (failure[0]) reportFailure(failure);
+        return 0;
+    }
+    opened=true;
+    return 1;
+}
+
+extern "C" int drive_frame(float *p,float *axes) {
+    Input in;
+    if (!poll(in)) return -1;
+    int64_t now=drive_ns();
+    float dt=last?(now-last)*1e-9f:0;
+    last=now;
+#ifndef __SWITCH__
+    dt=1.f/30;
+#endif
+    int action=0;
+    if (in.stats) profile=!profile;
+    if (in.quality) {
+        width=width==960?1280:960; height=width*9/16;
+        if (!renderTarget()) {fail("Resolution switch failed");return -1;}
+        stats={};
+    }
+    if (in.color) paintIndex=(paintIndex+1)%4;
+    if (!mode) {
+        if (in.spin) autoRotate=!autoRotate;
+        if (fabsf(in.steer)+fabsf(in.x)+fabsf(in.y)>.10f) autoRotate=false;
+        orbit+=dt*(autoRotate?.18f:1.8f*(in.steer+in.x));
+        orbitPitch=clamp(orbitPitch+dt*in.y,-.035f,.82f);
+        zoom=clamp(zoom+dt*(in.brake-in.gas)*3,4.7f,9.f);
+        if (in.start || in.demo) {mode=in.demo?2:1;action=mode+1;camera=0;stats={};}
+    } else {
+        if (in.camera) camera=(camera+1)%3;
+        if (in.pause) {paused=!paused;dt=0;}
+        if (in.back) {mode=0;paused=false;action=2;autoRotate=true;orbit=-.78f;}
+        else if (paused && in.start) {paused=false;action=mode+1;}
+        else if (!paused) action=in.reset?4:1;
+    }
+    // Reset before displaying the new mode, without integrating menu time.
+    if (action>=2 && action<=3) {last=0;stats={};axes[0]=axes[1]=axes[2]=axes[3]=axes[4]=0;return action;}
+    if (dt>0 && !paused) stats.tick(dt,p[28]);
+    render(p,std::min(dt,.12f));
+    advanceSound(mode && !paused?p[7]:0,p[9],p[6],p[27]);
+    present();
+    axes[0]=dt;axes[1]=in.steer;axes[2]=in.gas;axes[3]=in.brake;axes[4]=in.handbrake?1:0;
+    return action;
+}
+
+extern "C" void drive_close(int error){
+    stopSound();
+    if (opened) {
+        shutdownDisplay();
+        if (error) snprintf(failure,sizeof failure,"Simulation error %08X",(unsigned)error);
+        if (failure[0]) reportFailure(failure);
+    }
+}

@@ -1,0 +1,173 @@
+"""Compile the user's SimGT meshes and surface inputs into independently checked GPU blocks."""
+import collections
+import struct
+import sys
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageFont, ImageDraw
+import zstandard as zstd
+from mesh import ASSETS, mesh, vehicle
+
+# The vertex shader reads the fourth byte of the packed normal as the material ID.
+VERTEX = np.dtype([("xyz","<3f"),("normal","3i1"),("mat","u1"),("rgba","4u1"),("uv","<2f2")])
+WORLD = dict(Asphalt=1, Field=2, Gravel=3, Paddock=4, Grove=5, Crowd=6, Branch=7,
+             Mesh=8, Window=9, Water=10, Mark=11, Kerb=12, Light=13, LampGlass=13)
+CAR = dict(Paint=20, Factory=20, Glass=21, Mirror=21, SideMirror=21, Metal=22,
+           Rim=22, RoundStop=23, FogRear=23, Clear=24, Projector=24, Rubber=25,
+           Carbon=26, Indicator=27, Number=28)
+MAPS = ["asphalt_track.jpg", "grass_ground.jpg", "sandy_gravel.jpg", "asphalt_pit_lane.jpg",
+        "Grove.png", "Spectators.png", "CanopyGrove.png"]
+
+
+def groups(parts, car=False):
+    buckets = collections.defaultdict(list)
+    for p in parts:
+        kind = (CAR.get(p.material, 19) if car else WORLD.get(p.material, 0))
+        # Most dashboard geometry is invisible from the three exterior views.
+        if car and p.material in ("Dials", "Telemetry", "Number"):
+            continue
+        if not car and p.material == "Uniform":
+            continue
+        v = np.empty(len(p.xyz), VERTEX)
+        v["xyz"] = p.xyz + p.pivot
+        v["normal"] = np.clip(np.rint(p.normals*127), -127, 127)
+        v["mat"] = kind
+        v["rgba"] = p.color
+        v["uv"] = p.uv
+        if car:
+            wheel = (1+int(p.name[3])) if p.name.startswith("OEM") else 0
+            if p.material == "Caliper":
+                wheel += 4
+            buckets[wheel].append((v, p.faces))
+            continue
+        # Keep all triangles belonging to a road strip exact. Only spatially
+        # index their draw ranges. A cell may extend beyond its nominal bounds.
+        center = p.xyz[:,[0,2]][p.faces].mean(1)
+        cell = np.floor(center / 72).astype(int)
+        keys = cell[:,0]*256+cell[:,1]
+        if p.material == "Field" and "landscape" in p.name:
+            keys.fill(-100000)
+        order = np.argsort(keys, kind="stable")
+        for indices in np.split(order, np.nonzero(np.diff(keys[order]))[0]+1):
+            used, remap = np.unique(p.faces[indices].ravel(), return_inverse=True)
+            buckets[(kind in (5,6,7,8), int(keys[indices[0]]))].append((v[used], remap.reshape(-1,3)))
+    for key, entries in sorted(buckets.items()):
+        vv, ii, n = [], [], 0
+        for v, f in entries:
+            vv.append(v)
+            ii.append(f.astype(np.uint32)+n)
+            n += len(v)
+        v = np.concatenate(vv)
+        f = np.concatenate(ii)
+        # Independently addressable 16-bit sections. Remap only when necessary.
+        if n <= 65535:
+            yield key if car else 10+int(key[0]), v, f.astype("<u2")
+        else:
+            for i in range(0,len(f),21000):
+                used,idx = np.unique(f[i:i+21000].ravel(),return_inverse=True)
+                yield key if car else 10+int(key[0]), v[used], idx.astype("<u2")
+
+
+def fonts():
+    # Two 64 px ASCII atlases with baseline and advance information.
+    img = Image.new("L",(1024,768))
+    draw = ImageDraw.Draw(img)
+    advance = bytearray()
+    for face,name in enumerate(["Barlow-SemiBold","BarlowCondensed-BoldItalic"]):
+        font = ImageFont.truetype(str(ASSETS/"Style"/(name+".ttf")),48)
+        for i in range(96):
+            xy = ((i%16)*64+6, (face*6+i//16)*64+49)
+            draw.text(xy,chr(32+i),font=font,anchor="ls",fill=255)
+            advance += struct.pack("<f",font.getlength(chr(32+i)))
+    return bytes(advance)+img.tobytes()
+
+
+def sky():
+    # Read RGBE radiance scanlines, keep their scene-linear range until the map is packed.
+    with (ASSETS/"Radiance/kloofendal_48d_partly_cloudy_puresky.hdr").open("rb") as f:
+        while True:
+            line=f.readline()
+            if not line: raise ValueError("no HDR dimensions")
+            if line.startswith(b"-Y "): break
+        _,h,_,w=line.split()
+        w,h=int(w),int(h)
+        out=np.empty((h,w,4),np.uint8)
+        for y in range(h):
+            if f.read(4)!=struct.pack(">HH",514,w): raise ValueError("bad RGBE scanline")
+            for c in range(4):
+                row=bytearray()
+                while len(row)<w:
+                    code=f.read(1)[0]
+                    if not code: raise ValueError("zero-length RGBE run")
+                    row += f.read(1)*(code-128) if code>128 else f.read(code)
+                out[y,:,c]=np.frombuffer(row,np.uint8)
+        a=out[::2,::2].astype("f")
+        rgb=a[:,:,:3]*np.exp2(a[:,:,3,None]-136)
+        # RGBM encode to sample with bilinear hardware filtering.
+        exposure=.52/max(1e-5,np.median(rgb[:450]))
+        rgb=np.minimum(12,rgb*exposure)
+        m=np.ceil(np.clip(np.max(rgb,axis=2,keepdims=True)/12,.004,1)*255)/255
+        return np.rint(np.concatenate((rgb/(12*m),m),axis=2)*255).astype("u1").tobytes()
+
+
+def sound():
+    data=bytearray()
+    with (ASSETS/"Audio/Trackside.bytes").open("rb") as f:
+        magic,n,count=struct.unpack("<4sII",f.read(12))
+        if magic!=b"TRS4" or n!=8192: raise ValueError("unknown audio format")
+        takes={}
+        for i in range(count):
+            events,rows,period,length=f.read(4)
+            name=f.read(length).decode("ascii")
+            pcm=f.read(rows*n*2)
+            if name in ("Skyline","SkylineIdle","LexusOff"):
+                takes[name]=struct.pack("<III",events,rows,period)+pcm
+        for key in ("Skyline","SkylineIdle","LexusOff"):
+            data+=takes[key]
+    return data
+
+
+def pack(target):
+    compressor=zstd.ZstdCompressor(level=4,write_checksum=True)
+    sizes=collections.Counter()
+    with open(target,"wb") as f:
+        f.write(b"NXTC"+struct.pack("<IIII",1,0,0,0))
+        total=count=0
+        def block(t,id,data):
+            nonlocal total,count
+            enc=compressor.compress(data)
+            f.write(struct.pack("<IIII",t,id,len(enc),len(data)))
+            f.write(enc)
+            total+=len(data)
+            sizes[t]+=len(enc)
+            count+=1
+        block(0,0,fonts())
+        block(1,0,sky())
+        for index,name in enumerate(MAPS):
+            with Image.open(ASSETS/"Surface"/name) as tex:
+                # Texture array uses one normalized UV domain for every slice.
+                block(2,index,tex.convert("RGBA").resize((1024,1024),Image.Resampling.LANCZOS)
+                      .transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
+        block(3,0,sound())
+        with (ASSETS/"Courses/TC.bytes").open("rb") as road:
+            countMeters=struct.unpack("<8I",road.read(32))[1]
+            route=np.frombuffer(road.read(countMeters*60),"<f4").reshape(-1,15)
+            block(4,0,route[::8,:2].copy().tobytes())
+        gpu_bytes = 0
+        for car,parts in [(True,vehicle("R34","Tour")),(False,mesh("Tsukuba")+mesh("TCSurrounds"))]:
+            vcount=icount=sections=0
+            for key,v,idx in groups(parts,car):
+                lo,hi=v["xyz"].min(0),v["xyz"].max(0)
+                info=struct.pack("<2I6f",len(v),idx.size,*lo,*hi)
+                block(5,key,info+v.tobytes()+idx.tobytes())
+                gpu_bytes += v.nbytes + (idx.nbytes+23)//24*24
+                sections+=1
+                vcount+=len(v)
+                icount+=idx.size
+            print("car" if car else "track",sections,"batches",vcount,"verts",icount//3,"triangles")
+        print("packed bytes",f.tell(),"decoded",total,"blocks",count,"encoded by type",dict(sizes))
+        f.seek(8)
+        f.write(struct.pack("<III",count,total,gpu_bytes))
+
+if __name__=="__main__":
+    pack(Path(sys.argv[1]))
