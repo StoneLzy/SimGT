@@ -716,6 +716,10 @@ void render(const float *p,bool beforeHud=false) {
         glDepthMask(GL_TRUE);
     }
     glDisable(GL_DEPTH_TEST);
+    // Switch Mesa dequeues its back buffer when the window attachment is
+    // validated. Submit the offscreen scene before that potentially blocking
+    // call, keeping the current swap interval and command order intact.
+    glFlush();
     glBindFramebuffer(GL_FRAMEBUFFER,output);glViewport(0,0,1280,720);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,scene);
     glBindVertexArray(vao);glUseProgram(resolveProgram);
