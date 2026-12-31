@@ -13,6 +13,7 @@ void course(int index,const char *code,const float *p,int64_t micros,size_t acti
 void vehicle(int id,const char *key,int ticks);
 void inventory(bool success);
 void m5Report(int ok,int car,int slot,int balance,int layers,int driver);
+void atlasReport(int courses,int regions,int modes);
 void homeReport(int count,int balance,int car,int vin,int slot);
 void appearanceReport(int ok,int rgb,int layers,int style,int rims,int arches,int wing,int kit);
 void coverage(int low,int high);

@@ -51,6 +51,10 @@
     <EmbeddedResource Include="../../Assets/Resources/Travel/HarbourDepth.bytes" LogicalName="HarbourDepth" />
     <EmbeddedResource Include="../../Assets/Resources/Insignia/Locations.png" LogicalName="HarbourIcons" />
     <EmbeddedResource Include="resources/HarbourMotion.bytes" LogicalName="HarbourMotion" />
+    <EmbeddedResource Include="../../Assets/Resources/Radiance/WorldRelief.png" LogicalName="AtlasWorld" />
+    <EmbeddedResource Include="../../Assets/Resources/Radiance/CoastalRelief.png" LogicalName="AtlasCoast" />
+    <EmbeddedResource Include="../../Assets/Resources/Radiance/EifelRelief.png" LogicalName="AtlasEifel" />
+    <EmbeddedResource Include="resources/VenueCards.png" LogicalName="AtlasCards" />
     <Compile Include="../../Assets/Scripts/View/PlateStamp.cs" />
     <EmbeddedResource Include="../../Assets/Resources/FX/Registration.bytes" LogicalName="RegistrationGlyphs" />
     <Compile Include="DriveAudio.cs" />

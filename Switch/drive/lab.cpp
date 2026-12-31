@@ -291,6 +291,10 @@ extern "C" void drive_season(int round,int rank,int points,int64_t balance,int x
     int n=snprintf(line,sizeof line,"@season %d %d %d %lld %d %d\n",round,rank,points,(long long)balance,xp,valid);
     if(n>0 && size_t(n)<sizeof line)append(line,size_t(n));
 }
+void atlasReport(int courses,int regions,int modes){
+    char row[96];int n=snprintf(row,sizeof row,"@atlas %d %d %d\n",courses,regions,modes);
+    if(n>0&&size_t(n)<sizeof row)append(row,size_t(n));
+}
 void homeReport(int count,int balance,int car,int vin,int slot){
     char row[96];int n=snprintf(row,sizeof row,"@home %d %d %d %d %d\n",count,balance,car,vin,slot);
     if(n>0&&size_t(n)<sizeof row)append(row,size_t(n));

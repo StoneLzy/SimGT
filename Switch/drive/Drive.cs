@@ -13,6 +13,7 @@ internal static unsafe class Drive
 #endif
     [DllImport(Native)] static extern int drive_venue(int id,int count,byte* info,int metres);
     [DllImport(Native)] static extern int drive_home_wanted();
+    [DllImport(Native)] static extern int drive_atlas(byte* w,int wn,byte* c,int cn,byte* e,int en,byte* a,int an);
     [DllImport(Native)] static extern int drive_harbour(byte* photo,int p,byte* depth,int d,byte* icons,int i,byte* motion,int m);
     [DllImport(Native)] static extern int drive_open(byte* letters,int size,byte* dial,int length);
     [DllImport(Native)] static extern int drive_scratch(int begin);
@@ -268,7 +269,9 @@ internal static unsafe class Drive
                 if(book!=null && axes[9]>0){
                     axes[0]=0; // A garage action must not integrate menu time.
                     int request=(int)axes[9],value=(int)axes[10];
-                    if(request==10){archive??=new ArchiveMenu(book);if(!archive.Input(value))archive=null;}
+                    if(request==11){var world=Data("AtlasWorld");var coast=Data("AtlasCoast");var eifel=Data("AtlasEifel");var cards=Data("AtlasCards");
+                        fixed(byte* w=world,c=coast,e=eifel,a=cards)if(drive_atlas(w,world.Length,c,coast.Length,e,eifel.Length,a,cards.Length)!=1)throw new InvalidOperationException("Original world relief atlas");
+                    }else if(request==10){archive??=new ArchiveMenu(book);if(!archive.Input(value))archive=null;}
                     else if(request==9){
                         paintEditor??=new PaintMenu(book);
                         if(!paintEditor.Input(value)){paintEditor=null;action=2;axes[8]=book.Selected;}

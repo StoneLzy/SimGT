@@ -1490,7 +1490,9 @@ bool loadWeather(int n,int m,int k,const unsigned char *air,const unsigned char 
 }
 
 namespace harbour {extern bool enabled,active,ready,showcase,settings,night;void render(float,bool,int);void archiveUI();void settingsUI();void showcaseUI();}
+namespace chart {extern bool open,ready;void draw(float,bool,int);}
 void render(const float *p,bool beforeHud=false) {
+    if(chart::open&&chart::ready&&!bench.done){chart::draw(frameDt,beforeHud,trace::current.variant>=2?(height==540?3:1):0);return;}
     if(harbour::active&&harbour::ready&&!bench.done){
         harbour::render(frameDt,beforeHud,trace::current.variant>=2?(height==540?3:1):0);return;
     }
@@ -1907,6 +1909,7 @@ bool comparePose(const float *p) {
 }
 
 #include "harbour.h"
+#include "atlas.h"
 bool initialize(const unsigned char *font,int size,const char *dial,int length) {
     glGetIntegerv(GL_FRAMEBUFFER_BINDING,&output);
     glGenVertexArrays(1,&vao);
@@ -2020,6 +2023,7 @@ extern "C" int drive_plate_texture(int slot,int h,const unsigned char* rgba){
     // surface() creates a texture, so existing tags are released on change.
     plateActive[slot]=glGetError()==GL_NO_ERROR;return plateActive[slot];
 }
+extern "C" int drive_atlas(const unsigned char*w,int wn,const unsigned char*c,int cn,const unsigned char*e,int en,const unsigned char*a,int an){return chart::load(w,wn,c,cn,e,en,a,an);}
 extern "C" int drive_home_wanted(){return harbour::enabled;}
 extern "C" int drive_harbour(const unsigned char* photo,int n,const unsigned char* depth,int d,const unsigned char* icons,int a,const unsigned char* motion,int m){
     if(!harbour::enabled)return 0;
@@ -2578,9 +2582,29 @@ static void paintFrame(){
 // One isolated walk through the 11 real stations, preferences, driver card
 // and exit cancellation. Uses exactly the same A/B dispatch as real players.
 static int homeTarget=-1,homePhase=0,homeTicks=0,homeCar=-1,homeVin=-1;
+static int atlasCourse=0,atlasStage=0,atlasWait=0,atlasMask=0,atlasRegions=0,atlasModes=0;
+static Input atlasInput(){
+    Input in{};
+    if(atlasStage==0&&chart::open&&!chart::regional){
+        if(atlasCourse==16){chart::kind=4;in.start=true;atlasStage=6;}
+        else{
+            chart::select(chart::groupOf(atlasCourse));chart::kind=atlasCourse%4;
+            in.start=true;atlasStage=1;
+        }
+    }else if(atlasStage==2){
+        const auto &group=chart::groups[chart::area];
+        for(int j=0;j<group.count;++j)if(group.ids[j]==atlasCourse){chart::select(j);break;}
+        in.start=true;atlasStage=1;
+    }else if(atlasStage==3){in.back=true;atlasStage=4;}
+    else if(atlasStage==4&&chart::open&&chart::regional){in.back=true;atlasStage=5;}
+    else if(atlasStage==7){in.back=true;atlasStage=8;}
+    else if(atlasStage==9){in.back=true;atlasStage=10;}
+    return in;
+}
 static Input homeInput(){
     Input in{};using namespace harbour;
     if(homeTarget<0||homeTarget>13)return in;
+    if(homeTarget==0&&homePhase==4)return atlasInput();
     if(homePhase==0&&!returning){
         if(homeTarget<11) {choose(homeTarget);in.start=true;}
         else if(homeTarget==11)in.pause=true;
@@ -2599,10 +2623,32 @@ static void homeFrame(){
         if(!active||!ready||!ledger.visible)return bad();
         homeCar=selectedCar;homeVin=serial;shot();homeTarget=0;return;
     }
+    if(homeTarget==0&&homePhase==4){
+        if(++atlasWait>14000){bad();return;}
+        if(atlasStage==1){
+            if(chart::open&&chart::regional){
+                if(chart::age<.74f)return;
+                if(atlasCourse==0||atlasCourse==5||atlasCourse==13)shot();
+                atlasRegions|=1<<chart::area;atlasStage=2;
+            }else if(planning){
+                if(draft.circuit!=atlasCourse||draft.kind!=chart::events[atlasCourse%4]){bad();return;}
+                atlasMask|=1<<atlasCourse;atlasModes|=1<<(atlasCourse%4);
+                if(atlasCourse==0||atlasCourse==8||atlasCourse==15)shot();
+                atlasStage=3;
+            }
+        }else if((atlasStage==4||atlasStage==5)&&chart::open&&!chart::regional){++atlasCourse;atlasStage=0;}
+        else if(atlasStage==6&&cups.view==1){atlasModes|=16;atlasStage=7;}
+        else if(atlasStage==8&&chart::open&&!cups.view)atlasStage=9;
+        else if(atlasStage==10&&active&&!returning){
+            if(atlasMask!=65535||atlasRegions!=((1<<3)|(1<<5)|(1<<9))||atlasModes!=31){bad();return;}
+            live::atlasReport(atlasMask,atlasRegions,atlasModes);homePhase=3;
+        }
+        return;
+    }
     if(homePhase==1){
         bool reached=false;
         switch(homeTarget){
-        case 0:reached=!active&&planning;break;
+        case 0:reached=!active&&chart::open&&chart::ready;break;
         case 1:reached=!active&&!planning&&!choosing&&!mode;break;
         case 2:reached=!active&&choosing&&browse.view==2;break;
         case 3:reached=!active&&sheet.count>0;break;
@@ -2617,7 +2663,7 @@ static void homeFrame(){
         case 12:reached=!active&&driverIdentity.page>0;break;
         case 13:reached=active&&confirm;break;
         }
-        if(reached){shot();homePhase=2;homeTicks=0;}
+        if(reached){if(homeTarget==0&&chart::age<.72f)return;shot();homePhase=homeTarget==0?4:2;homeTicks=0;}
         else if(++homeTicks>720)bad();
     }
     if(homePhase==3){
@@ -2685,7 +2731,7 @@ extern "C" int drive_input(float *axes) {
             travelTime+=clamp(dt,0.f,.062f);if(travelTime<.595f)return homeIdle();
             travelling=returning=false;travelTime=0;active=false;origin=place;entered=true;
             switch(place){
-                case 0:planning=true;draft=options;draft.driverPage=false;optionRow=0;break;
+                case 0:chart::begin(options.circuit,options.kind);if(!chart::ready)axes[9]=11;break;
                 case 1:break;
                 case 2:choosing=true;browse.view=2;browse.group=0;browse.shelf=0;browseRefresh(selectedCar);break;
                 case 3:axes[9]=4;break;
@@ -2705,6 +2751,22 @@ extern "C" int drive_input(float *axes) {
         if(in.back){confirm=true;return homeIdle();}
         if(in.stats)navigate(vec2(0,-1));if(in.quality)navigate(vec2(0,1));if(in.aa)navigate(vec2(-1,0));if(in.mark)navigate(vec2(1,0));
         if(in.start){travelling=true;returning=false;travelTime=0;}
+        return homeIdle();
+    }
+    if(chart::open&&!bench.advance&&!bench.done){
+        if(in.back){
+            if(chart::regional)chart::worldView();
+            else {chart::open=false;harbour::returnHome();}
+        }else if(in.demo||(in.start&&chart::event()==grid::Cup)){
+            chart::open=false;chart::fromCup=true;axes[9]=5;
+        }else if(in.start){
+            if(!chart::regional&&chart::groups[chart::area].count>1)chart::regionView();
+            else {chart::open=false;chart::fromPlanning=true;planning=true;draft=options;draft.driverPage=false;
+                  draft.circuit=chart::course();draft.kind=chart::event();if(draft.kind==grid::Endurance)draft.laps=std::max(4,draft.laps);optionRow=0;}
+        }else {
+            if(in.previous||in.camera)chart::kind=(chart::kind+(in.camera?1:4))%5;
+            if(in.stats)chart::navigate(0,-1);if(in.quality)chart::navigate(0,1);if(in.aa)chart::navigate(-1,0);if(in.mark)chart::navigate(1,0);
+        }
         return homeIdle();
     }
     if(harbour::enabled&&harbour::settings){
@@ -2921,7 +2983,7 @@ extern "C" int drive_input(float *axes) {
     if(!mode && !choosing && !sheet.count && (!bench.test || gallery || lessonReplay || bench.test==live::Tour || bench.calendar()) &&
        !academy.view && !bench.requested && (planning || in.back)){
         if(!planning){draft=options;draft.driverPage=false;optionRow=0;planning=true;sheet.openKey=false;}
-        else if(in.back)planning=false;
+        else if(in.back){planning=false;if(chart::fromPlanning){chart::fromPlanning=false;chart::open=true;}}
         else if(in.spin && draft.driverPage && ledger.visible){axes[9]=7;axes[10]=0;}
         else if(in.spin && !draft.driverPage && ledger.visible){
             planning=false;axes[9]=6;axes[10]=0;
@@ -2938,7 +3000,7 @@ extern "C" int drive_input(float *axes) {
             if(!selectCircuit(draft.circuit))return -1;
             options=draft;
             eventChoice=options.kind==1?std::min(options.laps,3):options.kind==2?4:options.kind==3?5:0;
-            planning=false;action=2;
+            planning=false;chart::fromPlanning=false;action=2;
         } else {
             if(in.stats)optionRow=(optionRow+draft.rows()-1)%draft.rows();
             if(in.quality)optionRow=(optionRow+1)%draft.rows();
@@ -3092,7 +3154,8 @@ extern "C" void drive_frame(float *p) {
     r.steps=int(p[29]); r.sim=int(p[28]*1000); r.lap=int(p[11]*1000); r.meters=int(p[26]*10);
     r.clockMs=int(p[30]*1000);
     bench.sample(p);
-    if(harbour::enabled&&!harbour::active&&harbour::entered&&!mode&&harbour::origin!=1&&
+    if(chart::fromCup&&!cups.view&&!mode&&!planning){chart::fromCup=false;chart::open=true;}
+    if(harbour::enabled&&!harbour::active&&harbour::entered&&!mode&&harbour::origin!=0&&harbour::origin!=1&&!chart::open&&
        !planning&&!choosing&&!sheet.count&&!cups.view&&!academy.view&&!driverIdentity.page&&!paintPanel.open&&!tunerPanel.open&&!archivePanel.open&&!harbour::settings&&!harbour::showcase)harbour::returnHome();
     int64_t before=drive_ns();
     if (frameDt>0 && !paused && bench.test!=live::Stills) stats.tick(frameDt,p[28]);
@@ -3206,7 +3269,7 @@ extern "C" void drive_close(int error){
             hud::loading(1.f,"正在保存运行记录");
             if (!trace::save()) fail("Frame log could not be saved. Check SD card free space.");
         }
-        if(harbour::ready)harbour::release();
+        if(harbour::ready)harbour::release();chart::release();
         glDeleteTextures(grid::maxCars,plateTexture);
         vinyl::release();
         driverStudio::release();

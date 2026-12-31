@@ -123,8 +123,8 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
     outputs=[]
     if test=="ui":stills=[(i,540,1) for i in range(1,17)]
     inventory=False
-    m5=None;appearance=None;home=None
-    if test=="home":stills=[(i,540,1) for i in range(1,17)]
+    m5=None;appearance=None;home=None;atlas=None
+    if test=="home":stills=[(i,540,1) for i in range(1,23)]
     if test=="paintwork":stills=[(i,540,1) for i in range(1,9)]
     if test=="m5":stills=[(i,540,1) for i in range(1,13)]
     if test in ("grid","fleet"):
@@ -170,6 +170,10 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
                 venues.append((int(idx),code,*values))
                 print(f"{code}  {metres} m  {loading/1e6:.3f} seconds to load track  {active/2**20:.1f} MiB active",flush=True)
                 continue
+            if raw.startswith(b"@atlas "):
+                atlas=tuple(map(int,raw.split()[1:]))
+                if test!="home" or atlas!=(65535,552,31):raise ValueError(f"Invalid world route coverage {atlas}")
+                (folder/"atlas.txt").write_bytes(raw);continue
             if raw.startswith(b"@home "):
                 home=tuple(map(int,raw.split()[1:]))
                 if test!="home" or len(home)!=5 or home[0:2]!=(14,175000) or home[3:]!=(0,0):raise ValueError(f"Invalid isolated home completion {home}")
@@ -330,7 +334,7 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
         with (folder/"screens.csv").open("x") as dst:
             dst.write("file,scene_height,output_width,output_height\n")
             for record in outputs:dst.write(",".join(map(str,record))+"\n")
-    if test=="home" and home is None:raise ValueError("Missing home entry and return record")
+    if test=="home" and (home is None or atlas is None):raise ValueError("Missing home entry and return record")
     if test=="paintwork" and appearance is None:raise ValueError("Missing cold appearance reload")
     if test=="m5" and m5 is None:raise ValueError("Missing M5 cold reload")
     if test=="ui":
@@ -436,7 +440,7 @@ def run(address, test, rebuild=False, timeout=540):
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
     if test=="home":
-        (folder/"report.txt").write_text("Original ported harbour and 11 stations, settings and driver cards, exit cancellation; normal A/B entry/return, unchanged VIN and balance, isolated 16 pictures.\n")
+        (folder/"report.txt").write_text("Original ported harbour and 11 stations, settings and driver cards, exit cancellation; normal A/B entry/return, unchanged VIN and balance, all 16 courses, 3 grouped regions, 5 mode entries, isolated 22 pictures.\n")
         return folder
     if test=="paintwork":
         (folder/"report.txt").write_text("Original atelier and body hardware, cancel/commit RGB and text decals, style library, plate, wheel and lower aero through normal isolated controls. Cold reload, 8 blocking pictures, untimed. Keyboard return is deterministic.\n")

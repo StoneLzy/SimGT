@@ -75,6 +75,11 @@ def check_managed(romfs, mid,linked=None,linked_name="base060.ref"):
                 check((root/"Assets/Resources"/item).read_bytes() in files["SimGTNX.dll"],item)
             check((root/"Switch/drive/resources/HarbourMotion.bytes").read_bytes() in files["SimGTNX.dll"],"original motion bank")
             required.extend(["drive_harbour","drive_home_wanted","drive_archive"])
+        if tuple(map(int,VERSION.split("."))) >= (0,7,15):
+            for item in ("WorldRelief","CoastalRelief","EifelRelief"):
+                check((root/f"Assets/Resources/Radiance/{item}.png").read_bytes() in files["SimGTNX.dll"],item)
+            check((root/"Switch/drive/resources/VenueCards.png").read_bytes() in files["SimGTNX.dll"],"original venue cards")
+            required.append("drive_atlas")
         required.extend(["drive_audio_open", "drive_audio_wait", "drive_audio_submit", "drive_audio_close",
                          "audoutWaitPlayFinish", "appletReportUserIsActive", "SimGT_MotorDSP_Process", "Drive_Main", "drive_load", "drive_store", "drive_venue", "drive_sheet", "drive_cups", "drive_season", "drive_round", "drive_school", "drive_school_scene", "drive_school_marks", "drive_school_free", "drive_ghost_read", "drive_ghost_save", "drive_personal_check", "drive_school_check", "drive_master_check", "drive_guide_check", "drive_test_fixture", "drive_rating", "drive_balance", "drive_offer", "drive_pick", "drive_scratch", "drive_probe_result", "drive_night", "drive_sky", "drive_forecast", "drive_compound", "drive_words", "drive_car", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
                          "nxlinkConnectToHost", "appletRequestFlushGamePlayingMovieForDebug",

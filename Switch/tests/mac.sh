@@ -8,6 +8,7 @@ dir="$PWD/.work/nx/mac"
 py=${NX_PYTHON:-.work/venv/bin/python}
 mkdir -p "$dir/include"
 "$py" Switch/tools/harbour.py --check
+"$py" Switch/tools/atlas.py --check
 dotnet build Switch/drive/Drive.csproj -c Release -p:NX=false -o "$dir"
 if [[ ${1:-} == --replay ]]; then
     NX_REPLAY=${2:?supply frames.csv} exec dotnet "$dir/SimGTNX.dll"

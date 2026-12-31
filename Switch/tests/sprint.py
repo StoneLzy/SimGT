@@ -21,7 +21,7 @@ for case in sys.argv[2:] or ("ui","school","guides","mastery","fleet","grid","ra
         (out/"circuits.pack").symlink_to(root/"circuits.pack")
         parent,child=socket.socketpair()
         parent.settimeout(25)
-        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="1300" if case=="home" else "55" if case=="paintwork" else "40" if case=="m5" else "25" if case=="ui" else "17000" if case=="mastery" else "9000" if case=="guides" else "495" if case=="fleet" else "3600" if case=="career" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
+        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="3200" if case=="home" else "55" if case=="paintwork" else "40" if case=="m5" else "25" if case=="ui" else "17000" if case=="mastery" else "9000" if case=="guides" else "495" if case=="fleet" else "3600" if case=="career" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
         with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
                                          pass_fds=[child.fileno()]) as game:
             child.close()
@@ -57,10 +57,11 @@ for case in sys.argv[2:] or ("ui","school","guides","mastery","fleet","grid","ra
             continue
         if case=="home":
             assert not list(out.glob("driver-*.zst")) and not list(trace.measurements(rows))
-            for i in range(1,17):
+            for i in range(1,23):
                 name=f"home-{i}.png";(root/name).write_bytes((out/name).read_bytes())
             (root/"home.txt").write_bytes((out/"home.txt").read_bytes())
-            print("Home: 11 stations, settings, profile, exit cancel, preserved focus and isolated balance.")
+            (root/"atlas.txt").write_bytes((out/"atlas.txt").read_bytes())
+            print("Home: 11 stations, world/3 regions/16 confirmed weekend choices and 5 modes, settings, profile, exit cancel, preserved focus and isolated balance.")
             continue
         if case=="paintwork":
             assert not list(out.glob("check-*")) and not list(out.glob("driver-*.zst")) and not list(trace.measurements(rows))
