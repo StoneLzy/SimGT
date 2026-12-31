@@ -5,19 +5,27 @@ using SimGT;
 // single-car pose ABI. All entries use one shared simulation time.
 internal sealed unsafe class Weekend
 {
-    internal const int Stride=40, Timing=8*Stride, Size=Timing+12;
+    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Size=Stops+2*8;
     internal readonly Session Run;
     internal readonly FrameSampler[] samples;
     double remaining,carry;
     internal int Steps {get; private set;}
-    internal Weekend(Road road,int id,bool demo,int mode=0,int laps=1,Setup tune=null,int stock=0,WeekendPlan options=null)
+    internal Weekend(Road road,int id,bool demo,int mode=0,int laps=1,Setup tune=null,int stock=0,WeekendPlan options=null,
+                     Assists assists=null,int energy=-1,int tyre=-1)
     {
         var plan=options?.Copy()??new WeekendPlan{level=3};
         plan.mode=mode==1 ? Discipline.Sprint : mode==2 ? Discipline.TimeTrial : mode==3 ? Discipline.Endurance : Discipline.Free;
         plan.laps=laps;
         bool manual=tune!=null && !demo;
         if(tune!=null && tune.car!=id)throw new ArgumentException("Wrong vehicle setup");
-        Run=new Session(road,tune?.Copy()??Setup.Factory(id),new Assists(),plan.mode,plan.sky,plan.Length,plan.level,
+        var entry=tune?.Copy()??Setup.Factory(id);
+        int dry=Compound.All[entry.tyre].rain?-1:entry.tyre;
+        if(manual && (uint)tyre<Compound.All.Length && (stock&(1<<tyre))!=0){
+            entry.tyre=tyre;
+            if(!Compound.All[tyre].rain)dry=tyre;
+        }
+        Run=new Session(road,entry,assists??new Assists(),plan.mode,plan.sky,plan.Length,plan.level,
+                        initialEnergy:manual&&energy>0?energy:-1,preferredDry:manual?dry:-1,
                         demo:demo,entries:plan.Count,period:plan.TimeOfDay,openGrid:manual,
                         startPosition:manual?plan.startPosition:0,noContact:manual&&!plan.OpenLaps&&plan.noContact,
                         rolling:!plan.OpenLaps&&plan.startMode>0,interval:Session.SpacingChoice(plan.startMode),
@@ -29,6 +37,22 @@ internal sealed unsafe class Weekend
         for(int i=0;i<samples.Length;i++) samples[i]=new FrameSampler();
         Capture(true);
     }
+    float notice;
+    int noticeKind;
+    internal void Service(bool box,bool compound){
+        var e=Run.player;
+        if(Run.ComputerDriver||Run.Ended||Run.Forming)return;
+        if(compound && Run.CyclePitTyre(1)){notice=3;noticeKind=1;}
+        if(!box)return;
+        notice=3;noticeKind=0;
+        if(e.Fuelling){Run.EndFill();noticeKind=2;return;}
+        if(e.CanChooseSupply){Run.Supply(e.PlannedEnergy==0,true);return;}
+        if(e.Guided){notice=0;return;}
+        if(!Run.OpenLaps&&e.completed+1>=Run.laps){noticeKind=3;return;}
+        if(e.service!=SimGT.Service.Booked && e.keepSet && e.energyOrder==0){noticeKind=4;return;}
+        Run.Request(Run.suggestWet);
+        if(e.service==SimGT.Service.None)noticeKind=5;
+    }
     void Capture(bool cut=false)
     {
         for(int i=0;i<samples.Length;i++) samples[i].Capture(Run.field[i],cut);
@@ -37,6 +61,7 @@ internal sealed unsafe class Weekend
     internal void Update(int action,float seconds,Command input)
     {
         Steps=0;
+        if(action!=0 && notice>0)notice-=seconds;
         if(action==0 || Run.Classified) return;
         if(Run.Ended){
             // Score every remaining car without moving the finish camera.
@@ -73,6 +98,7 @@ internal sealed unsafe class Weekend
             float* q=p+Stride*i;
             samples[i].Sample(q,(float)carry);
             q[13]=e.completed; // Scoring continues after the player camera freezes.
+            p[Stops+2*i]=e.stops;p[Stops+2*i+1]=e.penalties.missedStops;
             q[36]=e.rank;q[37]=e.finish;q[38]=e.penalty;q[39]=e.car.spec.setup.car;
         }
         p[Timing]=samples.Length;
@@ -84,5 +110,15 @@ internal sealed unsafe class Weekend
         p[Timing+5]=road.length;p[Timing+6]=road.sector1;p[Timing+7]=road.sector2;
         p[Timing+8]=road.entry;p[Timing+9]=road.exit;p[Timing+10]=road.box;
         p[Timing+11]=Run.ticks;
+        var player=Run.player;
+        var car=player.car;
+        p[Pit]=(int)player.service;p[Pit+1]=player.stops;p[Pit+2]=Run.NeedsPit?1:0;
+        p[Pit+3]=car.Stored;p[Pit+4]=car.Capacity;p[Pit+5]=car.spec.model.Electric?1:0;
+        p[Pit+6]=car.Wear;p[Pit+7]=(int)car.tyre;p[Pit+8]=car.Temp;
+        p[Pit+9]=player.keepSet?-1:(int)player.order;p[Pit+10]=player.PlannedEnergy;
+        p[Pit+11]=player.InBox?Math.Max(0,player.serviceTime-player.boxTime):player.EstimateService();
+        p[Pit+12]=player.Fuelling?2:player.CanChooseSupply?1:0;p[Pit+13]=Run.PitSpeed*3.6f;
+        p[Pit+14]=notice>0?noticeKind:-1;p[Pit+15]=car.aids.automatic?1:0;
+        p[Pit+16]=player.penalties.missedStops;p[Pit+17]=player.Fuelling?player.delivered:0;
     }
 }

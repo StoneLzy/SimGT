@@ -115,6 +115,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-grid")) return Grid;
     if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
     if (arg && !strcmp(arg,"sg-tour")) return Tour;
+    if (arg && !strcmp(arg,"sg-enduro")) return Enduro;
     if (arg && !strcmp(arg,"sg-quality")) return Quality;
     return Off;
 }
@@ -267,6 +268,11 @@ void classification(const float *p) {
         int n=snprintf(line,sizeof line,"@place %d %d %d %d %d %d\n",i,int(q[grid::model]),
                        int(q[grid::rank]),int(q[13]),int(q[grid::penalty]*1000),int(q[grid::finish]*1000));
         if (n<=0 || size_t(n)>=sizeof line || !append(line,size_t(n))) return;
+        if(p[grid::pit+2]) {
+            const float *stops=p+grid::stops+2*i;
+            n=snprintf(line,sizeof line,"@stops %d %d %d\n",i,int(stops[0]),int(stops[1]));
+            if(n<=0 || size_t(n)>=sizeof line || !append(line,size_t(n)))return;
+        }
     }
 }
 

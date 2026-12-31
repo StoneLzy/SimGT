@@ -365,13 +365,7 @@ namespace SimGT
             sound.Cue(ClubCue.Pit);
         }
         void NextTyre(int step){
-            if(Player.InBox||Player.service==Service.Exit||race.demo)return;
-            int current=Player.keepSet?0:Array.IndexOf(race.TyreOptions,(int)Player.order)+1;
-            int next=Roll(current,step,race.TyreOptions.Length+1);
-            if(next==0){
-                Player.keepSet=true;Player.manualTyres=true;
-                if(!Player.Guided&&Player.energyOrder==0)Player.energyOrder=Player.car.Capacity;
-            }else race.SelectTyre((Tyre)race.TyreOptions[next-1]);
+            if(!race.CyclePitTyre(step))return;
             if(!Player.Guided)Notice("进站服务    "+StopLabel(Player));
             sound.Cue(ClubCue.Radio);
         }

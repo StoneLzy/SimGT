@@ -15,7 +15,7 @@ internal sealed unsafe partial class DriverBook
     [DllImport(Native)] static extern int drive_store(int slot,byte* src,int bytes);
     [DllImport(Native)] static extern void drive_balance(long balance,int wins,int starts,float best,int prize,int status);
     [DllImport(Native)] static extern void drive_offer(int model,int price,int copies);
-    [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline);
+    [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline,int mask,int compound,int capacity,int electric);
     [DllImport(Native)] static extern void drive_pick(int model,int serial,int paint,int freeSlots);
     const int Magic=0x584e4753,Version=4,Header=12,Capacity=2048;
     const int LegacyStock=268,LegacyWords=768,Words=LegacyWords+(Capacity-128)*2;
@@ -83,7 +83,7 @@ internal sealed unsafe partial class DriverBook
     void Pick(){
         drive_pick(Selected,Vin,Paint,MaxExtra-data[Extras]);
         var spec=new Spec(Tune);
-        drive_rating(Selected,Slot,(int)MathF.Round(spec.PP),(int)spec.limit);
+        drive_rating(Selected,Slot,(int)MathF.Round(spec.PP),(int)spec.limit,Tyres,Tune.tyre,spec.model.EnergyCapacity,spec.model.Electric?1:0);
     }
     internal void RefreshCar(){Pick();Show();}
     internal bool Buy(int model){

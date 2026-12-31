@@ -85,7 +85,7 @@ struct Ledger {
 const char* saveNote() {
     return ledger.state==1?"BACKUP LOADED":ledger.state==2?"READ ONLY":ledger.state==3?"SAVE FAILED":"";
 }
-const char* events[]={"FREE RUN","SPRINT   /   1 LAP","SPRINT   /   2 LAPS","SPRINT   /   3 LAPS","TIME TRIAL"};
+const char* events[]={"FREE RUN","SPRINT   /   1 LAP","SPRINT   /   2 LAPS","SPRINT   /   3 LAPS","TIME TRIAL","ENDURANCE"};
 int raceState=0;
 constexpr int chunkIndices=512*3; // NXTC v6, consecutive indices in the original order.
 struct Box {vec3 center,half;};
@@ -140,19 +140,56 @@ SectionIndex library[1+circuitCount];
 Circuit circuits[circuitCount];
 static_assert(sizeof(SectionIndex)==16 && sizeof(VenueInfo)==52);
 int venue=0;
+// The order, labels and per-car inventory are supplied by the shared simulation.
+constexpr int maxTyres=24;
+struct Fitment {
+    char names[maxTyres][8]{};
+    int order[maxTyres]{},count=0;
+    int car=-1,vin=-1,mask=0,compound=0,capacity=0;
+    bool ev=false;
+    const char *label(int id)const{return id>=0&&id<count?names[id]:"KEEP";}
+    int next(int tyre,int dir)const{
+        if(!count || !mask)return -1;
+        int row=0;
+        while(row<count && order[row]!=tyre)row++;
+        for(int n=0;n<count;n++){
+            row=(row+dir+count)%count;
+            if(mask&(1<<order[row]))return order[row];
+        }
+        return -1;
+    }
+} fit;
 struct WeekendSettings {
     int circuit=0,kind=0,laps=1,grid=8,level=3,position=0,start=0;
     bool noContact=false,flying=false,consumption=false;
-    int rows()const{return kind==0?4:kind==2?2:8;}
+    bool driverPage=false;
+    int aid[7]={1,1,2,2,2,0,0}; // AT, ABS, TC, ESC, steering, cornering, braking
+    int energy=-1,tyre=-1;
+    bool race()const{return kind==grid::Sprint || kind==grid::Endurance;}
+    int rows()const{return driverPage?9:kind==grid::Free?4:kind==grid::Trial?2:8;}
     void change(int row,int dir){
+        if(driverPage){
+            if(row<7){
+                if(row==0 && models[selectedCar].direct)return;
+                const int n=row<2?2:4;
+                aid[row]=(aid[row]+dir+n)%n;
+            }else if(row==7 && fit.capacity){
+                const int step=fit.ev?5:1;
+                energy=std::clamp((energy<0?fit.capacity:energy)+step*dir,step,fit.capacity);
+            }else if(row==8)tyre=fit.next(tyre<0?fit.compound:tyre,dir);
+            return;
+        }
         if(row==0)circuit=(circuit+dir+circuitCount)%circuitCount;
-        if(row==1)kind=(kind+dir+3)%3;
+        if(row==1){
+            kind=(kind+dir+4)%4;
+            if(kind==grid::Endurance)laps=std::max(laps,4);
+        }
         if(kind==0){
             if(row==2)flying=!flying;
             if(row==3)consumption=!consumption;
         }
-        if(kind!=1)return;
-        if(row==2)laps=std::clamp(laps+dir,1,12);
+        if(!race())return;
+        if(row==2)laps=std::clamp(laps+dir,kind==grid::Endurance?4:1,12);
         if(row==3){grid=std::clamp(grid+dir,2,8);position=std::min(position,grid);}
         if(row==4)level=(level+dir+5)%5;
         if(row==5)position=(position+dir+grid+1)%(grid+1);
@@ -162,6 +199,8 @@ struct WeekendSettings {
     void write(float* axes)const{
         axes[11]=float(venue);axes[12]=float(grid);axes[13]=float(level);axes[14]=float(position);
         axes[15]=float(start);axes[16]=noContact;axes[17]=flying;axes[18]=consumption;
+        for(int i=0;i<7;i++)axes[19+i]=float(aid[i]);
+        axes[26]=float(energy);axes[27]=float(tyre);
     }
 } options,draft;
 int optionRow=0;
@@ -324,10 +363,12 @@ void standings(const float* p,int mode) {
     rect(146,54,988,5,teal);
     text(final?"RACE RESULTS":"CHEQUERED FLAG",190,130,53,white,1);
     snprintf(s,sizeof s,"%s    /    %d LAP%s    /    %s",circuits[venue].info.code,int(p[grid::laps]),
-             p[grid::laps]==1?"":"S",mode==2?"DEMO":"SPRINT");
+             p[grid::laps]==1?"":"S",p[grid::pit+2]?"ENDURANCE":mode==2?"DEMO":"SPRINT");
     right(s,1094,122,18,teal);
     text("POS",193,182,16,ice);text("DRIVER",275,182,16,ice);
     text("CAR",518,182,16,ice);right("PENALTY",869,182,16,ice);
+    const bool enduro=p[grid::pit+2]>0;
+    if(enduro)right("PITS",759,182,16,ice);
     right("TOTAL TIME",1088,182,16,ice);
     for (int i=0;i<int(p[grid::count]);++i) {
         const float *q=p+grid::stride*i;
@@ -340,7 +381,11 @@ void standings(const float* p,int mode) {
         snprintf(s,sizeof s,"%02d",position);
         text(s,193,y+32,28,color,1);
         text(models[i].names.driver,275,y+32,22,color);
-        text(car.label,500,y+32,std::min(21.f,21.f*256.f/measure(car.label,21)),color);
+        text(car.label,500,y+32,std::min(21.f,21.f*(enduro?200.f:256.f)/measure(car.label,21)),color);
+        if(enduro){
+            snprintf(s,sizeof s,"%d",int(p[grid::stops+2*i]));
+            right(s,758,y+32,21,p[grid::stops+2*i+1]?red:color);
+        }
         if (q[grid::penalty]>0) snprintf(s,sizeof s,"+%.1f s",q[grid::penalty]);
         else strcpy(s,"-");
         right(s,869,y+32,21,q[grid::penalty]>0?red:ice);
@@ -423,29 +468,44 @@ void catalogue() {
 void schedule(){
     char s[96];
     const auto &c=circuits[draft.circuit];
-    const char* kinds[]={"FREE RUN","SPRINT","TIME TRIAL"};
+    const char* kinds[]={"FREE RUN","SPRINT","TIME TRIAL","ENDURANCE"};
     const char* difficulties[]={"BEGINNER","CASUAL","STANDARD","ADVANCED","EXPERT"};
     const char* starts[]={"STANDING","ROLLING    12 M","ROLLING    16 M","ROLLING    22 M"};
     rect(0,0,1280,720,vec4(.005,.019,.035,.76));
     rect(106,37,1068,646,vec4(.012,.034,.054,.96));rect(106,37,1068,5,teal);
-    text("RACE WEEKEND",151,110,52,white,1);
+    text(draft.driverPage?"DRIVER SETTINGS":"RACE WEEKEND",151,110,52,white,1);
     snprintf(s,sizeof s,"%02d   /   %02d    CIRCUITS",draft.circuit+1,circuitCount);
-    right(s,1129,103,21,teal);
+    right(draft.driverPage?models[selectedCar].names.label:s,1129,103,21,teal);
     int row=0;
     auto choice=[&](const char *label,const char *value) {
-        float y=150+row*54;
+        float h=draft.driverPage?48:54,y=145+row*h;
         bool focus=row==optionRow;
-        if(focus){rect(147,y,987,53,vec4(.018,.203,.221,1));rect(147,y,4,53,teal);}
-        rect(147,y+53,987,1,vec4(.13,.23,.27,.7));
+        if(focus){rect(147,y,987,h-1,vec4(.018,.203,.221,1));rect(147,y,4,h-1,teal);}
+        rect(147,y+h-1,987,1,vec4(.13,.23,.27,.7));
         text(label,173,y+36,21,focus?teal:ice);
         right(value,1093,y+37,27,focus?teal:white,1);
         if(focus)right(">",1120,y+35,20,teal);
         row++;
     };
+    if(draft.driverPage){
+        const char *levels[]={"OFF","LOW","STANDARD","HIGH"};
+        const char *slowing[]={"OFF","LIFT ONLY","LIGHT BRAKE","BRAKE AND FOLLOW"};
+        const int *a=draft.aid;
+        choice("GEARBOX",models[selectedCar].direct?"DIRECT":a[0]?"AUTOMATIC":"MANUAL    A +    Y -");
+        choice("ABS",a[1]?"ON":"OFF");
+        choice("TRACTION CONTROL",levels[a[2]]);
+        choice("STABILITY CONTROL",levels[a[3]]);
+        choice("STEERING ASSIST",levels[a[4]]);
+        choice("CORNER ASSIST",levels[a[5]]);
+        choice("BRAKE ASSIST",slowing[a[6]]);
+        snprintf(s,sizeof s,"%d / %d %s",draft.energy<0?fit.capacity:draft.energy,fit.capacity,fit.ev?"%":"L");
+        choice(fit.ev?"START CHARGE":"START FUEL",s);
+        choice("START TYRES    /    IN STOCK",fit.label(draft.tyre<0?fit.compound:draft.tyre));
+    }else{
     snprintf(s,sizeof s,"%s    /    %s    /    %d.%03d KM",c.info.title,c.info.nation,c.metres/1000,c.metres%1000);
     choice("CIRCUIT",s);
     choice("EVENT",kinds[draft.kind]);
-    if(draft.kind==1){
+    if(draft.race()){
         snprintf(s,sizeof s,"%d",draft.laps);choice("LAPS",s);
         snprintf(s,sizeof s,"%d",draft.grid);choice("CARS",s);
         choice("AI LEVEL",difficulties[draft.level]);
@@ -458,7 +518,9 @@ void schedule(){
         choice("TYRE AND ENERGY USE",draft.consumption?"ON":"OFF");
         text("DRIVE AT YOUR OWN PACE. CROSS THE LINE TO START A LAP.",173,490,20,ice);
     } else text("FLYING START    /    CROSS THE LINE TO START THE CLOCK",173,449,20,ice);
-    text("UP / DOWN   SELECT        < >   CHANGE        L / R   CIRCUIT",154,637,19,ice);
+    }
+    text(draft.driverPage?"UP / DOWN   SELECT     < >   CHANGE     X   EVENT":
+         "UP / DOWN   SELECT     < >   CHANGE     L / R   CIRCUIT     X   DRIVER",154,637,18,ice);
     right("A   APPLY          B   CANCEL",1124,638,22,teal,1);
 }
 
@@ -523,6 +585,38 @@ void workshop(){
     }
 }
 
+void strategy(const float *p,bool demo){
+    const float *q=p+grid::pit;
+    const int phase=int(q[0]),stops=int(q[1]),supply=int(q[12]),notice=int(q[14]);
+    const bool required=q[2] && !stops,ev=q[5]>0;
+    const char *unit=ev?"%":"L";
+    char s[112];
+    rect(251,605,638,74,dark,8);
+    const char *phaseNames[]={"ON TRACK","PIT REQUEST","PIT ENTRY","SERVICE","PIT EXIT"};
+    const char *label=phaseNames[phase];
+    if(!phase)label=required?"PIT REQUIRED":stops?"PIT DONE":!q[15]?"MT   A +   Y -":"ON TRACK";
+    if(!phase && notice==3)label="FINAL LAP";
+    if(!phase && notice==4)label="NO SERVICE";
+    if(!phase && notice==5)label="CANCELLED";
+    text(label,272,634,19,required && !phase?red:teal,1);
+    snprintf(s,sizeof s,"%s   %d C    /    %d%% LIFE",fit.label(int(q[7])),int(roundf(q[8])),
+             int(roundf(100*std::clamp(1.f-q[6],0.f,1.f))));
+    text(s,464,634,18,white,1);
+    snprintf(s,sizeof s,"%.1f / %d %s",q[3],int(q[4]),unit);
+    right(s,867,634,19,white,1);
+    if(phase==4)snprintf(s,sizeof s,"%d KM/H LIMIT     /     %d STOP%s COMPLETE",int(roundf(q[13])),stops,stops==1?"":"S");
+    else if(phase || notice==1){
+        const char *order=supply==2?(ev?"CHARGING":"FUELLING"):q[10]?(ev?"CHARGE":"REFUEL"):"NO FILL";
+        snprintf(s,sizeof s,"%s   /   %s    %.1f S",fit.label(int(q[9])),order,q[11]);
+    }else if(demo)snprintf(s,sizeof s,"AUTO DRIVER     /     %d STOP%s",stops,stops==1?"":"S");
+    else if(required && int(p[13])+2==int(p[grid::laps]))strcpy(s,"LAST LAP TO REQUEST PIT ASSIST");
+    else strcpy(s,"L3   NEXT TYRES");
+    text(s,272,663,17,ice);
+    const bool finalLap=p[grid::laps]>0 && p[13]+1>=p[grid::laps];
+    if(!demo)right(supply==2?"R3   END FILL":supply==1?"R3   TOGGLE FILL":
+                   phase==4?"AUTO EXIT":phase==3?"RELEASING":phase==1?"R3   CANCEL":
+                   finalLap?"MANUAL PIT ENTRY":"R3   REQUEST PIT",867,663,17,teal);
+}
 void layout(const float* p,int mode,bool paused,bool profile,int view) {
     char s[128];
     const int entries=int(p[grid::count]);
@@ -555,7 +649,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         }
         rect(699,486,528,53,dark,7);rect(699,486,4,53,teal,7);
         text("R    EVENT",720,520,20,teal);
-        if(options.kind==1)snprintf(s,sizeof s,"SPRINT    /    %d LAP%s",options.laps,options.laps==1?"":"S");
+        if(options.race())snprintf(s,sizeof s,"%s    /    %d LAP%s",options.kind==grid::Endurance?"ENDURANCE":"SPRINT",options.laps,options.laps==1?"":"S");
         else strcpy(s,events[eventChoice]);
         right(s,1207,523,30,white,1);
         rect(699,442,528,36,dark,7);
@@ -579,7 +673,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         text(s,70,521,18,teal,0,1);
         float size=std::min(84.f,84.f*595.f/measure(display.names.label,84,1));
         text(display.names.label,66,592,size,white,1);
-        rect(47,630,176,47,teal,9);text(eventChoice>0 && eventChoice<4?"A    RACE":"A    DRIVE",85,662,24,vec4(.01,.055,.08,1),1);
+        rect(47,630,176,47,teal,9);text(options.race()?"A    RACE":"A    DRIVE",85,662,24,vec4(.01,.055,.08,1),1);
         text("Y   DEMO",260,661,21,white);
         text("-   CARS",405,661,21,teal);
         text("ZL / ZR   ZOOM",580,661,19,ice);
@@ -627,7 +721,10 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         text("BRK",56,662,15,ice);text("GAS",138,662,15,ice);
         rect(94,649,34,13,vec4(.36,.39,.42,1));rect(94,649,34*p[10],13,red);
         rect(178,649,35,13,vec4(.36,.39,.42,1));rect(178,649,35*p[9],13,teal);
-        if (p[30]<6 && !paused) {
+        if(!paused && !bench.done && (!bench.test || bench.test==live::Enduro) &&
+           (p[30]>=6 || p[grid::pit] || p[grid::pit+14]>=0 || p[grid::pit+2])){
+            strategy(p,mode==2);
+        }else if (p[30]<6 && !paused) {
             rect(332,638,527,37,dark,6);
             text(mode==2?"B  RETURN       R  CAMERA       -  PAUSE":"ZR  GAS       ZL  BRAKE       X  RECOVER       R  CAMERA",
                 357,663,17,white);
@@ -659,7 +756,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 const float y=250+i*32;
                 text(bench.label(i+1),326,y,21,white);
 #ifdef __SWITCH__
-                if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour) {
+                if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour || bench.test==live::Enduro) {
                     right("-",575,y,22,ice);right("-",696,y,22,ice);
                 } else {
                     snprintf(s,sizeof s,"%.1f",q.fps());right(s,575,y,22,teal);
@@ -673,7 +770,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 snprintf(s,sizeof s,"%d",q.frames);right(s,952,y,22,white);
             }
             rect(326,428,626,1,vec4(.30,.40,.44,.58));
-            if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour)
+            if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour || bench.test==live::Enduro)
                 text("Image comparison only. Timing disabled.",326,467,20,ice);
             if (bench.test==live::Power || bench.test==live::Drive || bench.test==live::AA || bench.test==live::Auto)
                 text("Check measured clocks in the log.",326,467,20,ice);
@@ -688,6 +785,10 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             text("PAUSED",488,311,98,white,1);
             text("-   RESUME         A   RESTART         B   GARAGE",411,390,23,teal);
             text("L   Handbrake      Right stick   Pedals      R   Camera",405,457,19,white);
+            if(mode==1){
+                text("R3   Pit request or fill      L3   Next tyres",451,568,19,teal);
+                if(!p[grid::pit+15])text("A   Shift up          Y   Shift down",484,603,19,white);
+            }
             text("Up   Frame stats      Down   Resolution      +   Exit",413,492,19,white);
             text("D-pad right   Mark trace while driving     +   Save & exit",396,527,19,ice);
         }
@@ -701,10 +802,10 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 rect(414,86,445,35,dark,6);
                 text(bench.captureResult==0?"SAVE REQUEST SENT":"UNAVAILABLE   /   HOLD CAPTURE NOW",434,110,18,white);
             }
-        } else if (trace::marks>savedMarks && !paused) {
-            rect(42,595,296,31,dark,5);
+        } else if (trace::marks>savedMarks && !paused && !bench.test) {
+            rect(42,565,296,31,dark,5);
             snprintf(s,sizeof s,"MARK %02d     %.1f s      +   SAVE LOG",trace::marks,trace::sinceMark());
-            text(s,56,616,16,teal);
+            text(s,56,586,16,teal);
         }
     }
     if (profile && !bench.done) {
@@ -1397,8 +1498,19 @@ extern "C" void drive_pick(int id,int vin,int hue,int freeSlots) {
     buying=false;
 }
 
-extern "C" void drive_rating(int id,int slot,int points,int redline) {
+extern "C" int drive_compound(int row,int id,int count,const char *code) {
+    if(!code || count>maxTyres || row<0 || row>=count || id<0 || id>=count)return 0;
+    fit.count=count;fit.order[row]=id;
+    snprintf(fit.names[id],sizeof fit.names[id],"%s",code);
+    return 1;
+}
+extern "C" void drive_rating(int id,int slot,int points,int redline,int mask,int compound,int capacity,int electric) {
     if(id!=selectedCar || id<0 || id>=modelCount)return;
+    if(id!=fit.car || serial!=fit.vin || slot!=activeSlot || fit.mask!=mask || fit.compound!=compound){
+        options.energy=options.tyre=-1;
+    }
+    fit.car=id;fit.vin=serial;fit.mask=mask;fit.compound=compound;
+    fit.capacity=capacity;fit.ev=electric!=0;
     activeSlot=slot;activePP=points;activeLimit=redline;
 }
 extern "C" void drive_sheet(const char *labels,int count,int row,int active,int flags) {
@@ -1409,6 +1521,7 @@ extern "C" void drive_sheet(const char *labels,int count,int row,int active,int 
 
 extern "C" int drive_input(float *axes) {
     axes[9]=axes[10]=0;
+    axes[28]=axes[29]=axes[30]=axes[31]=0;
     WeekendSettings{}.write(axes);
     if (failure[0]) return -1;
     Input in;
@@ -1508,8 +1621,8 @@ extern "C" int drive_input(float *axes) {
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
             axes[5]=1;
-            axes[6]=bench.race()?grid::Sprint:grid::Free;
-            axes[7]=1;axes[8]=float(defaultCar);axes[9]=-1; // factory test, bypass the manual setup
+            axes[6]=bench.test==live::Enduro?grid::Endurance:bench.race()?grid::Sprint:grid::Free;
+            axes[7]=bench.test==live::Enduro?4:1;axes[8]=float(defaultCar);axes[9]=-1; // factory test, bypass the manual setup
             raceState=0;
             trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;
             return mode?3:2;
@@ -1544,8 +1657,9 @@ extern "C" int drive_input(float *axes) {
     }
     if(!mode && !choosing && !sheet.count && (!bench.test || bench.test==live::Tour) &&
        !bench.requested && (planning || in.back)){
-        if(!planning){draft=options;optionRow=0;planning=true;sheet.openKey=false;}
+        if(!planning){draft=options;draft.driverPage=false;optionRow=0;planning=true;sheet.openKey=false;}
         else if(in.back)planning=false;
+        else if(in.reset){draft.driverPage=!draft.driverPage;optionRow=0;}
         else if(in.start){
             if(venue!=draft.circuit){
                 const int64_t startLoad=drive_ns();
@@ -1555,13 +1669,13 @@ extern "C" int drive_input(float *axes) {
                 hud::loading(1,"READY");
             }
             options=draft;
-            eventChoice=options.kind==1?std::min(options.laps,3):options.kind==2?4:0;
+            eventChoice=options.kind==1?std::min(options.laps,3):options.kind==2?4:options.kind==3?5:0;
             planning=false;action=2;
         } else {
             if(in.stats)optionRow=(optionRow+draft.rows()-1)%draft.rows();
             if(in.quality)optionRow=(optionRow+1)%draft.rows();
             if(in.mark || in.aa)draft.change(optionRow,in.mark?1:-1);
-            if(in.camera || in.previous)draft.change(0,in.camera?1:-1);
+            if(!draft.driverPage && (in.camera || in.previous))draft.change(0,in.camera?1:-1);
         }
         in={};
     }
@@ -1611,8 +1725,9 @@ extern "C" int drive_input(float *axes) {
     }
     if (!mode) {
         if (in.camera) {
-            eventChoice=(eventChoice+1)%5;
-            options.kind=eventChoice==0?0:eventChoice==4?2:1;
+            eventChoice=(eventChoice+1)%6;
+            options.kind=eventChoice==0?0:eventChoice==4?2:eventChoice==5?3:1;
+            if(options.kind==grid::Endurance)options.laps=std::max(options.laps,4);
             if(options.kind==1)options.laps=eventChoice;
         }
         if (in.color) {
@@ -1653,8 +1768,12 @@ extern "C" int drive_input(float *axes) {
     if (action==2 || action==3) {last=0;stats={};dt=0;}
     frameDt=dt;
     axes[5]=mode && !paused ? 1.f : 0.f;
-    axes[6]=!mode || !eventChoice ? grid::Free : eventChoice==4 ? grid::Trial : grid::Sprint;
-    axes[7]=options.kind==1 ? options.laps : 1;
+    axes[6]=mode?options.kind:grid::Free;
+    axes[7]=options.race() ? options.laps : 1;
+    if(mode==1 && !bench.test && !raceState && action==1){
+        axes[28]=in.spin;axes[29]=in.power;
+        axes[30]=in.start;axes[31]=in.demo;
+    }
     options.write(axes);
     axes[8]=float(selectedCar);
     axes[0]=dt;axes[1]=in.steer;axes[2]=in.gas;axes[3]=in.brake;axes[4]=in.handbrake?1:0;
@@ -1715,6 +1834,15 @@ extern "C" void drive_frame(float *p) {
             ++bench.shot;
         } else if(stage!=4)++bench.shot;
         if(frame==(circuitCount+1)*6)bench.advance=true;
+    }
+    if (bench.active() && bench.test==live::Enduro && live::connected()) {
+        // One shot per physical transition, not a guessed time on the lap.
+        const int phase=int(p[grid::pit]);
+        const bool ready[]={phase==2,phase==3,phase==4,raceState==grid::Results};
+        if(bench.shot<4 && ready[bench.shot]){
+            live::still(++bench.shot,height,true);
+            last=0;
+        }
     }
     if (bench.active() && bench.test==live::Grid && live::connected()) {
         // Dedicated, untimed validation. These are the actual 720p output

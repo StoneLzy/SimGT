@@ -10,10 +10,47 @@ internal static class DriverBookTest
     static void Check(bool condition,string reason){
         if(!condition)throw new Exception(reason);
     }
+    static void CheckStrategy(Road road,int id){
+        var setup=Setup.Factory(id);
+        int original=setup.tyre;
+        var session=new Weekend(road,id,false,3,1,setup,1<<original,energy:42,tyre:(int)Tyre.Rain);
+        var run=session.Run;
+        var e=run.player;
+        Check(run.NeedsPit && run.laps==4 && e.car.Stored==42,"Endurance grid");
+        Check((int)e.car.tyre==original && run.TyreOptions.Length==1,"Unowned tyre fitted");
+        session.Service(false,true);
+        Check(e.keepSet && e.manualTyres && e.energyOrder>0,"Keep tyres");
+        session.Service(false,true);
+        Check(!e.keepSet && (int)e.order==original,"Fitting order");
+        session.Service(true,false);
+        Check(e.service==Service.Booked,"Request");
+        session.Service(true,false);
+        Check(e.service==Service.None,"Cancel");
+        e.completed=3;
+        session.Service(true,false);
+        Check(e.service==Service.None,"Booked on last lap");
+        e.service=Service.Entry;
+        session.Service(true,false);
+        Check(e.PlannedEnergy==0,"Disable fill");
+        session.Service(true,false);
+        Check(e.PlannedEnergy==e.car.Capacity,"Enable fill");
+        e.service=Service.Stop;e.requested=8;e.delivered=3;e.boxTime=e.WheelService+1;
+        session.Service(true,false);
+        Check(e.supplyStopped&&e.requested==3,"End fill");
+        int electric=Array.FindIndex(Model.All,c=>c.Electric);
+        var ev=Setup.Factory(electric);
+        var charge=new Weekend(road,electric,false,3,4,ev,1<<ev.tyre,energy:65).Run.player.car;
+        Check(charge.Stored==65 && charge.Capacity==100,"EV percent");
+        var demo=new Weekend(road,id,true,3,4);
+        demo.Service(true,true);
+        Check(!demo.Run.player.manualTyres&&demo.Run.player.service==Service.None,"Changed AI strategy");
+        Console.WriteLine("Pit service OK. Stock, booking, cancel, last lap, skip / stop filling, EV charge and demo.");
+    }
     internal static int CheckBook(Road road,int id){
         string dir=Environment.GetEnvironmentVariable("NX_DRIVER_DIR");
         Check(!string.IsNullOrWhiteSpace(dir)&&!Directory.Exists(dir),"Requires a fresh temporary path");
         string a=Path.Combine(dir,"driver-0.zst"),b=Path.Combine(dir,"driver-1.zst");
+        CheckStrategy(road,id);
         var book=new DriverBook(id);
         var demo=new Weekend(road,id,true,1).Run;
         demo.ticks=100;demo.player.completed=1;

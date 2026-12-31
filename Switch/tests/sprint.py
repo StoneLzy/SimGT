@@ -15,13 +15,13 @@ import live
 import trace
 
 root=Path(sys.argv[1]).resolve()
-for case in ("fleet","grid","race","quality"):
+for case in sys.argv[2:] or ("fleet","grid","race","quality","enduro"):
     with tempfile.TemporaryDirectory(dir=root) as folder:
         out=Path(folder)
         (out/"circuits.pack").symlink_to(root/"circuits.pack")
         parent,child=socket.socketpair()
         parent.settimeout(25)
-        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="495" if case=="fleet" else "2850")
+        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="495" if case=="fleet" else "12000" if case=="enduro" else "2850")
         with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
                                          pass_fds=[child.fileno()]) as game:
             child.close()
@@ -35,6 +35,21 @@ for case in ("fleet","grid","race","quality"):
         assert frames.read_bytes()==backup.read_bytes()
         rows=trace.read_log(frames)
         assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==(3 if case=="quality" else 2) for r in rows)
+        if case=="enduro":
+            with (out/"classification.csv").open() as f: results=list(csv.DictReader(f))
+            with (out/"stops.csv").open() as f: stops=list(csv.DictReader(f))
+            assert len(stops)==8 and all(int(r["stops"])>=1 and not int(r["missed_stops"]) for r in stops)
+            assert len(results)==8 and all(int(r["laps"])==4 for r in results)
+            assert not list(trace.measurements(rows))
+            for i in range(1,5):
+                path=out/f"enduro-{i}.png"
+                with Image.open(path) as image:
+                    assert image.size==(1280,720) and min(ImageStat.Stat(image).stddev[:3])>10
+                (root/path.name).write_bytes(path.read_bytes())
+            for name in ("classification.csv","stops.csv"):
+                (root/("enduro-"+name)).write_bytes((out/name).read_bytes())
+            print("Endurance OK. Eight cars, four laps, mandatory stops, four stages and classification.",len(rows))
+            continue
         if case=="fleet":
             with (out/"fleet.csv").open() as f: fleet=list(csv.DictReader(f))
             assert len(fleet)==67 and fleet[2]["key"]=="R34"

@@ -15,6 +15,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern int drive_open();
     [DllImport(Native)] static extern int drive_scratch(int begin);
     [DllImport(Native)] static extern void drive_probe_result(int success);
+    [DllImport(Native)] static extern int drive_compound(int row,int id,int count,byte* code);
     [DllImport(Native)] static extern int drive_car(int id,int count,byte* text,int year,int limit,int pp,int direct,int initial);
     [DllImport(Native)] static extern int drive_input(float* axes);
     [DllImport(Native)] static extern void drive_frame(float* pose);
@@ -61,6 +62,11 @@ internal static unsafe class Drive
     static void RegisterCars(int initial)
     {
         byte* text=stackalloc byte[116];
+        for(int i=0;i<Compound.Order.Length;i++){
+            int t=Compound.Order[i];
+            Label(text,8,Compound.All[t].code);
+            if(drive_compound(i,t,Compound.All.Length,text)==0)throw new InvalidOperationException("Compound index mismatch");
+        }
         for(int i=0;i<Model.All.Length;i++){
             var m=Model.All[i];
             var spec=new Spec(Setup.Factory(i));
@@ -125,9 +131,10 @@ internal static unsafe class Drive
             var game=new Weekend(road,id,false,tune:book?.Tune,stock:book?.Tyres??0);
             var run=game.Run;
             float* pose=stackalloc float[Weekend.Size];
-            float* axes=stackalloc float[19];
+            float* axes=stackalloc float[32];
 #if !SWITCH_NX
             bool trace = Environment.GetEnvironmentVariable("NX_INPUT_TEST") != null;
+            bool pitTest=Environment.GetEnvironmentVariable("NX_PIT_TEST")!=null;
             bool weekend=Environment.GetEnvironmentVariable("NX_WEEKEND_TEST")!=null;
             bool tuning=Environment.GetEnvironmentVariable("NX_TUNE_TEST")!=null;
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
@@ -171,10 +178,14 @@ internal static unsafe class Drive
                         course=course,grid=(int)axes[12],level=(int)axes[13],startPosition=(int)axes[14],
                         startMode=(int)axes[15],noContact=axes[16]>0,freeFly=axes[17]>0,freeConsumption=axes[18]>0
                     };
-                    game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7],active?.Tune,active?.Tyres??0,plan);
+                    var assists=new Assists{automatic=axes[19]>0,abs=axes[20]>0,tc=(int)axes[21],
+                        stability=(int)axes[22],steer=(int)axes[23],corner=(int)axes[24],slowing=(int)axes[25]};
+                    game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7],active?.Tune,active?.Tyres??0,plan,
+                                     assists,(int)axes[26],(int)axes[27]);
                     run=game.Run;
                 }
-                var command=new Command{analog=true,keyboard=false,
+                if(axes[28]>0 || axes[29]>0)game.Service(axes[28]>0,axes[29]>0);
+                var command=new Command{analog=true,keyboard=false,up=axes[30]>0,down=axes[31]>0,
                     steer=axes[1],throttle=axes[2],brake=axes[3],handbrake=axes[4]};
                 game.Update(action,axes[0],command);
                 if(action!=0)book?.Observe(run);
@@ -188,6 +199,11 @@ internal static unsafe class Drive
                 pose[35] = (drive_ns()-audioStart)*1e-3f;
                 drive_frame(pose);
 #if !SWITCH_NX
+                if(pitTest){
+                    var e=run.player;
+                    var car=e.car;
+                    Console.WriteLine($"pit {++frame} {run.mode} {run.laps} {car.aids.automatic} {car.aids.abs} {MathF.Round(car.Stored)} {(int)car.tyre} {e.service} {e.manualTyres} {car.gear} {book.Tune.tyre} {book.Balance} {book.Paint} {run.ticks}");
+                }
                 if(weekend)Console.WriteLine($"weekend {++frame} {run.road.code} {run.mode} {run.field.Length} {run.laps} {run.difficulty} {run.player.startPosition} {run.StartMode} {run.noContact} {run.Forming} {book.Paint} {book.Races}");
                 if(tuning){
                     var setup=run.player.car.spec.setup;

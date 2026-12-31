@@ -58,9 +58,10 @@ with tempfile.TemporaryDirectory(dir=directory) as folder:
         assert runs[start]==("Sprint",8,laps,0,5)
     assert runs[98][3]==0 and runs[119][3]>0
     assert runs[119][3]==runs[120][3]==runs[126][3]<runs[127][3]
-    assert runs[212][:2]==("TimeTrial",1) and runs[242][:2]==("Free",1)
+    assert runs[212][:2]==("TimeTrial",1) and runs[242][:3]==("Endurance",8,4)
+    assert runs[272][:2]==("Free",1)
     assert runs[338][:2]==("Free",1)
-    print("Garage: 1-3 lap sprints, P5 standing starts, countdown, pause, restart, time trial and free run passed.")
+    print("Garage: 1-3 lap sprints, P5 standing starts, countdown, pause, restart, time trial, endurance and free run passed.")
     assert not (test/"traces").exists()
     run(test, NX_FRAMES="1500", NX_TRACE_TEST="1")
     file, = (test/"traces").glob("*.csv")

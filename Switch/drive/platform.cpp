@@ -145,6 +145,7 @@ void present() {
     if (auto err=glGetError()) {fprintf(stderr,"GL error %x at %d\n",err,frame);abort();}
     if (frame==1 || frame==3 || frame==5 || frame==60 || frame==150 || frame==350 || frame==800 || frame==1500 || frame==2300)
         snapshot(frame);
+    if (getenv("NX_PIT_TEST") && (frame==5||frame==14||frame==132||frame==136))snapshot(frame);
     if (getenv("NX_WEEKEND_TEST") && (frame==21||frame==23||frame==24||frame==170))snapshot(frame);
     if (getenv("NX_TUNE_TEST") && (frame==7 || frame==10 || frame==14 || frame==20 || frame==25)) snapshot(frame);
     if (frame==2271*6+1) snapshot(frame);
@@ -153,6 +154,22 @@ bool beforeStart() { return true; }
 void loadingPresent() {}
 bool poll(Input &s) {
     ++frame;
+    if (getenv("NX_PIT_TEST")) {
+        // Endurance, MT, ABS off, power/fuel -1, different stock tyres.
+        s.back=frame==2||frame==142;
+        s.quality=frame==3||frame==8||frame==13;
+        s.aa=frame==4||frame==12;
+        s.reset=frame==6;
+        s.mark=frame==7||frame==9||frame==14;
+        s.color=s.aa||s.mark;
+        s.stats=frame==10||frame==11||frame==12;
+        s.start=frame==15||frame==17||frame==120;
+        s.demo=frame==130;
+        s.spin=frame==122||frame==132||frame==134;
+        s.power=frame==125;
+        s.pause=frame==135||frame==140;
+        return frame<=145;
+    }
     if (getenv("NX_WEEKEND_TEST")) {
         // Cancel a course change. Then choose LS / 2 laps / 7 cars / standard /
         // P1 / 12 m rolling start / no contact. Return to the garage.
@@ -190,10 +207,10 @@ bool poll(Input &s) {
     }
     if (getenv("NX_EVENT_TEST")) {
         // Use the garage and controls a player uses, without any nxlink plan.
-        s.camera=frame==2 || frame==130 || frame==154 || frame==180 || frame==210 || frame==240;
-        s.start=frame==3 || frame==146 || frame==156 || frame==182 || frame==212 || frame==242;
+        s.camera=frame==2 || frame==130 || frame==154 || frame==180 || frame==210 || frame==240 || frame==270;
+        s.start=frame==3 || frame==146 || frame==156 || frame==182 || frame==212 || frame==242 || frame==272;
         s.pause=frame==120 || frame==126 || frame==143;
-        s.back=frame==151 || frame==177 || frame==207 || frame==237 || frame==338;
+        s.back=frame==151 || frame==177 || frame==207 || frame==237 || frame==267 || frame==338;
         s.gas=frame>=4 && frame<120?1.f:0.f;
         return frame<=340;
     }

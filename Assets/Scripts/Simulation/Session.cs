@@ -298,6 +298,19 @@ namespace SimGT
             if(suggest&&player.service==Service.Booked&&!player.keepSet&&!player.manualTyres&&Weather.WetWeekend(sky))
                 player.order=Suggested(player);
         }
+        // Both garage frontends cycle through the same entitled compounds.
+        // Slot zero leaves the current set on the car.
+        public bool CyclePitTyre(int step){
+            var e=player;
+            if(e.InBox||e.service==Service.Exit||demo)return false;
+            int current=e.keepSet?0:Array.IndexOf(TyreOptions,(int)e.order)+1;
+            int next=(current+step+TyreOptions.Length+1)%(TyreOptions.Length+1);
+            if(next==0){
+                e.keepSet=true;e.manualTyres=true;
+                if(!e.Guided&&e.energyOrder==0)e.energyOrder=e.car.Capacity;
+            }else SelectTyre((Tyre)TyreOptions[next-1]);
+            return true;
+        }
         public void SelectTyre(Tyre compound)
         {
             if(player.InBox||player.service==Service.Exit||Ended||Array.IndexOf(TyreOptions,(int)compound)<0)return;

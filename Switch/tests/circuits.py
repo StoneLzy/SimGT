@@ -47,3 +47,20 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
         for n in (21,23,24,170):
             (root/f"weekend-{n}.png").write_bytes((path/f"nx-{n:04}.png").read_bytes())
         print("Weekend menu OK. Cancel, course switch, grid, AI, starting position, rolling flag, no contact and garage.")
+
+    with tempfile.TemporaryDirectory(dir=root) as garage:
+        path=Path(garage)
+        (path/"circuits.pack").symlink_to(root/"circuits.pack")
+        env=dict(os.environ,NX_PIT_TEST="1",NX_DRIVER_DIR=str(path/"records"))
+        log=subprocess.check_output(["dotnet",str(root/"SimGTNX.dll")],cwd=path,env=env,timeout=40,text=True)
+        data={int(r[1]):r[2:] for r in map(str.split,log.splitlines()) if r and r[0]=="pit"}
+        assert data[17][:9]==["Endurance","4","False","False","64","4","None","False","1"],data[17]
+        assert data[120][8]=="2" and data[130][8]=="1"
+        assert data[122][6:8]==["Booked","False"] and data[125][6:8]==["Booked","True"]
+        assert data[132][6]=="None" and data[134][6]=="Booked"
+        assert data[134][-1]==data[136][-1] and int(data[141][-1])>int(data[136][-1])
+        assert all(row[9:12]==["1","175000","0"] for row in data.values())
+        assert data[142][0]=="Free"
+        for n in (5,14,132,136):
+            (root/f"strategy-{n}.png").write_bytes((path/f"nx-{n:04}.png").read_bytes())
+        print("Driver and pit controls OK. Manual gears, ABS, pre-race fuel and tyres, pit request and no garage changes.")
