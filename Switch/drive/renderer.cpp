@@ -46,7 +46,7 @@ Target reference;
 AdaptiveResolution resolution;
 bool automatic=false;
 GLuint previousAsphalt[2]{};bool inspectOldAsphalt=false;
-GLuint skyProgram, worldProgram, solidProgram, wireProgram, carProgram, staffProgram, depthProgram, resolveProgram, hudProgram;
+GLuint skyProgram, worldProgram, solidProgram, wireProgram, carProgram, staffProgram, depthProgram, resolveProgram, hudProgram,studioProgram,marina,plateProgram;
 GLint output;
 int width=960, height=540, batches=0, triangles=0;
 char failure[1024];
@@ -67,7 +67,8 @@ struct Mesh {
 constexpr int maxModels=128;
 struct CarAsset {
     struct Info {char key[24];vec3 wheel[4];} info{};
-    vector<Mesh> parts;
+    vector<Mesh> parts,lower,plate;
+    vec2 plateAspect{};
 } cars[maxModels*2];
 static_assert(sizeof(CarAsset::Info)==72);
 struct Listing {
@@ -280,7 +281,24 @@ vec2 mapCenter;
 float mapFactor;
 float sceneRadius;
 int64_t loadUs=0;
-vector<Mesh> meshes;
+vector<Mesh> meshes,studioMeshes[3],forgedMeshes[30];
+// Static body choices and measured fit are supplied only on a new session or
+// changed draft, not recomputed by the renderer every frame.
+struct VisualFit {
+    int model=-1,rims=0,wing=0,splitter=0,skirts=0,diffuser=0,roof=0,team69=0;
+    vec4 fender{},tub{};
+    float drop=0,rake=0,track[2]{},width[2]{1,1},rimWidth[2]{1,1},radius[2]{},camber[2]{},bodyWidth=1.8f,length=4.4f;
+} visual[grid::maxCars];
+constexpr int bodyBase=16,lowerBase=256,plateGroup=512;
+GLuint plateTexture[grid::maxCars]{};bool plateActive[grid::maxCars]{};
+// Only matching original hardware is submitted. Registration islands remain
+// visible until the independently rendered original stamp is installed.
+bool bodyVisible(int group,const VisualFit &v,bool replacementPlate=false){
+    if(group>=lowerBase){int q=group-lowerBase;return (q<=2&&v.splitter==q)||(q>=3&&q<=4&&v.skirts==q-2)||(q>=5&&q<=6&&v.diffuser==q-4);}
+    if(group<bodyBase)return true;
+    const int f=group-bodyBase;
+    return (!(f&1)||v.wing==0)&&(!(f&2)||v.wing==1)&&(!(f&4)||v.wing==2)&&!(f&8)&&(!(f&16)||v.roof)&&(!(f&32)||!v.team69)&&(!(f&64)||!replacementPlate);
+}
 vector<vec2> route;
 struct Stats {
     float fps=0,mean=0,peak=0,sim=0;
@@ -1226,17 +1244,17 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
         surface(atlas,1024,768,data+sizeof(hud::advance),true);
     } else if (type==1 && size==2048*1024*4){
         surface(skies,2048,1024,data);
-    } else if (type==2 && key<9 && size==1024*1024*4){
+    } else if (type==2 && key<10 && size==1024*1024*4){
         if (key==0) {
             glGenTextures(1,&surfaces);
             glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
-            glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA8,1024,1024,9,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+            glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA8,1024,1024,10,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
             glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
             glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         }
         glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,key,1024,1024,1,GL_RGBA,GL_UNSIGNED_BYTE,data);
-        if (key==8) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+        if (key==9) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     } else if (type==4 && size && size%sizeof(vec2)==0){
         route.resize(size/sizeof(vec2));memcpy(route.data(),data,size);
     } else if (type==6 && key<maxModels*2 && size==sizeof(CarAsset::Info)){
@@ -1245,10 +1263,17 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
         memcpy(&info,data,size);
         if (!info.key[0] || info.key[23]) return fail("Bad model key");
         packedCount=std::max(packedCount,int(key)+1);
-    } else if (type==5 && size>=32){
-        const bool track=key>=10 && key<=14;
-        const unsigned slot=key/16;
-        if (!track && (slot>=maxModels*2 || key%16>8)) return fail("Bad vehicle section");
+    } else if(type==11&&key<maxModels*2&&key%2==0&&size==sizeof(vec2)){
+        memcpy(&cars[key].plateAspect,data,size);const auto &a=cars[key].plateAspect;
+        if(!(a.x>0)||a.y<0||!std::isfinite(a.x)||!std::isfinite(a.y))return fail("Invalid measured registration aspect");
+    } else if(type==8&&key==0&&size==2048*1024*4){
+        surface(marina,2048,1024,data);
+    } else if ((type==5 || type==7 || type==9 || type==10) && size>=32){
+        const bool track=type==5&&key>=10&&key<=14;
+        const unsigned slot=type==9?key/1024:key/16;
+        const int group=type==9?key%1024:type==5?key%16:0;
+        if((type==5&&!track&&(slot>=maxModels*2||group>8))||
+           (type==9&&(slot>=maxModels*2||group<bodyBase||(group>lowerBase+6&&group!=plateGroup)))||(type==7&&key>=3)||(type==10&&key>=30))return fail("Bad common geometry section");
         struct Section {uint32_t vertices,indices;vec3 lo,hi;} h;
         static_assert(sizeof(Section)==32);
         memcpy(&h,data,sizeof h);
@@ -1260,8 +1285,8 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
             cursor+vertexBytes+indexBytes>capacity) return fail("Bad geometry range");
         glBindBuffer(GL_ARRAY_BUFFER,storage);
         glBufferSubData(GL_ARRAY_BUFFER,cursor,vertexBytes+indexBytes,data+32);
-        auto &list=track ? meshes : cars[slot].parts;
-        list.push_back({cursor+vertexBytes,int(cursor/24),int(track?key:key%16),int(h.indices),
+        auto &list=track?meshes:type==7?studioMeshes[key]:type==10?forgedMeshes[key]:group==plateGroup?cars[slot].plate:group>=lowerBase?cars[slot].lower:cars[slot].parts;
+        list.push_back({cursor+vertexBytes,int(cursor/24),int(track?key:group),int(h.indices),
                           (h.lo+h.hi)*.5f,(h.hi-h.lo)*.5f,length(h.hi-h.lo)*.5f,boxes.size()});
         for (size_t i=0;i<chunks;i++) {
             vec3 corners[2];
@@ -1382,10 +1407,11 @@ bool load(){
     for (int i=0;i<packedCount;++i) {
         auto &car=cars[i];
         int mask=0;
-        for (const Mesh &m:car.parts) mask|=1<<m.group;
+        for (const Mesh &m:car.parts) if(m.group<9)mask|=1<<m.group;
         if (!car.info.key[0] || strcmp(car.info.key,cars[i&~1].info.key) || (mask&31)!=31) return fail("Missing body or wheels");
     }
-    if(!skies || !surfaces || !atlas)return fail("Common surfaces missing");
+    for(int i=0;i<packedCount;i+=2)if(cars[i].plate.empty()!=(cars[i].plateAspect.x==0.f))return fail("Incomplete registration carrier bank");
+    if(!skies || !surfaces || !atlas || !marina || studioMeshes[0].empty() || studioMeshes[1].empty() || studioMeshes[2].empty() || std::any_of(std::begin(forgedMeshes),std::end(forgedMeshes),[](const auto& m){return m.empty();}))return fail("Common surfaces or original studio hardware missing");
     return readTrack(0,true);
 }
 
@@ -1426,7 +1452,7 @@ bool lightMap(vec3 light=sunlight,int key=0) {
 
 int mode=0, camera=0;
 bool paused=false, profile=false, autoRotate=true;
-float orbit=-.78f, orbitPitch=.16f, zoom=7.05f;
+float orbit=radians(39.f), orbitPitch=radians(12.85f), zoom=7.65f;
 float frameDt=0;
 int64_t last=0;
 // Keep the ordinary noon shaders unchanged. Weather adds no texture fetches
@@ -1455,7 +1481,8 @@ bool loadWeather(int n,int m,int k,const unsigned char *air,const unsigned char 
     weather.solid=program(track.c_str(),common+shader::varyings+shader::ground);
     weather.wire=program(track.c_str(),common+shader::varyings+shader::wire);
     weather.staff=program(track.c_str(),std::string("#define NX_STAFF\n")+common+shader::varyings+shader::ground);
-    weather.car=program(shader::geometry,common+shader::varyings+shader::body);
+    const std::string coach=std::string("#define NX_COACH_PANEL\n")+shader::geometry;
+    weather.car=program(coach.c_str(),common+shader::varyings+shader::body);
     weather.rain=program(shader::rainVertex,shader::rainFragment);
     return weather.sky && weather.world && weather.solid && weather.wire && weather.staff && weather.car &&
            weather.rain && glGetError()==GL_NO_ERROR;
@@ -1463,10 +1490,13 @@ bool loadWeather(int n,int m,int k,const unsigned char *air,const unsigned char 
 
 void render(const float *p,bool beforeHud=false) {
     const auto w=p+grid::weather;
+    const bool studio=!mode;
+    const int studioIndex=tunerPanel.open?2:choosing&&browse.view==2?1:0;
+    const auto &vf=visual[0];
     bool lit=mode && w[31]>0;
     int shadowKey=lit?(1+int(w[0])*6+int(w[1])):0;
-    const vec3 sun=lit?make_vec3(w+4):sunlight;
-    if(shadowKey!=weather.shadowKey){
+    const vec3 sun=studio?normalize(vec3(.281f,1.f,.363f)):lit?make_vec3(w+4):sunlight;
+    if(!studio&&shadowKey!=weather.shadowKey){
         if(!lightMap(sun,shadowKey))return;
         last=0;
     }
@@ -1497,9 +1527,9 @@ void render(const float *p,bool beforeHud=false) {
         field=trace::micros(now-then);
         then=now;
     };
-    const int entries=int(p[grid::count]);
-    vec3 car(p[0],p[1],p[2]);
-    vec3 f(sinf(p[3]),0,cosf(p[3])),right(f.z,0,-f.x),up(0,1,0);
+    const int entries=studio?1:int(p[grid::count]);
+    vec3 car=studio?vec3(0,vf.drop,0):vec3(p[0],p[1],p[2]);
+    vec3 f=studio?vec3(0,0,1):vec3(sinf(p[3]),0,cosf(p[3])),right(f.z,0,-f.x),up(0,1,0);
     auto chassis=[&](const float *q,vec3 position,vec3 heading,vec3 side) {
         mat4 body(1.f);
         body[2]=vec4(normalize(heading+up*q[4]),0);
@@ -1508,12 +1538,15 @@ void render(const float *p,bool beforeHud=false) {
         body[3]=vec4(position,1);
         return body;
     };
-    mat4 body=chassis(p,car,f,right);
+    mat4 body=studio?rotate(translate(mat4(1),car),-vf.rake,vec3(1,0,0)):chassis(p,car,f,right);
     vec3 target;
     float fov=48;
     if (!mode) {
-        eye=car+(f*cosf(orbit)+right*sinf(orbit))*zoom*cosf(orbitPitch)+up*(.78f+zoom*sinf(orbitPitch));
-        target=car+up*.32f; fov=34.f;
+        target=vec3(0,.692f,models[int(p[grid::model])].bumperBias);
+        float span=abs(sinf(orbit))*vf.length+abs(cosf(orbit))*vf.bodyWidth;
+        float distance=zoom*std::max(1.f,span/5.31f);
+        eye=target+(f*cosf(orbit)+right*sinf(orbit))*distance*cosf(orbitPitch)+up*distance*sinf(orbitPitch);
+        fov=studioIndex==1?35.06f:28.64f;
     } else if (camera==2) {
         eye=car+vec3(body[2])*1.72f+up*1.06f;
         target=eye+vec3(body[2])*16.f-up*.77f;
@@ -1547,7 +1580,7 @@ void render(const float *p,bool beforeHud=false) {
         }
 #endif
     }
-    mat4 projection=perspective(radians(fov),16.f/9.f,.16f,venue==10?4110.f:680.f);
+    mat4 projection=perspective(radians(fov),16.f/9.f,studio?.064f:.16f,studio?57.f:venue==10?4110.f:680.f);
     projection[0][0]*=-1; // SimGT uses +Z forward, +X right.
     if(!mode&&paintPanel.open)projection[2][0]=.36f;
     mat4 vp=projection*lookAt(eye,target,up);
@@ -1562,7 +1595,8 @@ void render(const float *p,bool beforeHud=false) {
     }
     const GLuint coverage=timing.variant==3?(height==540?lowAA.fbo:height==720?highAA.fbo:0):0;
     glBindFramebuffer(GL_FRAMEBUFFER,coverage?coverage:framebuffer);glViewport(0,0,width,height);
-    glClear(GL_DEPTH_BUFFER_BIT);
+    if(studio){glClearColor(.075f,.085f,.102f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);}
+    else glClear(GL_DEPTH_BUFFER_BIT);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,skies);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,shadow);
@@ -1594,7 +1628,7 @@ void render(const float *p,bool beforeHud=false) {
         glDrawArrays(GL_TRIANGLES,0,3);
         stage(timing.skyUs);
     };
-    if (!candidate) {glDisable(GL_DEPTH_TEST);drawSky();}
+    if (!candidate&&!studio) {glDisable(GL_DEPTH_TEST);drawSky();}
     glEnable(GL_DEPTH_TEST);
     glBindVertexArray(geom);
     auto use=[&](GLuint program) {
@@ -1631,7 +1665,12 @@ void render(const float *p,bool beforeHud=false) {
         planes[i]=plane/length(vec3(plane));
     }
     batches=triangles=0;
-    for(const auto &m:meshes) {
+    if(studio){
+        use(studioProgram);set(studioProgram,"studioIndex",studioIndex);set(studioProgram,"carSize",vec2(vf.bodyWidth,vf.length));
+        set(studioProgram,"carBias",models[int(p[grid::model])].bumperBias);
+        if(studioIndex==1){glActiveTexture(GL_TEXTURE8);glBindTexture(GL_TEXTURE_2D,marina);set(studioProgram,"marinaMap",8);glActiveTexture(GL_TEXTURE0);}
+        for(const auto &m:studioMeshes[studioIndex])draw(m);
+    } else for(const auto &m:meshes) {
         // Extend the authored Tokyo skyline, not the costly nearby detail.
         // Garage staff retain the desktop apparent-height fade in their own pass.
         const bool staff=m.group==13,opaque=m.group==10||m.group==14;
@@ -1670,7 +1709,7 @@ void render(const float *p,bool beforeHud=false) {
             if (keep) list.add(m,j,std::min(chunkIndices,m.count-j));
         }
     }
-    if (candidate) {
+    if (candidate&&!studio) {
         // The pack stores opaque geometry first. Keep that order while
         // removing fragment discard from the opaque shader for early Z.
         if (!solidDraws.counts.empty()) {ground(groundPass);solidDraws.submit();}
@@ -1678,41 +1717,73 @@ void render(const float *p,bool beforeHud=false) {
         if (!staffDraws.counts.empty()) {ground(staffPass);staffDraws.submit();}
     }
     stage(timing.trackUs);
+    mat4 plateBodies[grid::maxCars];int plateModels[grid::maxCars]{};bool plateVisible[grid::maxCars]{};
     if (entries>1 || !mode || camera!=2) {
         use(carPass);
-        set(carPass,"showroom",mode?0.f:1.f);
+        set(carPass,"showroom",studio?1.f:0.f);set(carPass,"studioIndex",studioIndex);
         for (int id=(mode && camera==2)?1:0;id<entries;++id) {
             const float *q=p+id*grid::stride;
-            const vec3 pos(q[0],q[1],q[2]);
+            const auto &shape=visual[id];
+            const vec3 pos=studio?car:vec3(q[0],q[1],q[2]);
             if (id) {
                 bool hidden=distance(pos,eye)>325.f;
                 for (const auto &plane:planes) if (dot(plane,vec4(pos,1)) < -4.f) hidden=true;
                 if (hidden) continue;
             }
-            const vec3 dir(sinf(q[3]),0,cosf(q[3])), side(dir.z,0,-dir.x);
-            const mat4 base=id?chassis(q,pos,dir,side):body;
-            const auto &asset=cars[models[int(q[grid::model])].asset+(id?1:0)];
+            const vec3 dir=studio?vec3(0,0,1):vec3(sinf(q[3]),0,cosf(q[3])),side(dir.z,0,-dir.x);
+            auto base=id?chassis(q,pos,dir,side):body;
+            if(!studio){base[3].y+=shape.drop;base=rotate(base,-shape.rake,vec3(1,0,0));}
+            glUniform4fv(glGetUniformLocation(carPass,"fender"),1,value_ptr(shape.fender));
+            glUniform4fv(glGetUniformLocation(carPass,"tub"),1,value_ptr(shape.tub));
+            const int assetIndex=models[int(q[grid::model])].asset+(id?1:0);
+            const auto &asset=cars[assetIndex];
+            const auto &tag=cars[assetIndex&~1];
+            const bool customPlate=plateActive[id]&&!tag.plate.empty();
+            if(customPlate){plateBodies[id]=base;plateModels[id]=assetIndex&~1;plateVisible[id]=true;}
             set(carPass,"car",pos);vinyl::use(carPass,id==0);
             set(carPass,"paint",id?liveries[id]:hasCustomPaint?playerCustomPaint:paints[paintIndex]);
-            set(carPass,"braking",q[10]);
+            set(carPass,"braking",studio?0.f:q[10]);
+            auto wheel=[&](int i,bool rotating,bool forged) {
+                const vec3 pivot=asset.info.wheel[i];int axle=i/2;float sideSign=i%2?1.f:-1.f;
+                vec3 origin=pos+side*(sideSign*shape.track[axle]*.5f)+dir*pivot.z;
+                origin.y=studio?shape.radius[axle]:q[22+i];
+                auto transform=rotate(translate(mat4(1),origin),studio?0.f:q[3]+q[18+i],up);
+                transform=rotate(transform,sideSign*shape.camber[axle],vec3(0,0,1));
+                if(rotating&&!studio)transform=rotate(transform,q[14+i],vec3(1,0,0));
+                if(forged)return scale(transform,vec3(sideSign*shape.rimWidth[axle],shape.radius[axle]/.334f,shape.radius[axle]/.334f));
+                return translate(scale(transform,vec3(shape.width[axle],1,1)),-pivot);
+            };
             for (const Mesh &m:asset.parts) {
-                set(carPass,"meshGroup",m.group);
-                mat4 transform=base;
-                if (m.group) {
-                    const int i=(m.group-1)%4;
-                    const vec3 pivot=asset.info.wheel[i];
-                    vec3 origin=pos+side*pivot.x+dir*pivot.z;
-                    origin.y=q[22+i];
-                    transform=rotate(translate(mat4(1),origin),q[3]+q[18+i],up);
-                    if (m.group<=4) transform=rotate(transform,q[14+i],vec3(1,0,0));
-                    transform=translate(transform,-pivot);
+                if(m.group>0&&m.group<9){if(shape.rims)continue;int i=(m.group-1)%4;
+                    set(carPass,"meshGroup",m.group);set(carPass,"coach",0);set(carPass,"model",wheel(i,m.group<=4,false));draw(m);continue;}
+                if(!bodyVisible(m.group,shape,customPlate))continue;
+                set(carPass,"meshGroup",0);set(carPass,"coach",1);set(carPass,"model",base);draw(m);
+            }
+            if(shape.splitter||shape.skirts||shape.diffuser)for(const auto &m:cars[assetIndex&~1].lower)if(bodyVisible(m.group,shape)){
+                set(carPass,"meshGroup",0);set(carPass,"coach",1);set(carPass,"model",base);draw(m);
+            }
+            if(shape.rims){
+                for(int i=0;i<4;++i){
+                    set(carPass,"meshGroup",i+1);set(carPass,"coach",0);set(carPass,"model",wheel(i,true,true));
+                    for(const auto&m:forgedMeshes[0])draw(m);
+                    for(const auto&m:forgedMeshes[2+2*(shape.rims-1)+(id?1:0)])draw(m);
+                    set(carPass,"meshGroup",i+5);set(carPass,"model",wheel(i,false,true));
+                    for(const auto&m:forgedMeshes[1])draw(m);
                 }
-                set(carPass,"model",transform);draw(m);
             }
         }
     }
+    bool tags=false;for(int i=0;i<entries;++i)tags|=plateVisible[i];
+    if(tags){
+        use(plateProgram);set(plateProgram,"stamp",0);set(plateProgram,"showroom",studio?1.f:0.f);
+        for(int i=0;i<entries;++i)if(plateVisible[i]){
+            glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,plateTexture[i]);set(plateProgram,"model",plateBodies[i]);
+            for(const auto&m:cars[plateModels[i]].plate)draw(m);
+        }
+        glBindTexture(GL_TEXTURE_2D,skies);
+    }
     stage(timing.carUs);
-    if (candidate) {
+    if (candidate&&!studio) {
         // The fullscreen vertex shader emits z=w. Only the untouched far
         // plane should receive the sky, including holes in alpha-tested fences.
         glDepthFunc(GL_EQUAL);
@@ -1721,7 +1792,7 @@ void render(const float *p,bool beforeHud=false) {
         glDepthMask(GL_TRUE);
         glDepthFunc(GL_LESS);
     }
-    if (filtered && !wireDraws.counts.empty()) {
+    if (!studio&&filtered && !wireDraws.counts.empty()) {
         glBindVertexArray(geom);
         use(wirePass);
         glDepthMask(GL_FALSE);
@@ -1744,7 +1815,8 @@ void render(const float *p,bool beforeHud=false) {
             const auto base=chassis(q,pos,dir,side);
             for(const auto &m:asset.parts){
                 mat4 transform=base;
-                if(m.group){int i=(m.group-1)%4;vec3 pivot=asset.info.wheel[i];
+                if(m.group>=bodyBase&&!bodyVisible(m.group,visual[0]))continue;
+                if(m.group>0&&m.group<9){int i=(m.group-1)%4;vec3 pivot=asset.info.wheel[i];
                     auto at=pos+side*pivot.x+dir*pivot.z;at.y=q[22+i];
                     transform=rotate(translate(mat4(1),at),q[3]+q[18+i],up);
                     if(m.group<=4)transform=rotate(transform,q[14+i],vec3(1,0,0));
@@ -1843,10 +1915,13 @@ bool initialize(const unsigned char *font,int size,const char *dial,int length) 
     solidProgram=program(trackVertex.c_str(),common+shader::varyings+shader::ground);
     wireProgram=program(trackVertex.c_str(),common+shader::varyings+shader::wire);
     staffProgram=program(trackVertex.c_str(),std::string("#define NX_STAFF\n")+common+shader::varyings+shader::ground);
-    carProgram=program(shader::geometry,common+shader::varyings+shader::body);
+    studioProgram=program(trackVertex.c_str(),common+shader::varyings+shader::studio);
+    plateProgram=program(shader::geometry,common+shader::varyings+shader::registration);
+    const std::string coach=std::string("#define NX_COACH_PANEL\n")+shader::geometry;
+    carProgram=program(coach.c_str(),common+shader::varyings+shader::body);
     resolveProgram=program(shader::screen,shader::resolve);
     depthProgram=program(shader::depth,shader::depthFrag);
-    if (!(skyProgram && worldProgram && solidProgram && wireProgram && staffProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
+    if (!(skyProgram && worldProgram && solidProgram && wireProgram && staffProgram && carProgram && studioProgram && plateProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
     hud::loading(.94f,"正在准备光照");
     if (!renderTarget() || !prepareTarget(high,720)) return fail("Display target failed");
     prepareMultisample(lowAA,540);
@@ -1901,7 +1976,7 @@ extern "C" int drive_open(const unsigned char *font,int size,const char *dial,in
     bench.requested=live::openSession();
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return bench.requested==live::Showroom ? 12 : bench.requested==live::M5 ? 11 : bench.requested==live::RoadGrain ? 10 : bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
+    return bench.requested==live::Paintwork ? 13 : bench.requested==live::Showroom ? 12 : bench.requested==live::M5 ? 11 : bench.requested==live::RoadGrain ? 10 : bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
 }
 
 extern "C" void drive_probe_result(int success) {
@@ -1917,8 +1992,30 @@ extern "C" void drive_paint_menu(int open,int page,int row,int count,int flags,c
     for(const auto &line:paintPanel.lines)hud::nameGlyphs(line);
     paintPanel.open=1;paintPanel.page=page;paintPanel.row=row;paintPanel.count=count;paintPanel.flags=flags;
 }
+extern "C" int drive_plate_aspects(int model,float *aspects){
+    if(model<0||model>=modelCount||!aspects)return 0;const auto &q=cars[models[model].asset].plateAspect;
+    aspects[0]=q.x;aspects[1]=q.y;return 1;
+}
+extern "C" int drive_plate_texture(int slot,int h,const unsigned char* rgba){
+    if(slot<0||slot>=grid::maxCars)return 0;
+    if(!h){plateActive[slot]=false;return 1;}
+    if((h!=192&&h!=384)||!rgba)return 0;
+    glActiveTexture(GL_TEXTURE0);if(plateTexture[slot])glDeleteTextures(1,&plateTexture[slot]);plateTexture[slot]=0;surface(plateTexture[slot],640,h,rgba);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    // surface() creates a texture, so existing tags are released on change.
+    plateActive[slot]=glGetError()==GL_NO_ERROR;return plateActive[slot];
+}
+extern "C" int drive_visual(int slot,int model,const int *options,const float *fit){
+    if(slot<0||slot>=grid::maxCars||model<0||model>=modelCount||!options||!fit)return 0;
+    auto &v=visual[slot];if(options[0]<0||options[0]>14||options[1]<0||options[1]>2)return 0;
+    v.model=model;v.rims=options[0];v.wing=options[1];v.splitter=options[2];v.skirts=options[3];v.diffuser=options[4];v.roof=options[5];v.team69=options[6];
+    v.drop=fit[0];v.rake=fit[1];for(int i=0;i<2;i++){v.track[i]=fit[2+i];v.width[i]=fit[4+i];v.rimWidth[i]=fit[6+i];v.radius[i]=fit[8+i];v.camber[i]=fit[10+i];}
+    v.bodyWidth=fit[12];v.length=fit[13];
+    v.fender=vec4(fit[14],fit[15],fit[16],fit[17]);v.tub=vec4(fit[8],fit[9],fit[18],fit[19]);return 1;
+}
 extern "C" int drive_paint_text(int kind,char* value,int cap){
     if(!value||cap<32||cap>512||kind<0||kind>1)return -1;
+    if(bench.active()&&bench.test==live::Paintwork){const char* sample=kind?"NX EDIT":"336699";memcpy(value,sample,strlen(sample)+1);return int(strlen(sample));}
 #ifdef __SWITCH__
     SwkbdConfig keyboard{};if(R_FAILED(swkbdCreate(&keyboard,0)))return -1;
     swkbdConfigMakePresetDefault(&keyboard);swkbdConfigSetType(&keyboard,SwkbdType_QWERTY);
@@ -2116,6 +2213,7 @@ extern "C" void drive_m5_result(int ok,int car,int slot,int balance,int layers,i
 }
 extern "C" int drive_card_text(int field,char* value,int cap){
     if(!value||cap<16||cap>512)return -1;
+    if(bench.active()&&bench.test==live::Paintwork&&field==1){const char* sample="B123GT";memcpy(value,sample,strlen(sample)+1);return int(strlen(sample));}
     if(bench.active()&&bench.test==live::M5&&field==0){
         // A deterministic applet-return fixture exercises the same name
         // filter and original font on real hardware, without opening the
@@ -2406,6 +2504,48 @@ static void m5Frame(){
     if(step==33)bench.advance=true;
 }
 
+// Actual garage navigation, not a direct save-file mutation. The keyboard
+// uses deterministic applet returns in this isolated developer launch.
+static bool paintVerified=false;
+extern "C" void drive_appearance_result(int ok,int rgb,int layers,int style,int rims,int arches,int wing,int kit){
+    if(bench.active()&&bench.test==live::Paintwork){paintVerified=ok!=0;live::appearanceReport(ok,rgb,layers,style,rims,arches,wing,kit);}
+}
+static Input paintInput(int n){
+    Input i{};
+    switch(n){
+        case 1:case 5:i.spin=i.handbrake=true;break;
+        case 2:case 4:case 6:case 13:case 25:case 46:i.start=true;break;
+        case 3:case 17:case 27:i.back=true;break;
+        case 7:case 8:case 14:i.camera=true;break;
+        case 9:case 15:case 19:i.spin=true;break;
+        case 10:case 11:case 12:i.stats=true;break;
+        case 16:case 18:case 26:i.reset=true;break;
+        case 20:case 21:case 23:case 24:case 32:case 40:case 42:case 44:i.quality=true;break;
+        case 22:case 31:case 33:case 39:case 41:case 43:case 45:i.mark=true;break;
+        case 28:i.previous=i.handbrake=true;break;
+        case 30:case 34:case 35:case 36:case 37:case 38:i.previous=true;break;
+    }
+    return i;
+}
+static void paintFrame(){
+    int n=bench.tickWait++;bool good=true,take=false;
+    switch(n){
+        case 3:good=paintPanel.open&&paintPanel.flags==1;take=true;break;
+        case 4:good=!paintPanel.open&&!hasCustomPaint;take=true;break;
+        case 13:good=paintPanel.open&&vinyl::active;take=true;break;
+        case 16:good=!paintPanel.open&&vinyl::active&&hasCustomPaint;take=true;break;
+        case 25:good=driverIdentity.page==1&&plateActive[0];take=true;break;
+        case 33:good=sheet.count>0&&visual[0].rims==1&&visual[0].fender.x>0;take=true;break;
+        case 47:good=paintVerified&&!sheet.count&&visual[0].rims==1&&visual[0].wing==1&&plateActive[0]&&ledger.credits==175000;take=true;break;
+        case 48:good=paintVerified&&plateActive[0];take=true;break;
+        default:return;
+    }
+    if(!good){char msg[128];snprintf(msg,sizeof msg,"Paintwork state failed at %d",n);fail(msg);live::finish(false);bench.done=true;return;}
+    if(take){live::still(++bench.shot,height,true);last=0;}
+    if(n==47){orbit=radians(147.f);autoRotate=false;}
+    if(n==48)bench.advance=true;
+}
+
 extern "C" int drive_input(float *axes) {
     axes[9]=axes[10]=0;
     axes[28]=axes[29]=axes[30]=axes[31]=axes[36]=axes[37]=0;
@@ -2440,10 +2580,10 @@ extern "C" int drive_input(float *axes) {
     dt=1.f/30;
 #endif
     int action=0;
-    const bool gallery=bench.active() && (bench.test==live::Interface || bench.test==live::M5) && !bench.advance && !in.back;
+    const bool gallery=bench.active() && (bench.test==live::Interface || bench.test==live::M5 || bench.test==live::Paintwork) && !bench.advance && !in.back;
     const bool garageAudit=gallery&&bench.test==live::M5;
     const bool lessonReplay=bench.active() && bench.study() && !bench.advance && !in.back;
-    if(gallery){in=garageAudit?m5Input(bench.tickWait):interfaceInput(bench.tickWait);if(garageAudit&&bench.tickWait==33)axes[43]=1.f;}
+    if(gallery){in=bench.test==live::Paintwork?paintInput(bench.tickWait):garageAudit?m5Input(bench.tickWait):interfaceInput(bench.tickWait);if(bench.test==live::Paintwork&&bench.tickWait==47)axes[43]=1.f;if(garageAudit&&bench.tickWait==33)axes[43]=1.f;}
     if(lessonReplay){
         if(bench.test==live::Mastery){in=masterInput(bench.tickWait);axes[43]=bench.tickWait==7||bench.tickWait==14;}
         else if(bench.test==live::Guides){in=guideInput(bench.tickWait);axes[43]=(bench.tickWait==16||bench.tickWait==19||bench.tickWait==22)?1.f:0.f;}
@@ -2451,8 +2591,8 @@ extern "C" int drive_input(float *axes) {
     }
     if(paintPanel.open){
         if(fabsf(in.x)+fabsf(in.steer)+fabsf(in.y)>.10f)autoRotate=false;
-        orbit+=dt*(autoRotate?.10f:1.8f*(in.steer+in.x));orbitPitch=clamp(orbitPitch+dt*in.y,-.035f,.82f);
-        zoom=clamp(zoom+dt*(in.brake-in.gas)*3,4.7f,9.f);
+        orbit+=dt*(autoRotate?radians(4.7f):1.8f*(in.steer+in.x));orbitPitch=clamp(orbitPitch+dt*in.y,radians(3.f),radians(31.5f));
+        zoom=clamp(zoom+dt*(in.brake-in.gas)*3,3.11f,12.61f);
         int key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
             in.previous?5:in.camera?6:in.power?7:in.demo?8:in.reset?9:in.spin?10:0;
         if(key){axes[9]=9;axes[10]=key;}in={};
@@ -2533,7 +2673,7 @@ extern "C" int drive_input(float *axes) {
         bench.advance=false;
         if (bench.pass==bench.passes()) {
             bench.done=true;
-            if(bench.test==live::M5||bench.test==live::Showroom)mode=1; // display the common completion screen after the garage-only test
+            if(bench.test==live::Paintwork||bench.test==live::M5||bench.test==live::Showroom)mode=1; // display the common completion screen after the garage-only test
             probes::stop();
             live::finish(true);
             hud::loading(1.f,"正在保存测试记录");
@@ -2563,8 +2703,8 @@ extern "C" int drive_input(float *axes) {
             if (supersample && bench.test==live::AA) target=1440;
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
-            mode=(bench.calendar() || bench.study() || bench.test==live::Interface || bench.test==live::M5 || bench.test==live::Showroom || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
-            profile=!bench.race() && !bench.study() && bench.test!=live::Interface && bench.test!=live::M5 && bench.test!=live::Showroom && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            mode=(bench.calendar() || bench.study() || bench.test==live::Interface || bench.test==live::Paintwork || bench.test==live::M5 || bench.test==live::Showroom || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
+            profile=!bench.race() && !bench.study() && bench.test!=live::Interface && bench.test!=live::Paintwork && bench.test!=live::M5 && bench.test!=live::Showroom && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
@@ -2578,7 +2718,7 @@ extern "C" int drive_input(float *axes) {
                     auto cost=[](int id){size_t n=0;for(const auto &m:cars[models[id].asset].parts)n+=m.count;return n;};
                     for(int id=0;id<modelCount;++id)if(cost(id)>cost(selectedCar))selectedCar=id;
                 }
-                axes[8]=float(selectedCar);autoRotate=true;orbit=-.78f;orbitPitch=.16f;zoom=7.05f;
+                axes[8]=float(selectedCar);autoRotate=true;orbit=radians(39.f);orbitPitch=radians(12.85f);zoom=7.65f;
             }
             raceState=0;
             trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;
@@ -2693,7 +2833,7 @@ extern "C" int drive_input(float *axes) {
                 choosing=false;axes[9]=2;axes[10]=float(id);
             } else if (in.start) {
                 choosing=false;
-                if (selectedCar!=id) {selectedCar=id;action=2;paintIndex=0;orbit=-.78f;}
+                if (selectedCar!=id) {selectedCar=id;action=2;paintIndex=0;orbit=radians(39.f);}
             } else {
                 if (in.stats) highlight=(highlight+n-1)%n;
                 if (in.quality) highlight=(highlight+1)%n;
@@ -2742,9 +2882,9 @@ extern "C" int drive_input(float *axes) {
         }
         if (in.spin) autoRotate=!autoRotate;
         if (fabsf(in.steer)+fabsf(in.x)+fabsf(in.y)>.10f) autoRotate=false;
-        orbit+=dt*(autoRotate?.18f:1.8f*(in.steer+in.x));
-        orbitPitch=clamp(orbitPitch+dt*in.y,-.035f,.82f);
-        zoom=clamp(zoom+dt*(in.brake-in.gas)*3,4.7f,9.f);
+        orbit+=dt*(autoRotate?radians(4.7f):1.8f*(in.steer+in.x));
+        orbitPitch=clamp(orbitPitch+dt*in.y,radians(3.f),radians(31.5f));
+        zoom=clamp(zoom+dt*(in.brake-in.gas)*3,3.11f,12.61f);
         if (in.start || in.demo) {mode=in.demo?2:1;action=mode+1;camera=0;stats={};}
     } else {
         if(inCup && (in.back || (raceState==grid::Results && in.start))){
@@ -2757,7 +2897,7 @@ extern "C" int drive_input(float *axes) {
         if (in.mark && !paused) trace::mark();
         if (in.camera) camera=(camera+1)%3;
         if (in.pause) {paused=!paused;dt=0;}
-        if (in.back) {mode=0;paused=false;action=2;autoRotate=true;orbit=-.78f;}
+        if (in.back) {mode=0;paused=false;action=2;autoRotate=true;orbit=radians(39.f);}
         else if (paused && in.start) {paused=false;action=mode+1;}
         else if (!paused) action=in.reset && !directing?4:1;
     }
@@ -2831,6 +2971,7 @@ extern "C" void drive_frame(float *p) {
     probes::endDraw();
     if (bench.active() && bench.test==live::Interface)interfaceFrame();
     if (bench.active() && bench.test==live::M5)m5Frame();
+    if (bench.active() && bench.test==live::Paintwork)paintFrame();
     if (bench.active() && bench.test==live::School)schoolFrame(p);
     if (bench.active() && bench.test==live::Guides)guideFrame(p);
     if (bench.active() && bench.test==live::Mastery)masterFrame(p);
@@ -2919,6 +3060,7 @@ extern "C" void drive_close(int error){
             hud::loading(1.f,"正在保存运行记录");
             if (!trace::save()) fail("Frame log could not be saved. Check SD card free space.");
         }
+        glDeleteTextures(grid::maxCars,plateTexture);
         vinyl::release();
         driverStudio::release();
         hud::releaseNameFont();

@@ -15,6 +15,11 @@ namespace SimGT
         public static int Max(int a,int b)=>Math.Max(a,b);
         public static float Max(float a,float b)=>Math.Max(a,b);
         public static int FloorToInt(float n)=>(int)MathF.Floor(n);
+        public static int RoundToInt(float n)=>(int)MathF.Round(n);
+        public static float Cos(float n)=>MathF.Cos(n);
+        public static float Sin(float n)=>MathF.Sin(n);
+        public const float PI=MathF.PI;
+        public static float SmoothStep(float a,float b,float n){n=Clamp01(n);return a+(b-a)*n*n*(3-2*n); }
         public static float InverseLerp(float a,float b,float n)=>a==b?0:Clamp01((n-a)/(b-a));
         public static float Lerp(float a,float b,float n)=>a+(b-a)*Clamp01(n);
     }

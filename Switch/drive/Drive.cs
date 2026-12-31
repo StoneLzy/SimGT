@@ -121,6 +121,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern int drive_shelf(int group,int index,int n,byte* labels,int* membership);
     [DllImport(Native)] static extern void drive_catalogue_state(int* state);
     [DllImport(Native)] static extern void drive_player_paint(int encoded);
+    [DllImport(Native)] static extern void drive_appearance_result(int ok,int rgb,int layers,int style,int rims,int arches,int wing,int kit);
     [DllImport(Native)] static extern void drive_m5_result(int ok,int car,int slot,int balance,int layers,int driver);
     static void RegisterShelves(){
         byte* text=stackalloc byte[64*3];int* membership=stackalloc int[Model.All.Length];
@@ -153,7 +154,7 @@ internal static unsafe class Drive
         bool test = tunerTest!=null || schoolTest!=null || courses || books || replay != null || Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
 #endif
         int error = 0;
-        bool scratch=false,verifiedCup=false;
+        bool scratch=false,verifiedCup=false,paintReported=false;
         try
         {
             if(!test)RegisterCourses();
@@ -207,7 +208,7 @@ internal static unsafe class Drive
             CupMenu cups=null;
             SchoolMenu school=null;
             DriverMenu profileEditor=null;
-            TunerMenu tuner=null;PaintMenu paintEditor=null;int lastPaint=-1;var vinylOutput=new VinylOutput();
+            TunerMenu tuner=null;PaintMenu paintEditor=null;int lastPaint=-1;var vinylOutput=new VinylOutput();var visualOutput=new VisualOutput();var registrations=new RegistrationOutput();
             Instructor testDriver=null;
             int parkedCar=id,freeRuns=0;bool freeReported=false;
             bool cupWorkshop=false,m5Reported=false;
@@ -256,7 +257,7 @@ internal static unsafe class Drive
                     int kmh=k switch {0=>148,1=>130,2=>144,_=>235};
                     run.player.car.Reset(station,k==2?1:0,kmh/3.6f);game.samples[0].Capture(run.player,true);
                     game.Write(pose);pose[28]=pose[29]=pose[30]=pose[34]=pose[35]=0;
-                    drive_frame(pose);continue;
+                    visualOutput.Update(run,run.player.car.spec.setup);registrations.Update(run,null);drive_frame(pose);continue;
                 }
                 bool schoolFrame=false;
                 if(book!=null && axes[9]>0){
@@ -481,7 +482,15 @@ internal static unsafe class Drive
                         WorkshopSession.Same(copy.Tune,Edition.For(target,true).build)&&copy.Races==0&&copy.Copies(target)==1;
                     drive_m5_result(good?1:0,copy.Selected,copy.Slot,(int)copy.Balance,copy.Tune.Layers,copy.Card.number);
                 }
-                var appearance=paintEditor?.Preview??run.player.car.spec.setup;
+                if(launch==13&&scratch&&!paintReported&&axes[43]>0){
+                    paintReported=true;book.Checkpoint();var copy=new DriverBook(parkedCar);var t=copy.Tune;var tag=copy.Card.plate;
+                    int kit=t.splitter+10*t.skirts+100*t.diffuser;
+                    bool valid=copy.State==0&&copy.Balance==175000&&copy.Vin==0&&copy.Slot==0&&t.enamel==0x33669a&&t.Layers==1&&t.marks[0].text=="NX EDIT"&&
+                        copy.Style(0)?.Filled==true&&copy.Style(0).design.marks[0].text=="NX EDIT"&&tag.style==1&&tag.text=="B123GT"&&t.rims==1&&t.arches==1&&t.wing==1&&kit==111;
+                    drive_appearance_result(valid?1:0,t.enamel,t.Layers,tag.style,t.rims,t.arches,t.wing,kit);
+                }
+                var appearance=paintEditor?.Preview??workshop?.Preview??run.player.car.spec.setup;
+                visualOutput.Update(run,appearance);registrations.Update(run,book?.Card,profileEditor?.PreviewPlate);
                 int currentPaint=appearance.enamel;
                 if(currentPaint!=lastPaint){drive_player_paint(currentPaint);lastPaint=currentPaint;}
                 vinylOutput.Update(appearance);

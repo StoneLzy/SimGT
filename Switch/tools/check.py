@@ -67,6 +67,9 @@ def check_managed(romfs, mid,linked=None,linked_name="base060.ref"):
             required.extend(["drive_shelf","drive_tuner","drive_vinyl_init","drive_vinyl","drive_player_paint"])
         if tuple(map(int,VERSION.split("."))) >= (0,7,12):
             required.extend(["drive_paint_menu","drive_paint_text","drive_finish"])
+        if tuple(map(int,VERSION.split("."))) >= (0,7,13):
+            check((root/"Assets/Resources/FX/Registration.bytes").read_bytes() in files["SimGTNX.dll"],"original registration glyphs")
+            required.extend(["drive_visual","drive_plate_aspects","drive_plate_texture","drive_appearance_result"])
         required.extend(["drive_audio_open", "drive_audio_wait", "drive_audio_submit", "drive_audio_close",
                          "audoutWaitPlayFinish", "appletReportUserIsActive", "SimGT_MotorDSP_Process", "Drive_Main", "drive_load", "drive_store", "drive_venue", "drive_sheet", "drive_cups", "drive_season", "drive_round", "drive_school", "drive_school_scene", "drive_school_marks", "drive_school_free", "drive_ghost_read", "drive_ghost_save", "drive_personal_check", "drive_school_check", "drive_master_check", "drive_guide_check", "drive_test_fixture", "drive_rating", "drive_balance", "drive_offer", "drive_pick", "drive_scratch", "drive_probe_result", "drive_night", "drive_sky", "drive_forecast", "drive_compound", "drive_words", "drive_car", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
                          "nxlinkConnectToHost", "appletRequestFlushGamePlayingMovieForDebug",
@@ -92,6 +95,16 @@ def check_managed(romfs, mid,linked=None,linked_name="base060.ref"):
                 check((offset,length,gpu)==struct.unpack_from("<3I",pack,16+16*14+4),"Eifel section reference")
             signature,fmt,blocks,decoded,budget=struct.unpack_from("<4s4I",pack,offset)
             check(signature==b"NXTC" and fmt==6 and 0<blocks<=32768 and budget==gpu and decoded>0,code)
+            if not i and tuple(map(int,VERSION.split("."))) >= (0,7,13):
+                tags={};at=offset+20
+                for block in range(blocks):
+                    kind,id,encoded,raw=struct.unpack_from("<4I",pack,at);at+=16
+                    check(encoded>0 and raw>0 and at+encoded<=offset+length,"common block range")
+                    tags.setdefault(kind,set()).add(id);at+=encoded
+                check(at==offset+length and tags.get(7)=={0,1,2} and tags.get(8)=={0},"original three display scenes")
+                check(tags.get(10)==set(range(30)) and len(tags.get(11,set()))==64,"complete wheel/registration inventory")
+                check(all(id%2==0 for id in tags[11]) and all(id*1024+512 in tags[9] for id in tags[11]),"measured carrier geometry")
+                check({k%1024 for k in tags[9] if k%1024>=256}=={257,258,259,260,261,262,512},"lower hardware sections")
             if i:
                 for suffix in ("","Drain","Space"):
                     check((root/f"Assets/Resources/Courses/{code}{suffix}.bytes").read_bytes() in files["SimGTNX.dll"],code+suffix)

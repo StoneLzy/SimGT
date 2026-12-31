@@ -15,7 +15,7 @@ internal sealed unsafe class VinylOutput {
     [DllImport(Native)] static extern int drive_identity_numbers(byte* png,int length);
     [DllImport(Native)] static extern int drive_vinyl_init(byte* png,int length);
     [DllImport(Native)] static extern int drive_vinyl(float* points,int count,float width,float height,float length,float bias,int bonnet,int canopy);
-    Setup cached;
+    Setup cached,source;
     bool initialized,numbers;
     readonly List<float> points=new List<float>(4096);
     static float Linear(int rgb,int shift){
@@ -23,6 +23,7 @@ internal sealed unsafe class VinylOutput {
         return x<=.04045f?x/12.92f:MathF.Pow((x+.055f)/1.055f,2.4f);
     }
     internal void Update(Setup tune){
+        if(ReferenceEquals(source,tune))return;source=tune;
         if(cached!=null&&cached.car==tune.car&&cached.SameDesign(tune)&&cached.paint==tune.paint&&cached.accent==tune.accent&&
             cached.rimPaint==tune.rimPaint&&cached.stripes==tune.stripes&&cached.finish==tune.finish&&cached.number==tune.number)return;
         if(tune.stripes>=4&&!numbers){var png=Drive.Data("IdentityNumbers");fixed(byte* p=png)numbers=drive_identity_numbers(p,png.Length)==1;}

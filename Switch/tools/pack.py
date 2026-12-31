@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image, ImageFont, ImageDraw
 import zstandard as zstd
 from mesh import ASSETS, mesh, vehicle
+import plates
 
 # The vertex shader reads the fourth byte of the packed normal as the material ID.
 VERTEX = np.dtype([("xyz","<3f"),("normal","3i1"),("mat","u1"),("rgba","4u1"),("uv","<2f2")])
@@ -25,7 +26,12 @@ CAR = dict(Paint=20, Factory=20, Glass=21, Mirror=21, SideMirror=21, Metal=22,
            Rim=22, RoundStop=23, FogRear=23, Clear=24, Projector=24, Rubber=25,
            Carbon=26, Indicator=27, Number=28)
 MAPS = ["asphalt_track.jpg", "grass_ground.jpg", "sandy_gravel.jpg", "asphalt_pit_lane.jpg",
-        "Grove.png", "Spectators.png", "CanopyGrove.png", "CityLetters.png", "concrete_wall_004.jpg"]
+        "Grove.png", "Spectators.png", "CanopyGrove.png", "CityLetters.png", "concrete_wall_004.jpg", "concrete_floor_02.jpg"]
+STUDIOS = ("Atelier","Pavilion","TunerBay")
+STUDIO = dict(Floor=1,StudioGlass=2,Brushed=3,StudioLight=4,Tube=5,Display=6,Panorama=7,SoftBox=8,Ash=9,Alloy=10,Terrace=11)
+# Independent visibility flags from original RoadCar.Fit. Packed as body
+# sections rather than silently showing every competing part together.
+BODY_BASE=16; LOWER_BASE=256; PLATE_GROUP=512
 CHUNK_TRIANGLES = 512
 
 def roster():
@@ -35,8 +41,21 @@ def roster():
                   for path in (ASSETS/"Models").glob("*Field.sgmesh"))
 
 
+def imported_tag(car,p):
+    # Exact measured islands from RoadCar.ImportedTag (source parts unchanged).
+    return p.name in ("Plate","Front registration","Original plate") or (p.name=="Shell Decals" and car in ("Supra","Altezza","LC500","GRYaris","AMGGT16")) or p.material in (
+        "Trim@Turbo_4","Decals@Trueno_20","Decals@NSX_3","Decals@Stingray_18","Decals@Elise_1","Decals@Swift_0","Decals@City_7","Decals@E30_7","Decals@R8_2","Decals@Yaris_18")
+
+def body_flags(car,p):
+    stock=p.material=="Factory" or p.material.startswith("Factory@") or p.material in ("FactoryBase","StopBar") or p.name=="Wing badge"
+    return (int(stock)|2*int(p.name=="Spoiler")|4*int(p.name=="Blade")|8*int(p.name=="Splitter")|
+            16*int(p.name.startswith("Hardtop "))|32*int(p.material=="Badges@FerrariGT3_7")|64*int(imported_tag(car,p)))
+
 def scene_sections(block):
-    names=roster()
+    names=roster(); kits=collections.defaultdict(list)
+    for p in mesh("RoadKits"):
+        car,k=p.name.rsplit("-",1);kits[car].append((int(k),p))
+    if set(kits)!=set(names) or any({k for k,_ in v}!=set(range(1,7)) for v in kits.values()):raise ValueError("Original lower aero inventory")
     if not 1<=len(names)<=128: raise ValueError("Unsupported fleet size")
     for slot,name in enumerate(names):
         key=name.encode("ascii")
@@ -50,7 +69,7 @@ def scene_sections(block):
                 pivots.extend(pivot)
             part=slot*2+lod
             block(6,part,struct.pack("<24s12f",key,*pivots))
-            yield part,name+(" Field" if lod else " Tour"),parts
+            yield part,name+(" Field" if lod else " Tour"),parts,name,kits[name] if not lod else []
 
 
 
@@ -137,11 +156,11 @@ def city_distance(p,kind):
     return kind in (15,16,18) or any(s in p.name for s in
         ("Ward ", "Ward •", "Azabu ", "Akabanebashi •", "Furukawa •","Tokyo Tower"))
 
-def groups(parts, car=False):
+def groups(parts, car=False, *, car_name=None, studio=False, manual=None):
     buckets = collections.defaultdict(list)
     for p in parts:
-        if not car:p=fit_access_roads(p)
-        kind = CAR.get(p.material,19) if car else world_kind(p)
+        if not car and not studio:p=fit_access_roads(p)
+        kind = STUDIO.get(p.material,0) if studio else CAR.get(p.material,19) if car else world_kind(p)
         # Most dashboard geometry is invisible from the three exterior views.
         if car and p.material in ("Dials", "Telemetry", "Number"):
             continue
@@ -151,11 +170,14 @@ def groups(parts, car=False):
         v["mat"] = kind
         v["rgba"] = p.color
         v["uv"] = p.uv
+        if studio:
+            buckets[0].append((v,p.faces));continue
         if car:
             wheel = (1+int(p.name[3])) if p.name.startswith("OEM") else 0
-            if p.material == "Caliper":
+            if wheel and (p.material in ("Caliper","FixedBobbins") or p.material.startswith(("Caliper@","FixedBobbins@")) or p.name=="Caliper" or p.name.endswith(" Caliper")):
                 wheel += 4
-            buckets[wheel].append((v, p.faces))
+            flags=body_flags(car_name,p) if car_name and not wheel else 0
+            buckets[manual if manual is not None else BODY_BASE+flags if flags else wheel].append((v, p.faces))
             continue
         if p.material in ("Ranges","Strait") or (p.material == "Field" and "landscape" in p.name):
             # Keep the original outer extent for the distance test. A smaller
@@ -185,11 +207,11 @@ def groups(parts, car=False):
         f = np.concatenate(ii)
         # Independently addressable 16-bit sections. Remap only when necessary.
         if n <= 65535:
-            yield key if car else 10+int(key[0]), v, f.astype("<u2")
+            yield key if car or studio else 10+int(key[0]), v, f.astype("<u2")
         else:
             for i in range(0,len(f),21000):
                 used,idx = np.unique(f[i:i+21000].ravel(),return_inverse=True)
-                yield key if car else 10+int(key[0]), v[used], idx.astype("<u2")
+                yield key if car or studio else 10+int(key[0]), v[used], idx.astype("<u2")
 
 
 def fonts():
@@ -206,9 +228,9 @@ def fonts():
     return bytes(advance)+img.tobytes()
 
 
-def sky():
+def sky(path=None, normalize=True):
     # Read RGBE radiance scanlines, keep their scene-linear range until the map is packed.
-    with (ASSETS/"Radiance/kloofendal_48d_partly_cloudy_puresky.hdr").open("rb") as f:
+    with (path or ASSETS/"Radiance/kloofendal_48d_partly_cloudy_puresky.hdr").open("rb") as f:
         while True:
             line=f.readline()
             if not line: raise ValueError("no HDR dimensions")
@@ -228,7 +250,7 @@ def sky():
         a=out[::2,::2].astype("f")
         rgb=a[:,:,:3]*np.exp2(a[:,:,3,None]-136)
         # RGBM encode to sample with bilinear hardware filtering.
-        exposure=.52/max(1e-5,np.median(rgb[:450]))
+        exposure=.52/max(1e-5,np.median(rgb[:450])) if normalize else 1.
         rgb=np.minimum(12,rgb*exposure)
         m=np.ceil(np.clip(np.max(rgb,axis=2,keepdims=True)/12,.004,1)*255)/255
         return np.rint(np.concatenate((rgb/(12*m),m),axis=2)*255).astype("u1").tobytes()
@@ -294,27 +316,43 @@ def segment(target,layout):
                     block(2,index,tex.convert("RGBA").resize((1024,1024),Image.Resampling.LANCZOS)
                           .transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
         gpu_bytes = 0
-        source=scene_sections(block) if layout is None else course_sections(block,layout)
-        for slot,name,parts in source:
-            car=slot>=0
-            vcount=icount=sections=0
-            for key,v,idx in groups(parts,car):
-                lo,hi=v["xyz"].min(0),v["xyz"].max(0)
-                info=struct.pack("<2I6f",len(v),idx.size,*lo,*hi)
-                # The optional test path can skip consecutive ranges of the same
-                # indices without changing the draw order or the GPU buffers.
-                bounds = b""
-                if not car:
-                    xyz = v["xyz"][idx.ravel()]
-                    starts = np.arange(0, len(xyz), 3*CHUNK_TRIANGLES)
-                    bounds = np.hstack((np.minimum.reduceat(xyz,starts,axis=0),
-                                        np.maximum.reduceat(xyz,starts,axis=0))).astype("<f4").tobytes()
-                block(5,slot*16+key if car else ((-1-slot)<<8)|key,info+v.tobytes()+idx.tobytes()+bounds)
-                gpu_bytes += v.nbytes + (idx.nbytes+23)//24*24
-                sections+=1
-                vcount+=len(v)
-                icount+=idx.size
-            print(name,sections,"batches",vcount,"verts",icount//3,"triangles")
+        def geometry_section(t,key,v,idx,track=False):
+            nonlocal gpu_bytes
+            lo,hi=v["xyz"].min(0),v["xyz"].max(0)
+            info=struct.pack("<2I6f",len(v),idx.size,*lo,*hi)
+            bounds=b""
+            if track:
+                xyz=v["xyz"][idx.ravel()];starts=np.arange(0,len(xyz),3*CHUNK_TRIANGLES)
+                bounds=np.hstack((np.minimum.reduceat(xyz,starts,axis=0),np.maximum.reduceat(xyz,starts,axis=0))).astype("<f4").tobytes()
+            block(t,key,info+v.tobytes()+idx.tobytes()+bounds)
+            gpu_bytes+=v.nbytes+(idx.nbytes+23)//24*24
+        if layout is None:
+            plateSites=plates.mounts()
+            for slot,name,parts,car_name,kits in scene_sections(block):
+                vcount=icount=sections=0
+                for key,v,idx in groups(parts,True,car_name=car_name):
+                    geometry_section(5 if key<16 else 9,slot*16+key if key<16 else slot*1024+key,v,idx)
+                    vcount+=len(v);icount+=idx.size;sections+=1
+                for n,p in kits:
+                    for key,v,idx in groups([p],True,manual=LOWER_BASE+n):geometry_section(9,slot*1024+key,v,idx)
+                if slot%2==0 and car_name in plateSites:
+                    rear,front,p=plates.carrier(plateSites[car_name]);block(11,slot,struct.pack("<2f",rear,front))
+                    for key,v,idx in groups([p],True,manual=PLATE_GROUP):geometry_section(9,slot*1024+key,v,idx)
+                print(name,sections,"batches",vcount,"verts",icount//3,"triangles")
+            for stage,name in enumerate(STUDIOS):
+                for _,v,idx in groups(mesh(name),studio=True):geometry_section(7,stage,v,idx)
+            block(8,0,sky(ASSETS/"Radiance/Marina.hdr",False))
+            wheels=mesh("Wheel");base=[p for p in wheels if p.name in ("Bolts","Rotor","Tyre")];fixed=[p for p in wheels if p.name=="Caliper"]
+            for key,parts in [(0,base),(1,fixed)]+[(2+2*i+lod,[p for p in wheels if p.name==f"Rim{i}"+("Tour" if lod==0 else "Field")]) for i in range(14) for lod in range(2)]:
+                if not parts:raise ValueError("Original wheel bank")
+                for _,v,idx in groups(parts,True,manual=0):geometry_section(10,key,v,idx)
+        else:
+            for slot,name,parts in course_sections(block,layout):
+                vcount=icount=sections=0
+                for key,v,idx in groups(parts):
+                    geometry_section(5,((-1-slot)<<8)|key,v,idx,True)
+                    vcount+=len(v);icount+=idx.size;sections+=1
+                print(name,sections,"batches",vcount,"verts",icount//3,"triangles")
         print("packed bytes",f.tell(),"decoded",total,"blocks",count,"encoded by type",dict(sizes))
         f.seek(8)
         f.write(struct.pack("<III",count,total,gpu_bytes))
@@ -333,6 +371,10 @@ def inputs_for(layout):
     for name in roster():
         for suffix in ("","Close","Tour","Field"):
             yield ASSETS/"Models"/(name+suffix+".sgmesh")
+    yield Path(plates.__file__)
+    yield plates.SOURCE
+    yield from (ASSETS/"Models"/(item+".sgmesh") for item in (*STUDIOS,"Wheel","RoadKits"))
+    yield ASSETS/"Radiance/Marina.hdr"
     yield from (ASSETS/"Surface"/item for item in MAPS)
     yield from (ASSETS/"Style"/(face+".ttf") for face in ("Barlow-SemiBold","BarlowCondensed-BoldItalic"))
     yield ASSETS/"Radiance/kloofendal_48d_partly_cloudy_puresky.hdr"

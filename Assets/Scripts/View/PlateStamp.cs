@@ -2,10 +2,27 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+#if SIMGT_DRIVE
+using System.Runtime.InteropServices;
+using Color32=SimGT.PlateStampColor;
+using Mathf=SimGT.NXReplayMath;
+#else
 using UnityEngine;
+#endif
 
 namespace SimGT
 {
+#if SIMGT_DRIVE
+    [StructLayout(LayoutKind.Sequential,Pack=1)]
+    internal struct PlateStampColor {
+        public byte r,g,b,a;
+        public PlateStampColor(byte r,byte g,byte b,byte a){this.r=r;this.g=g;this.b=b;this.a=a;}
+        public static PlateStampColor Lerp(PlateStampColor x,PlateStampColor y,float t){
+            t=Math.Clamp(t,0,1);byte Blend(byte a,byte b)=>(byte)(a+(b-a)*t);
+            return new PlateStampColor(Blend(x.r,y.r),Blend(x.g,y.g),Blend(x.b,y.b),Blend(x.a,y.a));
+        }
+    }
+#endif
     // Printed on change only. No per-frame readback or per-vehicle camera.
     // UV guard texels prevent the black mounting edge bleeding into lettering.
     internal static class PlateStamp
@@ -15,8 +32,12 @@ namespace SimGT
         static byte[] glyphs;
         static void Font(){
             if(glyphs!=null)return;
+#if SIMGT_DRIVE
+            using var data=new MemoryStream(global::Drive.Data("RegistrationGlyphs"));
+#else
             var source=Resources.Load<TextAsset>("FX/Registration");
             using var data=new MemoryStream(source.bytes);
+#endif
             using var zip=new GZipStream(data,CompressionMode.Decompress);
             using var raw=new MemoryStream();
             zip.CopyTo(raw);glyphs=raw.ToArray();
@@ -26,6 +47,7 @@ namespace SimGT
         static Color32 RGB(int c)=>new Color32((byte)(c>>16),(byte)(c>>8),(byte)c,255);
         // Use the same licensed glyphs for the small mould stamps on tyres.
         // This buffer is independent of the registration plate being edited.
+#if !SIMGT_DRIVE
         internal static Texture2D RubberLabel(string code){
             Font();
             const int w=512,h=128;
@@ -46,6 +68,7 @@ namespace SimGT
                 name="Sidewall "+code,wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Trilinear};
             stamp.SetPixelData(pixels,0);stamp.Apply(true,true);return stamp;
         }
+#endif
         static readonly Color32[] ink=new Color32[Width*Height];
         static void Box(int x,int y,int w,int h,Color32 value){
             int start=Math.Max(x,0),end=Math.Min(x+w,Width);
@@ -149,6 +172,14 @@ namespace SimGT
                 Dot(x,175,3,RGB(0xe2e2db));Box(x-3,172,7,2,RGB(0x484950));
             }
         }
+#if SIMGT_DRIVE
+        internal static byte[] PrintNative(Registration reg,float aspect,float frontAspect){
+            var buffer=new byte[Width*Height*4*(frontAspect>0?2:1)];
+            Stamp(reg,aspect);MemoryMarshal.AsBytes(ink.AsSpan()).CopyTo(buffer);
+            if(frontAspect>0){Stamp(reg,frontAspect);MemoryMarshal.AsBytes(ink.AsSpan()).CopyTo(buffer.AsSpan(Width*Height*4));}
+            return buffer;
+        }
+#else
         internal static void Print(ref Texture2D tex,Registration reg,float aspect,float frontAspect=0){
             bool pair=frontAspect>0;
             int height=pair?2*Height:Height;
@@ -159,5 +190,6 @@ namespace SimGT
             if(pair){Stamp(reg,frontAspect);tex.SetPixels32(0,Height,Width,Height,ink);}
             tex.Apply(true,false);
         }
+#endif
     }
 }

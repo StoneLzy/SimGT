@@ -17,7 +17,7 @@ internal sealed unsafe class WorkshopMenu
     readonly WorkshopSession bench;
     readonly string[] labels=new string[32];
     readonly string[] pages={"动力改装","轮胎与制动","悬挂","变速箱","差速器","空气动力",
-                             "工程设定","减震与防倾杆","差速器微调","预设"};
+                             "工程设定","减震与防倾杆","差速器微调","预设","车身与轮圈"};
     static readonly string[] Presets={"原厂设定","抓地力","极速","湿地"};
     Ask confirm;
     string status="";
@@ -65,6 +65,7 @@ internal sealed unsafe class WorkshopMenu
         Refresh();
         return true;
     }
+    internal Setup Preview=>bench?.Edit;
     bool Save(){
         if(bench.Store())return true;
         status="保存失败，保留当前修改";
@@ -174,6 +175,17 @@ internal sealed unsafe class WorkshopMenu
                 Dial("加速锁止",ref t.driveLock);
                 Dial("减速锁止",ref t.coastLock);
                 if(m.drive==SimGT.Drive.AWD)Dial("前轴锁止修正",ref t.frontLock);
+                break;
+            case 10:
+                if(row==0&&step!=0)t.rims=Math.Clamp(t.rims+step,0,WheelDesign.All.Length-1);
+                Item("轮圈",t.Wheel.name);
+                Dial("轮拱宽体",ref t.arches);
+                Dial("悬挂支柱",ref t.strut);
+                Dial("前轮加宽",ref t.sectionF," mm");
+                Dial("后轮加宽",ref t.sectionR," mm");
+                Dial("前轴轮圈偏移",ref t.seatF," mm");
+                Dial("后轴轮圈偏移",ref t.seatR," mm");
+                if(t.car==3)Dial("硬顶",ref t.roof);
                 break;
             case 9:
                 if(step!=0)t.Preset(row);

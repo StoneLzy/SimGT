@@ -54,13 +54,40 @@ out vec3 world,N,vcolor,localP,panelNormal;
 out vec2 tex;
 out vec3 projected;
 flat out int material;
+#ifdef NX_COACH_PANEL
+// Exact CoachPanel.cginc displacement + Jacobian normals. Wheel-space
+// vertices and stock bodies bypass this calculation entirely.
+uniform vec4 fender,tub;uniform int coach;
+vec2 coachShift(vec3 p){
+    bool front=p.z>=0.;float radius=front?tub.x:tub.y;
+    float dz=(abs(p.z)-fender.z)/radius,dy=(p.y-radius)/radius;
+    float flank=smoothstep(.56,.945,abs(p.x)/fender.w);
+    float cut=smoothstep(-.98,-.5,dy)*(1.-smoothstep(1.07,1.96,dy));
+    float d=sqrt(dz*dz+max(0.,dy)*max(0.,dy));
+    float skirt=smoothstep(-.96,-.51,dy)*(1.-smoothstep(-.41,.09,dy))*(1.-smoothstep(1.31,1.82,dz));
+    float crown=1.-smoothstep(1.08,1.89,d),shoulder=1.-smoothstep(1.61,2.19,abs(dz)),fold=1.-smoothstep(1.075,1.245,d);
+    float amount=front?fender.x:fender.y;
+    float body=mix(.805*crown+.195*shoulder,.508*crown+.37*shoulder+.122*fold,clamp(amount*20.,0.,1.));
+    float outer=amount*flank*max(cut*body,skirt*.34);
+    float lip=front?tub.z:tub.w;
+    float clearance=lip*flank*max(0.,min(1.,1.5*dy))*(1.-smoothstep(1.09,1.78,d));
+    return vec2(sign(p.x)*outer,clearance);
+}
+#endif
 void main(){
 #ifdef STATIC_TRACK
     vec4 p=vec4(pos,1.);
     N=normal;
 #else
-    vec4 p=model*vec4(pos,1.);
-    N=mat3(model)*normal;
+    vec3 vertex=pos,nn=normal;
+#ifdef NX_COACH_PANEL
+    if(coach!=0&&fender.x+tub.z+tub.w>0.&&abs(pos.x)>.55*fender.w){
+        vec2 shift=coachShift(pos),dx=(coachShift(pos+vec3(.001,0,0))-shift)*1000.,dy=(coachShift(pos+vec3(0,.001,0))-shift)*1000.,dz=(coachShift(pos+vec3(0,0,.001))-shift)*1000.;
+        vec3 x=vec3(1.+dx.x,dx.y,0),y=vec3(dy.x,1.+dy.y,0),z=vec3(dz,1.);
+        nn=normalize(cross(y,z)*normal.x+cross(z,x)*normal.y+cross(x,y)*normal.z);vertex.xy+=shift;
+    }
+#endif
+    vec4 p=model*vec4(vertex,1.);N=mat3(model)*nn;
 #endif
     world=p.xyz;localP=pos;panelNormal=normal;
     tex=uv;
@@ -351,11 +378,63 @@ void main(){
 #endif
 })glsl";
 
+// The exact original Atelier / Pavilion / TunerBay mesh and material areas.
+// Keep the existing native light budget; screen reflections, probe refresh
+// and full photometric studio lighting belong to the later quality pass.
+static const char *studio=R"glsl(
+uniform sampler2DArray surfaces;
+uniform sampler2D marinaMap;
+uniform int studioIndex;
+uniform vec2 carSize;
+uniform float carBias;
+void main(){
+    vec3 p=world,n=normalize(N),v=normalize(eye-p),c=vcolor;
+    vec3 lum;
+    if(material==7){
+        vec3 d=normalize(p-vec3(0,1.84,0));
+        vec2 uv=vec2(fract(.5+atan(d.z,d.x)*.15915494+.287),.5-asin(d.y)*.31830989);
+        vec4 hdr=textureLod(marinaMap,uv,.46);lum=min(hdr.rgb*hdr.a*12.*3.23,vec3(9.68))+vec3(.052,.079,.094);
+    }else if(material==1){
+        vec2 st=p.xz;
+        vec3 texel=texture(surfaces,vec3(st*.184,9.)).rgb;
+        float g=dot(texel*texel,vec3(.32,.52,.16));
+        vec2 slab=abs(fract((st+vec2(.08,.04))*vec2(.4,.34)+.5)-.5);
+        float gap=1.-smoothstep(.0004,.00237,min(slab.x,slab.y));
+        vec2 q=(p.xz-vec2(0.,carBias))/max(vec2(.1),carSize*.61);
+        float contact=1.-.64*exp2(-2.1*dot(q,q));
+        lum=(studioIndex==1?vec3(.23,.22,.20):vec3(.942,.997,1.043)*(.046+.20*g))*contact*(1.-.62*gap);
+    }else if(material==4||material==8){
+        float warm=smoothstep(3.3,5.8,abs(p.z));
+        vec3 tint=mix(vec3(.871,.946,1.164),vec3(1.213,1.014,.823),warm);
+        lum=c*tint*(2.8+.167*p.y)*mix(.394,1.,abs(dot(n,v)));
+    }else if(material==5)lum=c*2.43;
+    else if(material==6)lum=c*.83;
+    else if(material==2)lum=c*vec3(.967,1.08,1.268)*(.573+.353*smoothstep(1.24,4.42,p.y));
+    else{
+        float bright=.611+.221*max(0.,n.y)+.27*max(0.,dot(n,normalize(vec3(.458,.765,.614))));
+        float stepped=clamp((p.y+.241)*.73,0.,1.)*.48+.52;
+        lum=c*bright*stepped*(studioIndex==1?vec3(.91,.91,.85):vec3(.71,.84,1.02));
+        if(material==3||material==10)lum+=.024*pow(1.-clamp(dot(n,v),0.,1.),2.);
+    }
+    color=vec4(film(lum),1.);
+})glsl";
+
+static const char *registration=R"glsl(
+uniform sampler2D stamp;
+uniform float showroom;
+void main(){
+    vec3 ink=texture(stamp,tex).rgb,n=normalize(N);
+    float shade=showroom>.5?1.:visibility();
+    vec3 light=vec3(.48,.54,.64)+vec3(.72,.67,.59)*max(0.,dot(n,sun))*shade;
+    color=vec4(film(ink*ink*vcolor*light),1.);
+})glsl";
+
 static const char *body = R"glsl(
 uniform vec3 paint;
 uniform vec3 car;
 uniform float braking;
 uniform float showroom;
+uniform int studioIndex;
 uniform vec3 panelFlags,panelDimensions,bonnetPaint,canopyPaint;
 uniform float panelBias;
 uniform sampler2D transferMap,paintNumbers;
@@ -425,7 +504,7 @@ void main(){
     float f=pow(1.-clamp(dot(n,v),0.,1.),4.);
     vec3 r=reflect(-v,n);
     float l=max(0.,dot(n,sun));
-    float shade=mix(visibility(),1.,showroom);
+    float shade=showroom>.5?1.:visibility();
     float h=max(0.,dot(normalize(sun+v),n));
     float y=world.y-car.y;
     float ao=smoothstep(-.06,.74,y);
@@ -460,12 +539,24 @@ void main(){
         else if(rimFinish==2){reflectance=.22;gloss=70.;rough=3.5;}
     }
     if(meshGroup>4&&accessoryPigments.y>.5)c=caliperPaint*(.5+.5*vcolor.g);
-    vec3 spec=environment(r,rough);
-
-    vec3 ground=vec3(.063,.069,.075)+max(0.,1.+r.y)*.045;
-    float trees=.073+.033*sin(16.*r.x+12.*r.z)+.016*cos(38.*r.z);
-    spec=mix(ground,spec,smoothstep(trees-.015,trees+.005,r.y));
-    spec*=.55+.45*shade;
+    vec3 spec;
+    if(showroom>.5){
+        // Static reflections of the authored atelier ceiling panels, with
+        // smooth roughness widening and no dynamic reflection capture.
+        float height=max(.0,5.04-world.y),t=height/max(.04,r.y);
+        vec2 hit=world.xz+r.xz*t;
+        float ux=min(min(abs(hit.x+1.72)/.545,abs(hit.x+.47)/.276),abs(hit.x-1.384)/.6455);
+        float uz=abs(abs(hit.y)-2.09)/2.036,b=.13+rough*.065;
+        float panel=(1.-smoothstep(1.-b,1.+b,ux))*(1.-smoothstep(1.-b,1.+b,uz))*smoothstep(.01,.12,r.y);
+        float end=exp2(-pow((abs(hit.y)-5.94)*1.9,2.))*smoothstep(.02,.16,r.y);
+        spec=mix(vec3(.055,.065,.083),vec3(.27,.33,.42),max(0.,r.y))+vec3(.90,.96,1.10)*(2.1*panel+.5*end);
+        highlight=vec3(.82,.89,1.0);
+    }else{
+        spec=environment(r,rough);
+        vec3 ground=vec3(.063,.069,.075)+max(0.,1.+r.y)*.045;
+        float trees=.073+.033*sin(16.*r.x+12.*r.z)+.016*cos(38.*r.z);
+        spec=mix(ground,spec,smoothstep(trees-.015,trees+.005,r.y));spec*=.55+.45*shade;
+    }
 #ifdef WEATHER_VIEW
     float wet=weather[6].y*weather[7].z;
     spec*=skyLight*(.72+.23*wet);

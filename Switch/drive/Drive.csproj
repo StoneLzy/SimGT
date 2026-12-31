@@ -46,7 +46,9 @@
     <Compile Include="../../Assets/Scripts/Game/TyreInventory.cs" />
     <Compile Include="../../Assets/Scripts/Game/WeekendPlan.cs" />
     <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs;../../Assets/Scripts/Game/ShowroomCatalogue.cs;../../Assets/Scripts/Game/TunerOrders.cs;../../Assets/Scripts/Game/PaintBook.cs" />
-    <Compile Include="FrameSampler.cs" />
+    <Compile Include="FrameSampler.cs;VisualOutput.cs;RegistrationOutput.cs" />
+    <Compile Include="../../Assets/Scripts/View/PlateStamp.cs" />
+    <EmbeddedResource Include="../../Assets/Resources/FX/Registration.bytes" LogicalName="RegistrationGlyphs" />
     <Compile Include="DriveAudio.cs" />
     <Compile Include="../tests/SchoolTest.cs;../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/TunerTest.cs;../tests/CupTest.cs;../tests/CareerTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
     <Compile Include="../../Assets/Scripts/View/ChaseResponse.cs" />

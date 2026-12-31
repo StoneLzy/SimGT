@@ -70,6 +70,7 @@ internal sealed unsafe class DriverMenu {
         }
         Show();
     }
+    internal Registration PreviewPlate=>draft.plate;
     internal static void Name(DriverBook b){EnsureName(b.Card.name);byte* t=stackalloc byte[64];Drive.Caption(t,64,b.Card.name);drive_identity_name(t);}
     // The native UI and the Mac test driver use precisely the same command path.
     internal bool Handle(int key){
