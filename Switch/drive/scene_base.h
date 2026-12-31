@@ -10,6 +10,7 @@ namespace scenes {
 #ifdef __SWITCH__
 inline bool mounted=false;
 constexpr const char* source060="sdmc:/switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro";
+constexpr const char* source0713="sdmc:/switch/SimGT-NX-Drive-0713/SimGT-NX-Drive-0713.nro";
 constexpr const char* source0711="sdmc:/switch/SimGT-NX-Drive-0711/SimGT-NX-Drive-0711.nro";
 inline const char* path(){return mounted?"base060:/circuits.pack":"romfs:/circuits.pack";}
 inline void stop(){
@@ -20,6 +21,7 @@ inline bool start(){
     const char* source=source060;
     FILE *manifest=fopen("romfs:/base060.ref","rb");
     if(!manifest){manifest=fopen("romfs:/base0711.ref","rb");source=source0711;}
+    if(!manifest){manifest=fopen("romfs:/base0713.ref","rb");source=source0713;}
     if(!manifest)return true;
     struct Reference { NroStart start; NroHeader header; NroAssetHeader assets; } expected{},actual{};
     static_assert(sizeof(Reference)==184);

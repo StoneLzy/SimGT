@@ -126,6 +126,7 @@ struct IdentityPanel {
 } driverIdentity;
 struct TunerPanel {char lines[24][384]{};int open=0,row=0,count=0,flags=0;} tunerPanel;
 struct PaintPanel {char lines[24][192]{};int colors[8]{},open=0,page=0,row=0,count=0,flags=0;} paintPanel;
+struct ArchivePanel {char lines[40][160]{};int open=0,row=0;} archivePanel;
 bool inCup=false,directing=false,inCareer=false,radioCamera=false;
 char currentRadio[160]{};
 char market[6][64]{};
@@ -1488,7 +1489,11 @@ bool loadWeather(int n,int m,int k,const unsigned char *air,const unsigned char 
            weather.rain && glGetError()==GL_NO_ERROR;
 }
 
+namespace harbour {extern bool enabled,active,ready,showcase,settings,night;void render(float,bool,int);void archiveUI();void settingsUI();void showcaseUI();}
 void render(const float *p,bool beforeHud=false) {
+    if(harbour::active&&harbour::ready&&!bench.done){
+        harbour::render(frameDt,beforeHud,trace::current.variant>=2?(height==540?3:1):0);return;
+    }
     const auto w=p+grid::weather;
     const bool studio=!mode;
     const int studioIndex=tunerPanel.open?2:choosing&&browse.view==2?1:0;
@@ -1546,7 +1551,7 @@ void render(const float *p,bool beforeHud=false) {
         float span=abs(sinf(orbit))*vf.length+abs(cosf(orbit))*vf.bodyWidth;
         float distance=zoom*std::max(1.f,span/5.31f);
         eye=target+(f*cosf(orbit)+right*sinf(orbit))*distance*cosf(orbitPitch)+up*distance*sinf(orbitPitch);
-        fov=studioIndex==1?35.06f:28.64f;
+        fov=harbour::showcase?24.52f:studioIndex==1?35.06f:28.64f;
     } else if (camera==2) {
         eye=car+vec3(body[2])*1.72f+up*1.06f;
         target=eye+vec3(body[2])*16.f-up*.77f;
@@ -1666,7 +1671,7 @@ void render(const float *p,bool beforeHud=false) {
     }
     batches=triangles=0;
     if(studio){
-        use(studioProgram);set(studioProgram,"studioIndex",studioIndex);set(studioProgram,"carSize",vec2(vf.bodyWidth,vf.length));
+        use(studioProgram);set(studioProgram,"studioIndex",studioIndex);set(studioProgram,"studioDark",harbour::showcase&&harbour::night?1.f:0.f);set(studioProgram,"carSize",vec2(vf.bodyWidth,vf.length));
         set(studioProgram,"carBias",models[int(p[grid::model])].bumperBias);
         if(studioIndex==1){glActiveTexture(GL_TEXTURE8);glBindTexture(GL_TEXTURE_2D,marina);set(studioProgram,"marinaMap",8);glActiveTexture(GL_TEXTURE0);}
         for(const auto &m:studioMeshes[studioIndex])draw(m);
@@ -1720,7 +1725,7 @@ void render(const float *p,bool beforeHud=false) {
     mat4 plateBodies[grid::maxCars];int plateModels[grid::maxCars]{};bool plateVisible[grid::maxCars]{};
     if (entries>1 || !mode || camera!=2) {
         use(carPass);
-        set(carPass,"showroom",studio?1.f:0.f);set(carPass,"studioIndex",studioIndex);
+        set(carPass,"showroom",studio?1.f:0.f);set(carPass,"studioIndex",studioIndex);set(carPass,"studioDark",harbour::showcase&&harbour::night?1.f:0.f);
         for (int id=(mode && camera==2)?1:0;id<entries;++id) {
             const float *q=p+id*grid::stride;
             const auto &shape=visual[id];
@@ -1867,7 +1872,10 @@ void render(const float *p,bool beforeHud=false) {
     if (bench.test==live::AA) snapshotEdges();
 #endif
     if (beforeHud) return;
-    hud::layout(p,mode,paused,profile,camera);
+    if(archivePanel.open&&!bench.done)harbour::archiveUI();
+    else if(harbour::settings&&!bench.done)harbour::settingsUI();
+    else if(harbour::showcase&&!bench.done)harbour::showcaseUI();
+    else hud::layout(p,mode,paused,profile,camera);
     stage(timing.hudUs);
 }
 
@@ -1898,6 +1906,7 @@ bool comparePose(const float *p) {
     return renderTarget();
 }
 
+#include "harbour.h"
 bool initialize(const unsigned char *font,int size,const char *dial,int length) {
     glGetIntegerv(GL_FRAMEBUFFER_BINDING,&output);
     glGenVertexArrays(1,&vao);
@@ -1974,9 +1983,15 @@ extern "C" int drive_open(const unsigned char *font,int size,const char *dial,in
     }
     opened=true;
     bench.requested=live::openSession();
+#ifdef __SWITCH__
+    harbour::enabled=bench.requested==0||bench.requested==live::Home;
+#else
+    harbour::enabled=bench.requested==live::Home||(bench.requested==0&&getenv("NX_HOME_TEST"));
+#endif
+    harbour::active=harbour::enabled;
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return bench.requested==live::Paintwork ? 13 : bench.requested==live::Showroom ? 12 : bench.requested==live::M5 ? 11 : bench.requested==live::RoadGrain ? 10 : bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
+    return bench.requested==live::Home ? 14 : bench.requested==live::Paintwork ? 13 : bench.requested==live::Showroom ? 12 : bench.requested==live::M5 ? 11 : bench.requested==live::RoadGrain ? 10 : bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
 }
 
 extern "C" void drive_probe_result(int success) {
@@ -2004,6 +2019,20 @@ extern "C" int drive_plate_texture(int slot,int h,const unsigned char* rgba){
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     // surface() creates a texture, so existing tags are released on change.
     plateActive[slot]=glGetError()==GL_NO_ERROR;return plateActive[slot];
+}
+extern "C" int drive_home_wanted(){return harbour::enabled;}
+extern "C" int drive_harbour(const unsigned char* photo,int n,const unsigned char* depth,int d,const unsigned char* icons,int a,const unsigned char* motion,int m){
+    if(!harbour::enabled)return 0;
+    if(!harbour::load(photo,n,depth,d,icons,a,motion,m)){harbour::release();return 0;}
+    // Original Chinese and English navigation captions, prepared once.
+    for(auto title:harbour::titles)hud::nameGlyphs(title);
+    return 1;
+}
+extern "C" void drive_archive(int open,int row,const char* captions){
+    if(!open){archivePanel.open=0;return;}
+    if(!captions||row<0||row>2)return;
+    archivePanel.open=1;archivePanel.row=row;memcpy(archivePanel.lines,captions,sizeof archivePanel.lines);
+    for(const auto &line:archivePanel.lines)hud::nameGlyphs(line);
 }
 extern "C" int drive_visual(int slot,int model,const int *options,const float *fit){
     if(slot<0||slot>=grid::maxCars||model<0||model>=modelCount||!options||!fit)return 0;
@@ -2546,6 +2575,60 @@ static void paintFrame(){
     if(n==48)bench.advance=true;
 }
 
+// One isolated walk through the 11 real stations, preferences, driver card
+// and exit cancellation. Uses exactly the same A/B dispatch as real players.
+static int homeTarget=-1,homePhase=0,homeTicks=0,homeCar=-1,homeVin=-1;
+static Input homeInput(){
+    Input in{};using namespace harbour;
+    if(homeTarget<0||homeTarget>13)return in;
+    if(homePhase==0&&!returning){
+        if(homeTarget<11) {choose(homeTarget);in.start=true;}
+        else if(homeTarget==11)in.pause=true;
+        else if(homeTarget==12)in.spin=true;
+        else in.back=true;
+        homePhase=1;homeTicks=0;
+    }else if(homePhase==2){in.back=true;homePhase=3;homeTicks=0;}
+    else if(homePhase==3&&!active&&++homeTicks%12==0){in.back=true;}
+    return in;
+}
+static void homeFrame(){
+    using namespace harbour;
+    auto shot=[](){if(!live::still(++bench.shot,height,true)){fail("Home screenshot interrupted");live::finish(false);bench.done=true;}last=0;};
+    auto bad=[](){char text[128];snprintf(text,sizeof text,"Home station %d phase %d failed",homeTarget,homePhase);fail(text);live::finish(false);bench.done=true;};
+    if(homeTarget<0){
+        if(!active||!ready||!ledger.visible)return bad();
+        homeCar=selectedCar;homeVin=serial;shot();homeTarget=0;return;
+    }
+    if(homePhase==1){
+        bool reached=false;
+        switch(homeTarget){
+        case 0:reached=!active&&planning;break;
+        case 1:reached=!active&&!planning&&!choosing&&!mode;break;
+        case 2:reached=!active&&choosing&&browse.view==2;break;
+        case 3:reached=!active&&sheet.count>0;break;
+        case 4:reached=!active&&cups.view==1;break;
+        case 5:reached=!active&&showcase;break;
+        case 6:reached=!active&&paintPanel.open;break;
+        case 7:reached=!active&&archivePanel.open;break;
+        case 8:reached=!active&&academy.view>0;break;
+        case 9:reached=!active&&tunerPanel.open;break;
+        case 10:reached=!active&&cups.view==4;break;
+        case 11:reached=!active&&settings;break;
+        case 12:reached=!active&&driverIdentity.page>0;break;
+        case 13:reached=active&&confirm;break;
+        }
+        if(reached){shot();homePhase=2;homeTicks=0;}
+        else if(++homeTicks>720)bad();
+    }
+    if(homePhase==3){
+        if(active&&!returning&&!confirm){
+            if(homeTarget<11&&place!=homeTarget)return bad();
+            if(selectedCar!=homeCar||serial!=homeVin||ledger.credits!=175000||activeSlot!=0)return bad();
+            if(++homeTarget==14){shot();live::homeReport(14,ledger.credits,selectedCar,serial,activeSlot);bench.advance=true;}
+            homePhase=0;homeTicks=0;
+        }else if(++homeTicks>720)bad();
+    }
+}
 extern "C" int drive_input(float *axes) {
     axes[9]=axes[10]=0;
     axes[28]=axes[29]=axes[30]=axes[31]=axes[36]=axes[37]=0;
@@ -2580,15 +2663,75 @@ extern "C" int drive_input(float *axes) {
     dt=1.f/30;
 #endif
     int action=0;
-    const bool gallery=bench.active() && (bench.test==live::Interface || bench.test==live::M5 || bench.test==live::Paintwork) && !bench.advance && !in.back;
+    const bool gallery=bench.active() && (bench.test==live::Interface || bench.test==live::M5 || bench.test==live::Paintwork || bench.test==live::Home) && !bench.advance && !in.back;
     const bool garageAudit=gallery&&bench.test==live::M5;
+    const bool harbourAudit=gallery&&bench.test==live::Home;
     const bool lessonReplay=bench.active() && bench.study() && !bench.advance && !in.back;
-    if(gallery){in=bench.test==live::Paintwork?paintInput(bench.tickWait):garageAudit?m5Input(bench.tickWait):interfaceInput(bench.tickWait);if(bench.test==live::Paintwork&&bench.tickWait==47)axes[43]=1.f;if(garageAudit&&bench.tickWait==33)axes[43]=1.f;}
+    if(harbourAudit)in=homeInput();
+    else if(gallery){in=bench.test==live::Paintwork?paintInput(bench.tickWait):garageAudit?m5Input(bench.tickWait):interfaceInput(bench.tickWait);if(bench.test==live::Paintwork&&bench.tickWait==47)axes[43]=1.f;if(garageAudit&&bench.tickWait==33)axes[43]=1.f;}
     if(lessonReplay){
         if(bench.test==live::Mastery){in=masterInput(bench.tickWait);axes[43]=bench.tickWait==7||bench.tickWait==14;}
         else if(bench.test==live::Guides){in=guideInput(bench.tickWait);axes[43]=(bench.tickWait==16||bench.tickWait==19||bench.tickWait==22)?1.f:0.f;}
         else {in=schoolInput(bench.tickWait);axes[43]=(bench.tickWait==14||bench.tickWait==17)?1.f:0.f;}
     }
+    // The original offline harbour returns to the previous station without
+    // constructing races, changing the selected VIN, or integrating menu time.
+    auto homeIdle=[&](){frameDt=dt;axes[0]=0;axes[5]=0;axes[8]=float(selectedCar);options.write(axes);trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;return 0;};
+    if(harbour::enabled&&harbour::ready&&harbour::active&&!bench.requested&&!bench.done&&!bench.advance){
+        using namespace harbour;
+        if(confirm){if(in.start)return -1;if(in.back)confirm=false;return homeIdle();}
+        if(travelling){
+            if(in.back){travelling=false;returning=true;travelTime=std::min(travelTime,.51f);return homeIdle();}
+            travelTime+=clamp(dt,0.f,.062f);if(travelTime<.595f)return homeIdle();
+            travelling=returning=false;travelTime=0;active=false;origin=place;entered=true;
+            switch(place){
+                case 0:planning=true;draft=options;draft.driverPage=false;optionRow=0;break;
+                case 1:break;
+                case 2:choosing=true;browse.view=2;browse.group=0;browse.shelf=0;browseRefresh(selectedCar);break;
+                case 3:axes[9]=4;break;
+                case 4:axes[9]=5;break;
+                case 5:showcase=true;hideUI=night=false;break;
+                case 6:axes[9]=9;break;
+                case 7:axes[9]=10;break;
+                case 8:axes[9]=6;break;
+                case 9:axes[9]=8;break;
+                case 10:axes[9]=5;axes[10]=14;break;
+            }
+            return homeIdle();
+        }
+        if(returning){travelTime=std::max(0.f,travelTime-clamp(dt,0.f,.062f));if(travelTime==0) returning=false;}
+        if(in.pause){active=false;origin=-2;entered=true;openSettings();return homeIdle();}
+        if(in.spin){active=false;origin=-3;entered=true;axes[9]=7;return homeIdle();}
+        if(in.back){confirm=true;return homeIdle();}
+        if(in.stats)navigate(vec2(0,-1));if(in.quality)navigate(vec2(0,1));if(in.aa)navigate(vec2(-1,0));if(in.mark)navigate(vec2(1,0));
+        if(in.start){travelling=true;returning=false;travelTime=0;}
+        return homeIdle();
+    }
+    if(harbour::enabled&&harbour::settings){
+        using namespace harbour;auto &g=globalDraft;
+        int dir=in.mark?1:in.aa?-1:0;
+        if(in.stats)settingRow=(settingRow+10)%11;if(in.quality)settingRow=(settingRow+1)%11;
+        auto heightStep=[](int h,int d){const int sizes[]={0,540,720};int i=h==0?0:h==540?1:2;return sizes[(i+3+d)%3];};
+        if(dir){if(settingRow==0)g.portable=heightStep(g.portable,dir);else if(settingRow==1)g.console=heightStep(g.console,dir);
+            else if(settingRow==2){int n=highSupported()?3:2;g.aa=1+(g.aa-1+n+dir)%n;}
+            else if(settingRow==3)g.fast=!g.fast;else {g.driving.driverPage=true;g.driving.change(settingRow-4,dir);}}
+        if(in.reset){g.portable=540;g.console=720;g.aa=2;g.fast=false;g.driving=WeekendSettings{};}
+        if(in.back){settings=false;returnHome();}
+        else if(in.start){portableHeight=g.portable;consoleHeight=g.console;manualAA=g.aa;fastPlay=g.fast;
+            std::copy(std::begin(g.driving.aid),std::end(g.driving.aid),std::begin(options.aid));
+            int desired=trace::current.dock==1?consoleHeight:portableHeight;automatic=desired==0;
+            if(!selectHeight(automatic?540:desired)){fail("Display setting failed");return -1;}settings=false;returnHome();}
+        return homeIdle();
+    }
+    if(harbour::enabled&&harbour::showcase){
+        if(in.back){harbour::showcase=harbour::hideUI=harbour::night=false;harbour::returnHome();return homeIdle();}
+        if(in.reset)harbour::hideUI=!harbour::hideUI;if(in.demo)harbour::night=!harbour::night;if(in.spin)autoRotate=!autoRotate;
+        if(fabsf(in.steer)+fabsf(in.x)+fabsf(in.y)>.10f)autoRotate=false;
+        orbit+=dt*(autoRotate?radians(4.7f):1.8f*(in.steer+in.x));orbitPitch=clamp(orbitPitch+dt*in.y,radians(3.f),radians(31.5f));
+        zoom=clamp(zoom+dt*(in.brake-in.gas)*3,3.11f,12.61f);return homeIdle();
+    }
+    if(archivePanel.open){int key=in.back?12:in.stats?1:in.quality?2:in.aa?3:in.mark?4:in.previous?5:in.camera?6:in.reset?9:0;if(key){axes[9]=10;axes[10]=key;}return homeIdle();}
+    if(harbour::enabled&&harbour::ready&&!mode&&!planning&&!choosing&&!sheet.count&&!cups.view&&!academy.view&&!driverIdentity.page&&!paintPanel.open&&!tunerPanel.open&&in.back&&(!bench.test||harbourAudit)){harbour::returnHome();return homeIdle();}
     if(paintPanel.open){
         if(fabsf(in.x)+fabsf(in.steer)+fabsf(in.y)>.10f)autoRotate=false;
         orbit+=dt*(autoRotate?radians(4.7f):1.8f*(in.steer+in.x));orbitPitch=clamp(orbitPitch+dt*in.y,radians(3.f),radians(31.5f));
@@ -2607,7 +2750,7 @@ extern "C" int drive_input(float *axes) {
             in.previous?5:in.camera?6:in.demo?8:in.reset?9:0;
         if(k){axes[9]=7;axes[10]=k;}in={};
     }
-    if(academy.view && (!bench.test || lessonReplay)){
+    if(academy.view && (!bench.test || lessonReplay || harbourAudit)){
         int key=0;
         if(academy.view==5){if(in.back){key=12;in={};}}
         else if(academy.view==1 || academy.view==3 || academy.view==4){
@@ -2673,7 +2816,7 @@ extern "C" int drive_input(float *axes) {
         bench.advance=false;
         if (bench.pass==bench.passes()) {
             bench.done=true;
-            if(bench.test==live::Paintwork||bench.test==live::M5||bench.test==live::Showroom)mode=1; // display the common completion screen after the garage-only test
+            if(bench.test==live::Home||bench.test==live::Paintwork||bench.test==live::M5||bench.test==live::Showroom)mode=1; // display the common completion screen after the garage-only test
             probes::stop();
             live::finish(true);
             hud::loading(1.f,"正在保存测试记录");
@@ -2703,8 +2846,8 @@ extern "C" int drive_input(float *axes) {
             if (supersample && bench.test==live::AA) target=1440;
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
-            mode=(bench.calendar() || bench.study() || bench.test==live::Interface || bench.test==live::Paintwork || bench.test==live::M5 || bench.test==live::Showroom || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
-            profile=!bench.race() && !bench.study() && bench.test!=live::Interface && bench.test!=live::Paintwork && bench.test!=live::M5 && bench.test!=live::Showroom && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            mode=(bench.calendar() || bench.study() || bench.test==live::Interface || bench.test==live::Home || bench.test==live::Paintwork || bench.test==live::M5 || bench.test==live::Showroom || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
+            profile=!bench.race() && !bench.study() && bench.test!=live::Interface && bench.test!=live::Home && bench.test!=live::Paintwork && bench.test!=live::M5 && bench.test!=live::Showroom && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
@@ -2949,6 +3092,8 @@ extern "C" void drive_frame(float *p) {
     r.steps=int(p[29]); r.sim=int(p[28]*1000); r.lap=int(p[11]*1000); r.meters=int(p[26]*10);
     r.clockMs=int(p[30]*1000);
     bench.sample(p);
+    if(harbour::enabled&&!harbour::active&&harbour::entered&&!mode&&harbour::origin!=1&&
+       !planning&&!choosing&&!sheet.count&&!cups.view&&!academy.view&&!driverIdentity.page&&!paintPanel.open&&!tunerPanel.open&&!archivePanel.open&&!harbour::settings&&!harbour::showcase)harbour::returnHome();
     int64_t before=drive_ns();
     if (frameDt>0 && !paused && bench.test!=live::Stills) stats.tick(frameDt,p[28]);
     if(bench.active() && bench.test==live::RoadGrain && mode==1){
@@ -2972,6 +3117,7 @@ extern "C" void drive_frame(float *p) {
     if (bench.active() && bench.test==live::Interface)interfaceFrame();
     if (bench.active() && bench.test==live::M5)m5Frame();
     if (bench.active() && bench.test==live::Paintwork)paintFrame();
+    if (bench.active() && bench.test==live::Home)homeFrame();
     if (bench.active() && bench.test==live::School)schoolFrame(p);
     if (bench.active() && bench.test==live::Guides)guideFrame(p);
     if (bench.active() && bench.test==live::Mastery)masterFrame(p);
@@ -3060,6 +3206,7 @@ extern "C" void drive_close(int error){
             hud::loading(1.f,"正在保存运行记录");
             if (!trace::save()) fail("Frame log could not be saved. Check SD card free space.");
         }
+        if(harbour::ready)harbour::release();
         glDeleteTextures(grid::maxCars,plateTexture);
         vinyl::release();
         driverStudio::release();

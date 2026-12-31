@@ -7,6 +7,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 dir="$PWD/.work/nx/mac"
 py=${NX_PYTHON:-.work/venv/bin/python}
 mkdir -p "$dir/include"
+"$py" Switch/tools/harbour.py --check
 dotnet build Switch/drive/Drive.csproj -c Release -p:NX=false -o "$dir"
 if [[ ${1:-} == --replay ]]; then
     NX_REPLAY=${2:?supply frames.csv} exec dotnet "$dir/SimGTNX.dll"

@@ -39,7 +39,7 @@ void Bench::sample(const float *p) {
         if(!marked&&f.start-stageStart>=2000000000LL){trace::mark();marked=true;}
         advance=f.start-stageStart>=7000000000LL;return;
     }
-    if (test==live::Paintwork || test==live::M5 || test==live::RoadGrain || study() || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
+    if (test==live::Home || test==live::Paintwork || test==live::M5 || test==live::RoadGrain || study() || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
         if (!marked) {trace::mark();marked=true;}
         return;
     }
@@ -127,6 +127,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-ui")) return Interface;
     if (arg && !strcmp(arg,"sg-m5")) return M5;
     if (arg && !strcmp(arg,"sg-showroom")) return Showroom;
+    if (arg && !strcmp(arg,"sg-home"))return Home;
     if (arg && !strcmp(arg,"sg-paintwork")) return Paintwork;
     if (arg && !strcmp(arg,"sg-grid")) return Grid;
     if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
@@ -289,6 +290,10 @@ extern "C" void drive_season(int round,int rank,int points,int64_t balance,int x
     char line[128];
     int n=snprintf(line,sizeof line,"@season %d %d %d %lld %d %d\n",round,rank,points,(long long)balance,xp,valid);
     if(n>0 && size_t(n)<sizeof line)append(line,size_t(n));
+}
+void homeReport(int count,int balance,int car,int vin,int slot){
+    char row[96];int n=snprintf(row,sizeof row,"@home %d %d %d %d %d\n",count,balance,car,vin,slot);
+    if(n>0&&size_t(n)<sizeof row)append(row,size_t(n));
 }
 void appearanceReport(int ok,int rgb,int layers,int style,int rims,int arches,int wing,int kit){
     char row[128];int n=snprintf(row,sizeof row,"@appearance %d %d %d %d %d %d %d %d\n",ok,rgb,layers,style,rims,arches,wing,kit);

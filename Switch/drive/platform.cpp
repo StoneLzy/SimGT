@@ -188,6 +188,7 @@ void present() {
     if (auto err=glGetError()) {fprintf(stderr,"GL error %x at %d\n",err,frame);abort();}
     if (frame==1 || frame==3 || frame==5 || frame==60 || frame==150 || frame==350 || frame==800 || frame==1500 || frame==2300)
         snapshot(frame);
+    if(getenv("NX_HOME_TEST")&&(frame==30||frame==44||frame==60||frame==90||frame==105||frame==125))snapshot(frame);
     if (getenv("NX_CUP_TEST") && (frame==4||frame==5||frame==6||frame==8||frame==10||frame==124||frame==130||frame==134))snapshot(frame);
     if (getenv("NX_SKY_TEST") && (frame==9||frame==13||frame==22||frame==26))snapshot(frame);
     if (getenv("NX_PIT_TEST") && (frame==5||frame==14||frame==132||frame==136))snapshot(frame);
@@ -203,6 +204,7 @@ bool beforeStart() { return true; }
 void loadingPresent() {}
 bool poll(Input &s) {
     ++frame;
+    if(getenv("NX_HOME_TEST")){s.mark=frame==35;s.quality=frame==61;s.start=frame==65;s.back=frame==105;return frame<=130;}
     if (getenv("NX_CAREER_TEST")) {
         s.back=frame==2||frame==322||frame==323||frame==324;
         s.pause=frame==3;

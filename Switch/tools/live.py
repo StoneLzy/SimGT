@@ -17,7 +17,7 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20,"ui":21,"school":22,"guides":23,"mastery":24,"roadgrain":25,"m5":26,"showroom":27,"paintwork":28}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20,"ui":21,"school":22,"guides":23,"mastery":24,"roadgrain":25,"m5":26,"showroom":27,"paintwork":28,"home":29}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
@@ -123,7 +123,8 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
     outputs=[]
     if test=="ui":stills=[(i,540,1) for i in range(1,17)]
     inventory=False
-    m5=None;appearance=None
+    m5=None;appearance=None;home=None
+    if test=="home":stills=[(i,540,1) for i in range(1,17)]
     if test=="paintwork":stills=[(i,540,1) for i in range(1,9)]
     if test=="m5":stills=[(i,540,1) for i in range(1,13)]
     if test in ("grid","fleet"):
@@ -169,6 +170,10 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
                 venues.append((int(idx),code,*values))
                 print(f"{code}  {metres} m  {loading/1e6:.3f} seconds to load track  {active/2**20:.1f} MiB active",flush=True)
                 continue
+            if raw.startswith(b"@home "):
+                home=tuple(map(int,raw.split()[1:]))
+                if test!="home" or len(home)!=5 or home[0:2]!=(14,175000) or home[3:]!=(0,0):raise ValueError(f"Invalid isolated home completion {home}")
+                (folder/"home.txt").write_bytes(raw);continue
             if raw.startswith(b"@appearance "):
                 appearance=tuple(map(int,raw.split()[1:]))
                 if test!="paintwork" or appearance!=(1,0x33669a,1,1,1,1,1,111):raise ValueError(f"Invalid appearance reload {appearance}")
@@ -270,11 +275,11 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
                 output=tuple(map(int,parts[5:7])) if len(parts)==7 else (1280,720)
                 ids=tuple(int(v) for v in parts[1:4])
                 packed=int(parts[4])
-                if test not in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5","paintwork") or pictures>=len(stills) or ids!=stills[pictures]:
+                if test not in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5","paintwork","home") or pictures>=len(stills) or ids!=stills[pictures]:
                     raise ValueError("Unexpected still or wrong order")
                 shot,h,aa=ids
                 name=f"pose-{shot}-{h}p-{'aa' if aa else 'base'}.png"
-                if test in ("grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5","paintwork"): name=f"{test}-{shot}.png"
+                if test in ("grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5","paintwork","home"): name=f"{test}-{shot}.png"
                 write_picture(read_still(stream,packed,output),folder,name,True,output)
                 outputs.append((name,h,*output))
                 print(f"Saved {name}, scene {h}p, output {output[0]}x{output[1]}",flush=True)
@@ -307,7 +312,7 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
             if row["mark"] or row["start_us"]-start>=1000000:
                 out.flush()
                 mode={0:"handheld",1:"docked",-1:"Mac test"}.get(row["docked"],"?")
-                if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5","paintwork"):
+                if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5","paintwork","home"):
                     print(f"{mode}   image comparison   lap {row['lap_ms']/1000:6.3f}s",flush=True)
                     state.clear()
                     continue
@@ -319,12 +324,13 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"paintwork":[1],"showroom":[1,2,3,4],"m5":[1],"roadgrain":[1],"mastery":[1],"guides":[1],"school":[1],"ui":[1],"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
+    expected={"home":[1],"paintwork":[1],"showroom":[1,2,3,4],"m5":[1],"roadgrain":[1],"mastery":[1],"guides":[1],"school":[1],"ui":[1],"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
               "suite":[1,2,3,4], "drive":[1,2,3,4], "auto":[1,2,3,4,5], "laps":[1,2], "save":[1,2], "preview":[1]}
     if outputs:
         with (folder/"screens.csv").open("x") as dst:
             dst.write("file,scene_height,output_width,output_height\n")
             for record in outputs:dst.write(",".join(map(str,record))+"\n")
+    if test=="home" and home is None:raise ValueError("Missing home entry and return record")
     if test=="paintwork" and appearance is None:raise ValueError("Missing cold appearance reload")
     if test=="m5" and m5 is None:raise ValueError("Missing M5 cold reload")
     if test=="ui":
@@ -385,7 +391,7 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
             results.write("driver,model,rank,laps,penalty_ms,total_ms\n")
             for item in places: results.write(",".join(map(str,item))+"\n")
         print(f"Classified all {field} cars. Player P%d, %.3f s."%(classification[0][2],classification[0][5]/1000))
-    if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5","paintwork") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
+    if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5","paintwork","home") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
     if test=="preview" and not pictures: raise ValueError("No preview frames received")
     print(f"Completed {count} frames, {pictures} previews. {path}",flush=True)
     return path
@@ -400,10 +406,11 @@ def run(address, test, rebuild=False, timeout=540):
     folder=OUT/"live"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder.mkdir(parents=True)
     reuse0711=os.environ.get("NX_REUSE_0711")=="1"
-    quick=reuse0711 or os.environ.get("NX_REUSE_060")=="1"
+    reuse0713=os.environ.get("NX_REUSE_0713")=="1"
+    quick=reuse0713 or reuse0711 or os.environ.get("NX_REUSE_060")=="1"
     if quick:
         from linked import make
-        nro=make(reuse0711)
+        nro=make(reuse0711,reuse0713)
     else:nro=OUT/"SimGT-NX-Drive.nro"
     with nro.open("rb") as image:
         digest=hashlib.file_digest(image,"sha256").hexdigest()
@@ -428,6 +435,9 @@ def run(address, test, rebuild=False, timeout=540):
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
+    if test=="home":
+        (folder/"report.txt").write_text("Original ported harbour and 11 stations, settings and driver cards, exit cancellation; normal A/B entry/return, unchanged VIN and balance, isolated 16 pictures.\n")
+        return folder
     if test=="paintwork":
         (folder/"report.txt").write_text("Original atelier and body hardware, cancel/commit RGB and text decals, style library, plate, wheel and lower aero through normal isolated controls. Cold reload, 8 blocking pictures, untimed. Keyboard return is deterministic.\n")
         return folder

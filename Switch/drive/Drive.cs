@@ -12,6 +12,8 @@ internal static unsafe class Drive
     const string Native = "simdrive";
 #endif
     [DllImport(Native)] static extern int drive_venue(int id,int count,byte* info,int metres);
+    [DllImport(Native)] static extern int drive_home_wanted();
+    [DllImport(Native)] static extern int drive_harbour(byte* photo,int p,byte* depth,int d,byte* icons,int i,byte* motion,int m);
     [DllImport(Native)] static extern int drive_open(byte* letters,int size,byte* dial,int length);
     [DllImport(Native)] static extern int drive_scratch(int begin);
     [DllImport(Native)] static extern int drive_school_free(int circuit,int limit,int paint);
@@ -203,12 +205,15 @@ internal static unsafe class Drive
             RegisterCars(id);RegisterShelves();
             WeatherView.Upload();
             book?.Register();if(book!=null)DriverMenu.Name(book);
+            if(drive_home_wanted()!=0){var photo=Data("HarbourPhoto");var depth=Data("HarbourDepth");var icons=Data("HarbourIcons");var motion=Data("HarbourMotion");
+                fixed(byte* p=photo,d=depth,i=icons,m=motion)if(drive_harbour(p,photo.Length,d,depth.Length,i,icons.Length,m,motion.Length)!=1)throw new InvalidOperationException("Original Koyo Bay homepage assets");
+            }
             using var sound = new DriveAudio(id,Data);
             WorkshopMenu workshop=null;
             CupMenu cups=null;
             SchoolMenu school=null;
             DriverMenu profileEditor=null;
-            TunerMenu tuner=null;PaintMenu paintEditor=null;int lastPaint=-1;var vinylOutput=new VinylOutput();var visualOutput=new VisualOutput();var registrations=new RegistrationOutput();
+            TunerMenu tuner=null;PaintMenu paintEditor=null;ArchiveMenu archive=null;int lastPaint=-1;var vinylOutput=new VinylOutput();var visualOutput=new VisualOutput();var registrations=new RegistrationOutput();
             Instructor testDriver=null;
             int parkedCar=id,freeRuns=0;bool freeReported=false;
             bool cupWorkshop=false,m5Reported=false;
@@ -263,7 +268,8 @@ internal static unsafe class Drive
                 if(book!=null && axes[9]>0){
                     axes[0]=0; // A garage action must not integrate menu time.
                     int request=(int)axes[9],value=(int)axes[10];
-                    if(request==9){
+                    if(request==10){archive??=new ArchiveMenu(book);if(!archive.Input(value))archive=null;}
+                    else if(request==9){
                         paintEditor??=new PaintMenu(book);
                         if(!paintEditor.Input(value)){paintEditor=null;action=2;axes[8]=book.Selected;}
                     }else if(request==8){

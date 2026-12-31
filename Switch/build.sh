@@ -36,7 +36,7 @@ for app in M1 Drive; do
     # Isolate old DLLs and objects, including anything removed by the linker.
     work=$(mktemp -d "$cache/build.XXXXXX")
     project=Switch/m1/Physics.csproj
-    if [[ $app == Drive ]]; then project=Switch/drive/Drive.csproj; fi
+    if [[ $app == Drive ]]; then project=Switch/drive/Drive.csproj; "${NX_PYTHON:-.work/venv/bin/python}" Switch/tools/harbour.py --check; fi
     # Desktop tests can compile at the same time. Never share apphost,
     # generated assembly attributes or intermediate DLLs across platforms.
     dotnet build "$project" -c Release -p:NX=true -p:UseAppHost=false \

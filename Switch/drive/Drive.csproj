@@ -46,7 +46,11 @@
     <Compile Include="../../Assets/Scripts/Game/TyreInventory.cs" />
     <Compile Include="../../Assets/Scripts/Game/WeekendPlan.cs" />
     <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs;../../Assets/Scripts/Game/ShowroomCatalogue.cs;../../Assets/Scripts/Game/TunerOrders.cs;../../Assets/Scripts/Game/PaintBook.cs" />
-    <Compile Include="FrameSampler.cs;VisualOutput.cs;RegistrationOutput.cs" />
+    <Compile Include="FrameSampler.cs;VisualOutput.cs;RegistrationOutput.cs;ArchiveMenu.cs" />
+    <EmbeddedResource Include="../../Assets/Resources/Travel/Afternoon.png" LogicalName="HarbourPhoto" />
+    <EmbeddedResource Include="../../Assets/Resources/Travel/HarbourDepth.bytes" LogicalName="HarbourDepth" />
+    <EmbeddedResource Include="../../Assets/Resources/Insignia/Locations.png" LogicalName="HarbourIcons" />
+    <EmbeddedResource Include="resources/HarbourMotion.bytes" LogicalName="HarbourMotion" />
     <Compile Include="../../Assets/Scripts/View/PlateStamp.cs" />
     <EmbeddedResource Include="../../Assets/Resources/FX/Registration.bytes" LogicalName="RegistrationGlyphs" />
     <Compile Include="DriveAudio.cs" />

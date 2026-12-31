@@ -385,6 +385,7 @@ static const char *studio=R"glsl(
 uniform sampler2DArray surfaces;
 uniform sampler2D marinaMap;
 uniform int studioIndex;
+uniform float studioDark;
 uniform vec2 carSize;
 uniform float carBias;
 void main(){
@@ -416,6 +417,7 @@ void main(){
         lum=c*bright*stepped*(studioIndex==1?vec3(.91,.91,.85):vec3(.71,.84,1.02));
         if(material==3||material==10)lum+=.024*pow(1.-clamp(dot(n,v),0.,1.),2.);
     }
+    if(studioDark>.5)lum*=material==4||material==8?.27:.19;
     color=vec4(film(lum),1.);
 })glsl";
 
@@ -433,7 +435,7 @@ static const char *body = R"glsl(
 uniform vec3 paint;
 uniform vec3 car;
 uniform float braking;
-uniform float showroom;
+uniform float showroom,studioDark;
 uniform int studioIndex;
 uniform vec3 panelFlags,panelDimensions,bonnetPaint,canopyPaint;
 uniform float panelBias;
@@ -550,7 +552,7 @@ void main(){
         float panel=(1.-smoothstep(1.-b,1.+b,ux))*(1.-smoothstep(1.-b,1.+b,uz))*smoothstep(.01,.12,r.y);
         float end=exp2(-pow((abs(hit.y)-5.94)*1.9,2.))*smoothstep(.02,.16,r.y);
         spec=mix(vec3(.055,.065,.083),vec3(.27,.33,.42),max(0.,r.y))+vec3(.90,.96,1.10)*(2.1*panel+.5*end);
-        highlight=vec3(.82,.89,1.0);
+        highlight=vec3(.82,.89,1.0);if(studioDark>.5){spec*=.48;highlight*=.44;}
     }else{
         spec=environment(r,rough);
         vec3 ground=vec3(.063,.069,.075)+max(0.,1.+r.y)*.045;
@@ -674,8 +676,7 @@ void main(){
     vec3 c=readScene(uv);
     if(filterMode!=2) c=resolveEdge(c);
     vec2 p=(uv-.5)*vec2(1.22,1.);
-    c*=1.-.28*dot(p,p);
-    c*=mix(1.,(.19+.81*smoothstep(.0,.46,uv.y))*(1.-.43*smoothstep(.81,1.,uv.y)),fade);
+    if(fade>=0.){c*=1.-.28*dot(p,p);c*=mix(1.,(.19+.81*smoothstep(.0,.46,uv.y))*(1.-.43*smoothstep(.81,1.,uv.y)),fade);}
     color=vec4(c,1.);
 })glsl";
 
@@ -696,7 +697,7 @@ in vec2 st;
 in vec4 paint;
 out vec4 color;
 uniform sampler2D font;
-uniform sampler2D letters;
+uniform sampler2D letters,homeIcons;
 flat in float field;
 // Shared ShiftDial.cginc uses HLSL spelling and top-down coordinates.
 #define float2 vec2
@@ -717,6 +718,7 @@ void main(){
         color=vec4(sqrt(max(band.rgb,vec3(0.)))*paint.rgb,band.a*paint.a);
         return;
     }
+    if(field==997.){vec4 icon=texture(homeIcons,st);color=vec4(icon.rgb*paint.rgb,icon.a*paint.a);return;}
     if(field==998.){
         float d=length(st*2.-1.);
         color=vec4(paint.rgb,paint.a*(1.-smoothstep(1.-fwidth(d),1.,d)));
