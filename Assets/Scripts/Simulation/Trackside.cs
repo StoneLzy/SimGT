@@ -225,16 +225,20 @@ namespace SimGT
             int seed=(id+1)*137+(index+1)*491;
             float Offset(int k)=>((seed*k+179)&4095)*(1f/4096);
             float first=Offset(13),second=Offset(33),lift=Offset(27);
-            if(voice.coast==Trackside.Mic.CivicOff){
+            if(voice.coast==Trackside.Mic.CivicOff&&(spec.file=="Fit"||spec.file=="Swift")){
                 // These related measured layers had conflicting arbitrary
                 // initial firing phases. After removing the loud repeating
                 // sidebands the remaining main tones cancelled, making lift
-                // sound thin and raspy. Align only this diagnosed family to
+                // sound thin and raspy. Align only the two diagnosed cars to
                 // the pull's measured firing phase; no change in clock or
                 // rpm, no synthesis of another engine or change to voicing.
                 float phase=set.Get(voice.pull).Phase(first);
                 lift=set.Get(voice.coast).Align(lift,phase);
-                second=set.Get(voice.induction).Align(second,phase);
+                // Keep a fixed eighth-firing-cycle difference for the
+                // induction path rather than aligning all pressure peaks.
+                // This compromise reduced the measured rough envelope
+                // without the incidental gain of aligning other models.
+                second=set.Get(voice.induction).Align(second,phase+.125f);
             }
             tail.Pick(set,voice.pull,events,first);
             block.Pick(set,voice.induction,events,second);
