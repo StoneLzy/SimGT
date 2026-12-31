@@ -116,7 +116,7 @@ def statistics(sample):
         result["mean_tris"] = round(mean(r["tris"] for r in sample))
         for stage in (*DRAW_STAGES, "probe"):
             result[stage+"_ms"] = (round(mean(r[stage+"_us"] for r in sample)/1000, 4)
-                                  if sample[0]["scenario"] and (sample[0]["scenario"] not in (9,11,12) or stage=="probe") else None)
+                                  if sample[0]["scenario"] and (sample[0]["scenario"] not in (9,11,12,14) or stage=="probe") else None)
         gpu = [r["gpu_elapsed_us"] for r in sample if "gpu_elapsed_us" in r]
         result["gpu_samples"] = len(gpu)
         result["gpu_elapsed_ms"] = round(mean(gpu)/1000, 4) if gpu else None
@@ -195,7 +195,7 @@ def measurements(rows):
         # The crossing frame already carries the NEXT lap time. Exclude it
         # and the standing start. A partial lap must not be reported as full.
         last = nearby[-1][1]["frame"]-rows[0]["frame"]
-        if mark.get("scenario")==11:
+        if mark.get("scenario") in (11,14):
             # This finite sprint stops at the flag. No extra timed lap follows.
             # Require the scored tail of the run and start at the timing line.
             lap=[r for _,r in nearby if r["steps"]>0 and r["lap_ms"]>0]
@@ -271,7 +271,7 @@ def report(rows):
         if run["window"] != "lap":
             continue
         device = {0:"handheld", 1:"docked", -1:"Mac synthetic"}.get(run["docked"], "?")
-        variant = {0:" A",1:" B",2:" B+AA"}.get(run.get("variant"),"")
+        variant = {0:" A",1:" B",2:" B+AA",3:" B+2x MSAA"}.get(run.get("variant"),"")
         height = "AUTO" if adaptive(run) else f"{run['height']}p"
         print(f"{device}, pass {run['pass']}{variant}, {height}, {run['frames']} timed frames, "
               f"{run['fps']:.2f} FPS, P99 {run['p99_ms']:.2f}, max {run['max_ms']:.2f}, "
@@ -329,7 +329,7 @@ def report(rows):
         print(f"Peak +{peak_t:.3f}s  frame {peak['frame']}  {fmt(peak['frame_us'])} ms  "
               + "  ".join(f"{s} {fmt(peak.get(s+'_us',-1))}" for s in STAGES)
               + f"  steps {peak['steps']}  draws {peak['draws']}  used KiB {peak['used_kib']}")
-        if peak.get("scenario") and peak["scenario"] not in (9,11,12) and "setup_us" in peak:
+        if peak.get("scenario") and peak["scenario"] not in (9,11,12,14) and "setup_us" in peak:
             print("  Draw breakdown: " + "  ".join(f"{s} {fmt(peak[s+'_us'])}" for s in DRAW_STAGES))
         if peak.get("scenario") in (5,6,7,10):
             clocks = "  ".join(f"{k} {peak[k] if peak[k]>0 else '-'}" for k in CLOCKS)

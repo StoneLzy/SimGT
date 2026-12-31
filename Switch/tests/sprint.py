@@ -15,7 +15,7 @@ import live
 import trace
 
 root=Path(sys.argv[1]).resolve()
-for case in ("fleet","grid","race"):
+for case in ("fleet","grid","race","quality"):
     with tempfile.TemporaryDirectory(dir=root) as folder:
         out=Path(folder)
         (out/"tsukuba.pack").symlink_to(root/"tsukuba.pack")
@@ -34,7 +34,7 @@ for case in ("fleet","grid","race"):
         backup,=(out/"traces").glob("*.csv")
         assert frames.read_bytes()==backup.read_bytes()
         rows=trace.read_log(frames)
-        assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==2 for r in rows)
+        assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==(3 if case=="quality" else 2) for r in rows)
         if case=="fleet":
             with (out/"fleet.csv").open() as f: fleet=list(csv.DictReader(f))
             assert len(fleet)==67 and fleet[2]["key"]=="R34"
@@ -53,7 +53,7 @@ for case in ("fleet","grid","race"):
         assert [int(r["model"]) for r in results]==[25,57,9,26,2,56,39,4]
         assert abs(int(results[4]["total_ms"])-82089)<5
         laps=[i for i in trace.measurements(rows) if i["window"]=="lap"]
-        if case=="race":
+        if case in ("race","quality"):
             assert len(laps)==1 and abs(laps[0]["frames"]/30-78.224)<.04
             assert not (out/"grid-1.png").exists()
         else:

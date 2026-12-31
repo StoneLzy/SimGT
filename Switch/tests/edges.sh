@@ -14,7 +14,7 @@ for mode in test ref; do
         ln -s "$base/tsukuba.pack" tsukuba.pack
         unset NX_AA_REFERENCE NX_LAB_FD
         if [[ $mode == test ]]; then
-            NX_FRAMES=8930 NX_LAB=sg-aa dotnet "$base/SimGTNX.dll" >run.log
+            NX_COMPARE_HIGH=1 NX_FRAMES=8930 NX_LAB=sg-aa dotnet "$base/SimGTNX.dll" >run.log
         else
             NX_AA_REFERENCE=1 NX_FRAMES=2150 NX_LAB=sg-aa dotnet "$base/SimGTNX.dll" >run.log
         fi

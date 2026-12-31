@@ -270,6 +270,13 @@ vec3 resolveEdge(vec3 center){
     float contrast=hi-lo;
     // Linear upsampling already blends edges at 540p. Limit the second
     // filter there to isolated, high-contrast features using the five taps.
+    if(filterMode==4) {
+        // Keep the MSAA coverage ramp and soften only high-frequency changes
+        // across opposing neighbors, including isolated subpixel wires.
+        float isolated=abs(c-luma(avg))/max(contrast,.03);
+        float steep=smoothstep(.035,.30,contrast);
+        return mix(center,avg,steep*min(.55,.12+.53*isolated));
+    }
     if(filterMode==3) {
         float steep=smoothstep(.045,.38,contrast);
         float isolated=clamp(abs(c-luma(avg))/max(contrast,.01),0.,1.);

@@ -25,6 +25,8 @@ int savedMarks=0;
 GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene;
 struct Target {GLuint fbo=0,color=0,depth=0;};
 Target low, high;
+struct Multisample { GLuint fbo=0,color=0,depth=0; GLint samples=0; };
+Multisample lowAA, highAA;
 #ifndef __SWITCH__
 Target reference;
 #endif
@@ -103,7 +105,10 @@ struct TrackDraws {
         counts.clear();bases.clear();offsets.clear();
     }
 } trackDraws, solidDraws, wireDraws;
-bool manualAA=true, fastPlay=false;
+int manualAA=2; // 1 legacy, 2 standard AA, 3 multisample + spatial AA
+bool fastPlay=false;
+bool highSupported(){return lowAA.samples==2 && highAA.samples==2;}
+const char *filterName(int variant){return variant==3?"HIGH":variant==2?"ON":"OFF";}
 int lastDisplay=-1, portableHeight=540, consoleHeight=720;
 #ifndef __SWITCH__
 const bool supersample=getenv("NX_AA_REFERENCE")!=nullptr;
@@ -337,8 +342,8 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         const char *choice=trace::current.dock==1?"DOCKED     SYSTEM POWER":
             (fastPlay?"L3   HANDHELD     FAST":"L3   HANDHELD     STANDARD");
         text(choice,719,570,18,white,0,.6f);
-        if (automatic) snprintf(s,sizeof s,"DOWN   AUTO     AA %s",manualAA?"ON":"OFF");
-        else snprintf(s,sizeof s,"DOWN   %dp     AA %s",height,manualAA?"ON":"OFF");
+        if (automatic) snprintf(s,sizeof s,"DOWN   AUTO     AA %s",filterName(manualAA));
+        else snprintf(s,sizeof s,"DOWN   %dp     AA %s",height,filterName(manualAA));
         right(s,1207,570,17,ice);
         rect(699,590,528,32,dark,7);
         text("X   TEST 540 / 720       L + X   TEST VIDEO SAVE",719,612,18,teal,0,.6f);
@@ -480,8 +485,8 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     if (profile && !bench.done) {
         rect(38,187,318,154,dark);rect(38,187,4,154,teal);
         if (automatic && !bench.test)
-            snprintf(s,sizeof s,"AUTO %dp   /   %.1f FPS%s",height,stats.fps,manualAA?"   AA":"");
-        else snprintf(s,sizeof s,"%d x %d    /    %.1f FPS%s",width,height,stats.fps,trace::current.variant==2?"   AA":"");
+            snprintf(s,sizeof s,"AUTO %dp   /   %.1f FPS%s",height,stats.fps,manualAA==3?"   2X":manualAA==2?"   AA":"");
+        else snprintf(s,sizeof s,"%d x %d    /    %.1f FPS%s",width,height,stats.fps,trace::current.variant==3?"   2X":trace::current.variant==2?"   AA":"");
         text(s,54,215,21,teal);
         snprintf(s,sizeof s,"Frame   %.2f ms   max %.2f",stats.mean,stats.peak);
         text(s,54,243,18,white);
@@ -514,6 +519,38 @@ void surface(GLuint &id,int w,int h,const void *data,bool mono=false,bool mip=tr
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     if (mip) glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+// Geometry coverage is resolved before the spatial pass. HUD glyphs are
+// appended after both passes at native panel resolution.
+void prepareMultisample(Multisample &target,int h) {
+#ifdef __SWITCH__
+    if (!glRenderbufferStorageMultisample || !glBlitFramebuffer || !glGetRenderbufferParameteriv) return;
+#endif
+    GLint limit=0;
+    glGetIntegerv(GL_MAX_SAMPLES,&limit);
+    if (limit<2) return;
+    glGenFramebuffers(1,&target.fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER,target.fbo);
+    auto allocate=[&](GLuint &buffer,GLenum format,GLenum attachment) {
+        glGenRenderbuffers(1,&buffer);
+        glBindRenderbuffer(GL_RENDERBUFFER,buffer);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER,2,format,h*16/9,h);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,attachment,GL_RENDERBUFFER,buffer);
+    };
+    allocate(target.color,GL_RGBA8,GL_COLOR_ATTACHMENT0);
+    allocate(target.depth,GL_DEPTH_COMPONENT24,GL_DEPTH_ATTACHMENT);
+    glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_SAMPLES,&target.samples);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE || glGetError()!=GL_NO_ERROR || target.samples!=2) {
+        glDeleteFramebuffers(1,&target.fbo);
+        glDeleteRenderbuffers(1,&target.color);
+        glDeleteRenderbuffers(1,&target.depth);
+        target={};
+        (void)glGetError();
+    }
+#ifndef __SWITCH__
+    fprintf(stderr,"Geometry coverage at %dp: %d samples\n",h,target.samples);
+#endif
 }
 
 bool prepareTarget(Target &target,int h){
@@ -719,7 +756,7 @@ void render(const float *p,bool beforeHud=false) {
     const bool measure=bench.active() && bench.test!=live::Drive && !bench.race();
     const bool candidate=!measure || bench.candidate();
     auto &timing=trace::current;
-    const bool filtered=timing.variant==2;
+    const bool filtered=timing.variant>=2;
     int64_t then=measure?drive_ns():0;
     auto stage=[&](int &field) {
         if (!measure) return;
@@ -772,7 +809,8 @@ void render(const float *p,bool beforeHud=false) {
         if (l.w>.1f && r.w>.1f)
             trace::current.tailX=int(640000.f*(1.f+.5f*(l.x/l.w+r.x/r.w))+.5f);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);glViewport(0,0,width,height);
+    const GLuint coverage=timing.variant==3?(height==540?lowAA.fbo:height==720?highAA.fbo:0):0;
+    glBindFramebuffer(GL_FRAMEBUFFER,coverage?coverage:framebuffer);glViewport(0,0,width,height);
     glClear(GL_DEPTH_BUFFER_BIT);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,skies);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
@@ -915,12 +953,16 @@ void render(const float *p,bool beforeHud=false) {
         glDepthMask(GL_TRUE);
     }
     glDisable(GL_DEPTH_TEST);
+    if (coverage) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,framebuffer);
+        glBlitFramebuffer(0,0,width,height,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    }
     glBindFramebuffer(GL_FRAMEBUFFER,output);glViewport(0,0,1280,720);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,scene);
     glBindVertexArray(vao);glUseProgram(resolveProgram);
     set(resolveProgram,"pixel",vec2(1.f/width,1.f/height));
     set(resolveProgram,"fade",mode?0.f:1.f);
-    int filterMode=filtered?(height==540?3:1):0;
+    int filterMode=coverage?4:(filtered?(height==540?3:1):0);
 #ifndef __SWITCH__
     if (supersample && bench.test==live::AA) filterMode=2;
 #endif
@@ -951,7 +993,7 @@ bool comparePose(const float *p) {
             if (!renderTarget()) return false;
         }
         for (int filter=0;filter<=1;++filter) {
-            trace::current.variant=filter+1;
+            trace::current.variant=filter && highSupported()?3:2;
             render(p,true);
             if (!live::still(bench.shot,height,filter!=0)) break;
         }
@@ -983,6 +1025,8 @@ bool initialize() {
     if (!(skyProgram && worldProgram && solidProgram && wireProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
     hud::loading(.94f,"SUN & SHADOWS");
     if (!renderTarget() || !prepareTarget(high,720)) return fail("Display target failed");
+    prepareMultisample(lowAA,540);
+    prepareMultisample(highAA,720);
     if (!lightMap()) return false;
     hud::loading(.98f,"PREPARING GRID");
     glFinish(); // One-time upload barrier, never on the driving path.
@@ -1001,6 +1045,8 @@ extern "C" int drive_open(){
     }
     opened=true;
     bench.requested=live::openSession();
+    if (bench.requested==live::Stills || bench.requested==live::Quality)
+        live::coverage(lowAA.samples,highAA.samples);
     return 1;
 }
 
@@ -1160,7 +1206,7 @@ extern "C" int drive_input(float *axes) {
         in={};
     }
     if (in.stats) profile=!profile;
-    if (in.aa && mode) manualAA=!manualAA;
+    if (in.aa && mode) manualAA=manualAA==1 ? 2 : manualAA==2 && highSupported() ? 3 : 1;
     if (!bench.test) {
         const int display=trace::current.dock==1?1:0;
         int &selected=display?consoleHeight:portableHeight;
@@ -1222,7 +1268,15 @@ extern "C" int drive_input(float *axes) {
 extern "C" void drive_frame(float *p) {
     auto &r=trace::current;
     raceState=int(p[grid::state]);
-    r.variant=bench.active() ? (bench.filtered(manualAA)?2:int(bench.candidate())) : (manualAA?2:1);
+    r.variant=manualAA;
+    if (bench.active() && bench.test!=live::Laps && bench.test!=live::Preview) {
+        r.variant=bench.filtered(true)?2:int(bench.candidate());
+        if (bench.test==live::Quality && highSupported()) r.variant=3;
+#ifndef __SWITCH__
+        if (bench.test==live::AA && getenv("NX_COMPARE_HIGH") && !supersample)
+            r.variant=bench.filtered(true) && highSupported()?3:2;
+#endif
+    }
     r.mode=paused?-mode:mode; r.view=camera; r.height=height; r.gc=int(p[34]);
     r.steps=int(p[29]); r.sim=int(p[28]*1000); r.lap=int(p[11]*1000); r.meters=int(p[26]*10);
     r.clockMs=int(p[30]*1000);
@@ -1239,9 +1293,14 @@ extern "C" void drive_frame(float *p) {
     render(p);
     probes::endDraw();
     if (bench.active() && bench.test==live::Fleet) {
-        const int frame=bench.shot++;
+        const int frame=bench.shot;
         const int stage=(frame-1)%7,row=(frame-1)/7;
-        if (stage==5) {
+        // Consecutive presents can be less than a 240 Hz tick apart after
+        // a blocking image read. Wait for physics, never count a zero step.
+        if (stage==5 && !r.steps && bench.tickWait<24) ++bench.tickWait;
+        else ++bench.shot;
+        if (stage==5 && (r.steps || frame!=bench.shot)) {
+            bench.tickWait=0;
             int id=int(p[grid::model]);
             live::vehicle(id,models[id].names.key,r.steps);
         }

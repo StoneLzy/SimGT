@@ -17,7 +17,7 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
@@ -82,6 +82,7 @@ def read_stream(stream,folder,test):
     if test in ("grid","fleet"):
         stills=[(i,540,1) for i in range(1,6)]
     classification=[]
+    coverage=None
     last=None
     count=0
     start=0
@@ -96,6 +97,13 @@ def read_stream(stream,folder,test):
             if raw.startswith(b"@end "):
                 complete=raw==b"@end ok\n"
                 break
+            if raw.startswith(b"@coverage "):
+                if test not in ("stills","quality") or coverage is not None:
+                    raise ValueError("Unexpected coverage report")
+                coverage=tuple(map(int,raw.split()[1:]))
+                (folder/"coverage.txt").write_text(raw.decode("ascii"))
+                print("MSAA sample count at 540p and 720p",coverage,flush=True)
+                continue
             if raw.startswith(b"@car "):
                 tag,idx,key,steps=raw.decode("ascii").split()
                 index=int(idx)
@@ -106,7 +114,7 @@ def read_stream(stream,folder,test):
                 continue
             if raw.startswith(b"@place "):
                 order=tuple(int(v) for v in raw.split()[1:])
-                if test not in ("race","grid") or len(order)!=6 or len(classification)>=8:
+                if test not in ("race","grid","quality") or len(order)!=6 or len(classification)>=8:
                     raise ValueError("Unexpected standings")
                 slot,model,rank,laps,penalty,total=order
                 if not (slot==len(classification) and 0<=model<128 and model not in {c[1] for c in classification} and 1<=rank<=8 and laps==1 and 0<=penalty<total):
@@ -163,10 +171,12 @@ def read_stream(stream,folder,test):
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
+    expected={"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
               "suite":[1,2,3,4], "drive":[1,2,3,4], "auto":[1,2,3,4,5], "laps":[1,2], "save":[1,2], "preview":[1]}
     if marks!=expected[test]:
         raise ValueError(f"Incomplete test. Markers received in passes {marks}")
+    if test in ("stills","quality") and coverage!=(2,2):
+        raise ValueError(f"2x MSAA unavailable, actual samples {coverage}")
     if test=="fleet":
         names={p.name.removesuffix("Field.sgmesh") for p in (ROOT/"Assets/Resources/Models").glob("*Field.sgmesh")}
         if {v[0] for v in fleet.values()}!=names or set(fleet)!=set(range(len(names))):
@@ -175,7 +185,7 @@ def read_stream(stream,folder,test):
             f.write("model,key,steps\n")
             for i,(name,steps) in sorted(fleet.items()): f.write(f"{i},{name},{steps}\n")
         print(f"All {len(fleet)} models selected and driven.")
-    if test in ("race","grid"):
+    if test in ("race","grid","quality"):
         places=sorted(classification,key=lambda r:r[2])
         if [r[2] for r in places]!=list(range(1,9)) or any(a[5]>b[5] for a,b in zip(places,places[1:])):
             raise ValueError("Unclassified or inconsistent sprint results")
@@ -229,7 +239,7 @@ def run(address, test, rebuild=False, timeout=540):
         (folder/"report.txt").write_text("12 pre-HUD renders from 3 poses. Blocking readback. Exclude from timing.\n")
         return folder
     analysis=[sys.executable,str(ROOT/"Switch/tools/trace.py"),str(log),"--summary",str(folder/"summary.csv")]
-    if test in ("profile","power","aa","drive","auto","race"):
+    if test in ("profile","power","aa","drive","auto","race","quality"):
         analysis.extend(["--perfetto",str(folder/"timeline.json")])
     report=subprocess.check_output(analysis,text=True)
     (folder/"report.txt").write_text(report)
@@ -241,7 +251,7 @@ if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("ip",type=private,help="Sphaira IPv4. Only the supplied device is addressed.")
     cli.add_argument("--test",choices=TESTS,default="laps",
-                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing. auto = fixed 540p, adaptive, fixed 720p, adaptive, restored power 540p. race = timed one-lap sprint including classification. grid = same sprint with five images, no timing. fleet = select and drive each model briefly. No video.")
+                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing. auto = fixed 540p, adaptive, fixed 720p, adaptive, restored power 540p. race = timed one-lap sprint including classification. grid = same sprint with five images, no timing. fleet = select and drive each model briefly. quality = sprint with 2x MSAA. No video.")
     builds=cli.add_mutually_exclusive_group()
     builds.add_argument("--build",action="store_const",const="full",help="full build before sending")
     builds.add_argument("--fast",dest="build",action="store_const",const="fast",help="reuse verified assets and AOT if unchanged")

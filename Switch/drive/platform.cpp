@@ -179,7 +179,7 @@ bool poll(Input &s) {
     if (frame==2) s.color=true;
     int limit=getenv("NX_FRAMES")?atoi(getenv("NX_FRAMES")):180;
     if (getenv("NX_TRACE_TEST")) {
-        s.aa=frame==520 || frame==1050;
+        s.aa=frame==520 || frame==810 || frame==1050;
         s.mark=frame==480 || frame==1140;
         s.exitRequested=frame>limit;
     }

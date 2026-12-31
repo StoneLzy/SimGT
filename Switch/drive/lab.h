@@ -3,13 +3,14 @@
 
 // Only the launcher's nxlink peer can receive data. No command server on NX.
 namespace live {
-enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4, Profile=5, Power=6, AA=7, Stills=8, Drive=9, Auto=10, Race=11, Grid=12, Fleet=13 };
+enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4, Profile=5, Power=6, AA=7, Stills=8, Drive=9, Auto=10, Race=11, Grid=12, Fleet=13, Quality=14 };
 int openSession();
 bool connected();
 void record(unsigned sequence,const trace::Frame &frame);
 void preview(GLint output);
 bool still(int shot,int height,bool aa);
 void vehicle(int id,const char *key,int ticks);
+void coverage(int low,int high);
 void classification(const float *p);
 void finish(bool complete);
 void service();
@@ -19,7 +20,7 @@ void closeSession();
 struct Bench {
     int test=0,pass=0,requested=0;
     bool done=false, marked=false, advance=false, saved=false;
-    int captureResult=-1, shot=0;
+    int captureResult=-1, shot=0, tickWait=0;
     int64_t nextActivity=0;
     struct Summary {
         int frames=0, peak=0;
@@ -27,10 +28,10 @@ struct Bench {
         double fps() const {return total?frames*1e6/total:0;}
     } samples[6];
     bool active() const {return pass>0 && !done;}
-    bool race() const {return test==live::Race || test==live::Grid;}
+    bool race() const {return test==live::Race || test==live::Grid || test==live::Quality;}
     int passes() const {
         switch (test) {
-            case live::Fleet: case live::Race: case live::Grid: case live::Preview: case live::Stills: return 1;
+            case live::Fleet: case live::Quality: case live::Race: case live::Grid: case live::Preview: case live::Stills: return 1;
             case live::Suite: case live::Drive: return 4;
             case live::Power: case live::Auto: return 5;
             case live::Profile: case live::AA: return 6;
