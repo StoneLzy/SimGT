@@ -1,9 +1,11 @@
 #pragma once
 
-// Only profiling and power tests sample clocks. Only power may request an APM profile.
+// Only timed profiles sample hardware clocks. Manual play can opt in to a
+// stock APM profile without timer queries or an auto-sleep override.
 namespace probes {
 void start();
 void powerPass(int pass);
+void playPower(bool requested);
 void poll();
 void beginDraw();
 void endDraw();

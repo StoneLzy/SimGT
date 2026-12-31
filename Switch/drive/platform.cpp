@@ -67,6 +67,7 @@ bool poll(Input &s) {
     s.start=d&HidNpadButton_A; s.demo=d&HidNpadButton_Y; s.back=d&HidNpadButton_B;
     s.reset=d&HidNpadButton_X; s.camera=d&HidNpadButton_R; s.pause=d&HidNpadButton_Minus;
     s.stats=d&HidNpadButton_Up; s.quality=d&HidNpadButton_Down; s.spin=d&HidNpadButton_StickR;
+    s.power=d&HidNpadButton_StickL;
     s.aa=d&HidNpadButton_Left;
     s.color=d&(HidNpadButton_Left|HidNpadButton_Right);
     s.handbrake=h&HidNpadButton_L;
@@ -151,6 +152,7 @@ bool poll(Input &s) {
     ++frame;
     if (getenv("NX_INPUT_TEST")) {
         s.start=frame==3 || frame==340;
+        s.power=frame==2 || frame==366;
         s.gas=(frame>3 && frame<160)?1.f:0.f;
         s.steer=(frame>40 && frame<50)?.2f:0.f;
         s.pause=frame==80 || frame==110 || frame==335;
@@ -167,6 +169,7 @@ bool poll(Input &s) {
     if (frame==2) s.color=true;
     int limit=getenv("NX_FRAMES")?atoi(getenv("NX_FRAMES")):180;
     if (getenv("NX_TRACE_TEST")) {
+        s.aa=frame==520 || frame==1050;
         s.mark=frame==480 || frame==1140;
         s.exitRequested=frame>limit;
     }

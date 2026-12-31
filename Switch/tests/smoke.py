@@ -62,6 +62,8 @@ with tempfile.TemporaryDirectory(dir=directory) as folder:
     for r in trace:
         assert 0 <= sum(r[k+"_us"] for k in ("input","sim","draw","audio","swap")) <= r["frame_us"]+2
     assert {r["height"] for r in trace} == {540,720}
+    assert {r["variant"] for r in trace} == {1,2}
+    assert [r["variant"] for r in trace if r["mark"]] == [2,2]
     assert {r["view"] for r in trace} == {0,1,2}
     assert all(r["mode"] == 2 and r["steps"] == 8 and r["draws"]>0 for r in trace if r["mark"])
     analyze = Path(__file__).resolve().parents[1]/"tools/trace.py"

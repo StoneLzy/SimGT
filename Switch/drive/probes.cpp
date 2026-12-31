@@ -10,7 +10,7 @@ int submitted[capacity];
 unsigned head, pending;
 bool running, timers, measuring;
 #ifdef __SWITCH__
-Power power;
+Power power,play;
 bool clockService, resumeAutoSleep;
 int64_t sampledAt;
 struct Clock {
@@ -74,6 +74,26 @@ void powerPass(int pass) {
 #endif
 }
 
+void playPower(bool requested) {
+#ifdef __SWITCH__
+    // Use the applet-owned APM session. No PSM, clock or temperature service
+    // needs to be opened for ordinary driving.
+    const bool wanted=requested && !running && play.handheld();
+    if (!wanted) {
+        if (play.eligible || play.changed) play.restore();
+        if (!play.changed) play=Power{};
+        return;
+    }
+    if (!play.eligible && !play.changed && play.rc==-1) {
+        play.pass(1);
+        play.pass(3);
+    }
+    play.sample(trace::current.start,trace::current);
+#else
+    (void)requested;
+#endif
+}
+
 void poll() {
     if (!running) return;
     auto &f=trace::current;
@@ -124,6 +144,7 @@ void endDraw() {
 }
 
 void stop() {
+    playPower(false);
     if (!running) return;
     if (timers) glDeleteQueries(capacity,queries);
     timers=measuring=running=false;

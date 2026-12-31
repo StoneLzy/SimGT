@@ -73,7 +73,8 @@ struct TrackDraws {
         counts.clear();bases.clear();offsets.clear();
     }
 } trackDraws, solidDraws, wireDraws;
-bool manualAA=false;
+bool manualAA=true, fastPlay=false;
+int lastDisplay=-1, portableHeight=540, consoleHeight=720;
 #ifndef __SWITCH__
 const bool supersample=getenv("NX_AA_REFERENCE")!=nullptr;
 #endif
@@ -227,6 +228,12 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
         logo();
         right("TSUKUBA CIRCUIT    /    JAPAN      " SIMGT_NX_VERSION,1230,59,18,white);
+        rect(699,547,528,34,dark,7);
+        const char *choice=trace::current.dock==1?"DOCKED     SYSTEM POWER":
+            (fastPlay?"L3   HANDHELD     FAST":"L3   HANDHELD     STANDARD");
+        text(choice,719,570,18,white,0,.6f);
+        snprintf(s,sizeof s,"DOWN   %dp     AA %s",height,manualAA?"ON":"OFF");
+        right(s,1207,570,17,ice);
         rect(699,590,528,32,dark,7);
         text("X   AUTO 540 / 720       L + X   TEST VIDEO SAVE",719,612,18,teal,0,.6f);
         rect(49,499,4,97,teal);
@@ -351,7 +358,10 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         text(s,54,243,18,white);
         snprintf(s,sizeof s,"Sim   %.2f ms    /    %d steps",stats.sim,int(p[29]));
         text(s,54,270,18,ice);
-        snprintf(s,sizeof s,"%d draws   /   %d k tris",batches,triangles/1000);
+        if (!bench.test && mode && fastPlay && trace::current.dock==0)
+            snprintf(s,sizeof s,"APM   %s    /    LEFT   AA",
+                     trace::current.apmConfig==0x92220007u?"FAST":"STANDARD");
+        else snprintf(s,sizeof s,"%d draws   /   %d k tris",batches,triangles/1000);
         text(s,54,298,18,ice);
 #ifdef __SWITCH__
         snprintf(s,sizeof s,"P99   %.2f ms   /   %d frames",stats.p99,stats.valid);
@@ -606,14 +616,18 @@ void render(const float *p,bool beforeHud=false) {
         set(program,"car",car);set(program,"sunVP",lightVP);
     };
     // Both visibility paths use exactly the same per-material shader.
+    const mat4 tp=transpose(vp);
+    const vec3 pixelX=vec3(tp[0])*(2.f/(width*projection[0][0]*projection[0][0]));
+    const vec3 pixelY=vec3(tp[1])*(2.f/(height*projection[1][1]*projection[1][1]));
     GLuint activeGround=0;
     auto ground=[&](GLuint program) {
         if (activeGround==program) return;
         use(program);
         set(program,"model",mat4(1));set(program,"forward",vec2(f.x,f.z));
+        set(program,"pixelX",pixelX);set(program,"pixelY",pixelY);
         activeGround=program;
     };
-    vec4 planes[6]; mat4 tp=transpose(vp);
+    vec4 planes[6];
     for(int i=0;i<6;++i) {
         vec4 plane=tp[3]+(i%2?1.f:-1.f)*tp[i/2];
         planes[i]=plane/length(vec3(plane));
@@ -874,10 +888,19 @@ extern "C" int drive_input(float *axes) {
     int action=0;
     if (in.stats) profile=!profile;
     if (in.aa && mode) manualAA=!manualAA;
-    if (in.quality) {
-        width=width==960?1280:960; height=width*9/16;
-        if (!renderTarget()) {fail("Resolution switch failed");return -1;}
-        stats={};
+    if (!bench.test) {
+        const int display=trace::current.dock==1?1:0;
+        int &selected=display?consoleHeight:portableHeight;
+        if (!mode && in.power && !display) fastPlay=!fastPlay;
+        if (in.quality) selected=selected==540?720:540;
+        if (in.quality || display!=lastDisplay || height!=selected) {
+            lastDisplay=display;
+            if (height!=selected) {
+                height=selected;width=height*16/9;
+                if (!renderTarget()) {fail("Resolution switch failed");return -1;}
+            }
+            stats={};
+        }
     }
     if (!mode) {
         if (in.color) paintIndex=(paintIndex+1)%4;
@@ -895,6 +918,7 @@ extern "C" int drive_input(float *axes) {
         else if (paused && in.start) {paused=false;action=mode+1;}
         else if (!paused) action=in.reset?4:1;
     }
+    if (!bench.test) probes::playPower(mode && !paused && fastPlay);
     // Reset before displaying the new mode, without integrating menu time.
     if (action==2 || action==3) {last=0;stats={};dt=0;}
     frameDt=dt;

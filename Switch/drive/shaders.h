@@ -85,6 +85,7 @@ static const char *ground = R"glsl(
 uniform sampler2DArray surfaces;
 uniform vec3 car;
 uniform vec2 forward;
+uniform vec3 pixelX,pixelY;
 void main(){
     vec3 n=normalize(N);
     float light=max(0.,dot(n,sun));
@@ -96,7 +97,18 @@ void main(){
     if(material>=1 && material<=4){
         vec2 st=world.xz*.19;
         if(material==1) st=tex*vec2(.18,.15);
-        vec3 sampleColor=texture(surfaces,vec3(st,float(material-1))).rgb;
+        // Project one pixel in each direction onto the tangent plane.
+        // Implicit quad gradients at thin triangle edges can depend on which
+        // helper fragments survive early depth testing. Both culling paths
+        // use the same footprint, even for small distant strips of grass.
+        float incidence=dot(n,delta);
+        vec3 ray=delta*(sign(incidence)/max(abs(incidence),.001));
+        // The track texture follows the road. Approximate its anisotropic
+        // .18/.15 repeats per metre by their mean for mip selection only.
+        float footprint=(material==1?.165:.19)/gl_FragCoord.w;
+        vec2 sx=(pixelX-ray*dot(pixelX,n)).xz*footprint;
+        vec2 sy=(pixelY-ray*dot(pixelY,n)).xz*footprint;
+        vec3 sampleColor=textureGrad(surfaces,vec3(st,float(material-1)),sx,sy).rgb;
         if(material==1){
             float center=abs(tex.x);
             float track=1.-.13*exp(-pow(abs(center-1.5)*.32,2.));

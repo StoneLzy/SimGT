@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import signal
+import shutil
 import struct
 import subprocess
 import sys
@@ -179,6 +180,7 @@ def run(address, test, rebuild=False, timeout=540):
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
     if test=="stills":
+        shutil.copyfile(ROOT/"Switch/tools/stills.html",folder/"compare.html")
         (folder/"report.txt").write_text("12 pre-HUD renders from 3 poses. Blocking readback. Exclude from timing.\n")
         return folder
     analysis=[sys.executable,str(ROOT/"Switch/tools/trace.py"),str(log),"--summary",str(folder/"summary.csv")]
