@@ -262,3 +262,11 @@ AI 视频第 3.73–3.90 秒，外尾灯中点的横向位置在约 687 和 679 
 三版均无系统录像请求，18 圈的档位与时钟均通过[分析器](tools/trace.py)校验。Mac AI 重放各版里程与圈表最大差异为 1 dm 和 1 ms。0.2.8 快档 540p 开新版抗锯齿后，45 个长于 20 ms 的帧有 42 个在圈表 52.0 至 59.2 秒。最差连续约一秒为 50.32 FPS，始于 53.419 秒。统计遍历每个可能的起始帧，取覆盖至少一秒的最短完整帧集合，再求这些窗口里最低的平均帧率。圈表用于标识位置，统计窗口长度按实际耗时计算。
 
 掌机 FAST 的手动入口和自动测试共用系统配置。自动测试验证了实机档位和恢复，L3 的手动操作仅做了 Mac 输入回归。手动入口不主动修改系统全局配置。底座验证要求系统同时处于 Console 与 Boost、配置为 0x10001 且采样时钟符合 1020 / 768 / 1600 MHz。见 [PTM 模式限制](https://switchbrew.org/wiki/PTM_services#PerformanceConfiguration)、[libnx APM](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/apm.h)、[验证用例](tests/power.py)。底座样本目前只做过合成输入校验。
+
+### 0.2.9 提前提交离屏绘制
+
+本机 devkitPro 镜像内 switch-mesa 版本为 [20.1.0-5](https://github.com/devkitPro/pacman-packages/blob/master/switch/mesa/PKGBUILD)。[该版窗口实现](https://github.com/devkitPro/pacman-packages/blob/master/switch/mesa/switch-mesa-20.1.0-5.patch#L498) 在申请后缓冲时调用 [nwindowDequeueBuffer](https://github.com/switchbrew/libnx/blob/master/nx/source/display/native_window.c#L202)，可能等待可用缓冲区。试验在切换到窗口之前调用 [glFlush](https://github.com/KhronosGroup/OpenGL-Refpages/blob/main/gl4/glFlush.xml)，保留垂直同步、绘制顺序、场景和着色器。Mac 52 张测试图与 13 张参考图和 0.2.8 逐像素相同。
+
+[实机记录](tests/handheld-0.2.9.csv) · 提交 fb538e2，NRO SHA-256 前 12 位 7740182e88e2。实机 23,866 帧、23,858 个 GL 计时。重放差异最多 1 dm 和 0 ms。原始记录在本机 Builds/NX/live/20261231-163657-507331。六圈时钟均通过验证。
+
+开新版抗锯齿的原档 540p 从 52.98 到 53.01 FPS，快档 720p 从 53.40 到 53.42 FPS，快档 540p 从 59.39 到 59.41 FPS。快档 540p 的长帧从 45 个到 44 个，最慢连续约一秒由 50.32 到 50.17 FPS。GL 计时跨越两次提交，可能包含命令间等待，不能将其差值解释为着色器成本。实测提升很小，0.2.10 移除 glFlush。
