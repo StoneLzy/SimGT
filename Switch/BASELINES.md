@@ -322,3 +322,9 @@ HIGH 达到均值和 P99 条件，但护网目标未达，长于 20 毫秒的帧
 - 测试时选用只读挂载 0.6.0 的独立 Dev 文件。普通包 894,545,976 字节，Dev 包 102,747,796 字节，NXlink 压缩前减少 88.5%。Mac 在打包前对本地原包和赛道资源分别做 SHA-256 全量校验。主机核对约定路径、头部和范围，再通过 [libnx RomFS](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/runtime/devices/romfs_dev.h) 读取。主机不对整张 SD 做哈希校验。未修改启动器。上传入口来自 [Sphaira NXlink](https://github.com/NaGaa95/sphaira/blob/74f861ca2dc5690fc836c18a1f43b1dcdbc29b31/sphaira/source/nxlink.cpp)。
 - [逐站记录](tests/circuits-0.6.1.csv)核对全 16 个布局及回到筑波，共 17 张原尺寸图。换场耗时 0.615 至 2.715 秒，含几何读入、提交和阴影，不含首次启动。结果页和日志确认通过。换场与取图会阻塞，排除在帧率测量之外。
 - [独立八车测试](tests/sprint-0.6.1.csv)使用掌机 FAST、540p、标准 AA。4,647 个计时帧，平均 59.40 FPS，最慢连续一秒 51.14 FPS，P99 33.33 ms。50 帧超过 20 ms，均未超过 40 ms。[名次和用时](tests/results-0.6.1.csv)与 0.5.0 逐毫秒相同。实测 GPU 460.8 MHz，内存 1600 MHz，完赛回到 0x20003。两项在同一批次结束后回 Park 一次。
+
+### 0.6.2　耐力赛和驾驶设定
+
+- 来源为 [发车设置](../Assets/Scripts/Frontend/GridSetup.cs)、[进站与完赛](../Assets/Scripts/Game/Competition.cs)、[周末计划](../Assets/Scripts/Game/WeekendPlan.cs)和 [Session](../Assets/Scripts/Simulation/Session.cs)。临时轮胎来自该车架库存。只在工坊确认购胎，比赛内换装无需再次付费。进站计数、漏停处罚和补给时长均由原模拟计算。
+- Mac 跑通预选轮胎、64 L 载油、关闭 ABS、手动升降挡、预约、换胎、取消、暂停与返回。直接检查了保留轮胎、最后一圈、取消或结束补给以及电车电量。原项目 `Tests/SimGT.Spec.csproj` 的 service、strategy、shifts、guidance、pitaccess、pitspeed 六组测试通过。另已重新编译 Online 测试项目。
+- 筑波八车四圈，掌机 540p、FAST、标准 AA。真机收到 20,305 帧及进站、停车、出站、完赛四张图。八车各[有效进站一次](tests/stops-0.6.2.csv)，[名次及罚时](tests/endurance-0.6.2.csv)与 Mac 相同。总时间差值按名次排序为 0、0、0、0、+8、−9、+1、+1 毫秒。示范车 P7，337.238 秒。取图阻塞，不能据此计算稳定帧率。手动按键已做 Mac 回归，真机跑的是自动车手。完整 16 站长距离和人工驾驶仍需覆盖。
