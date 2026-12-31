@@ -11,17 +11,22 @@ internal sealed unsafe class VinylOutput {
 #else
     const string Native="simdrive";
 #endif
+    [DllImport(Native)] static extern void drive_finish(int accent,int alloy,int caliper,int finish,int stripe,int number,int flake,int clear,int rim);
+    [DllImport(Native)] static extern int drive_identity_numbers(byte* png,int length);
     [DllImport(Native)] static extern int drive_vinyl_init(byte* png,int length);
     [DllImport(Native)] static extern int drive_vinyl(float* points,int count,float width,float height,float length,float bias,int bonnet,int canopy);
     Setup cached;
-    bool initialized;
+    bool initialized,numbers;
     readonly List<float> points=new List<float>(4096);
     static float Linear(int rgb,int shift){
         float x=((rgb>>shift)&255)/255f;
         return x<=.04045f?x/12.92f:MathF.Pow((x+.055f)/1.055f,2.4f);
     }
     internal void Update(Setup tune){
-        if(cached!=null&&cached.car==tune.car&&cached.bonnet==tune.bonnet&&cached.canopy==tune.canopy&&cached.SameMarks(tune))return;
+        if(cached!=null&&cached.car==tune.car&&cached.SameDesign(tune)&&cached.paint==tune.paint&&cached.accent==tune.accent&&
+            cached.rimPaint==tune.rimPaint&&cached.stripes==tune.stripes&&cached.finish==tune.finish&&cached.number==tune.number)return;
+        if(tune.stripes>=4&&!numbers){var png=Drive.Data("IdentityNumbers");fixed(byte* p=png)numbers=drive_identity_numbers(p,png.Length)==1;}
+        drive_finish(PaintPalette.Rgb(tune,1),tune.alloy,tune.caliper,tune.finish,tune.stripes,tune.number,tune.flake,tune.clear,tune.rimFinish);
         cached=tune.Copy();points.Clear();var m=Model.All[tune.car];
         foreach(var d in tune.marks){
             if(d.hidden||d.alpha<=0)continue;

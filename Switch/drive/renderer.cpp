@@ -124,6 +124,7 @@ struct IdentityPanel {
     char text[24][128]{},driver[64]{};
 } driverIdentity;
 struct TunerPanel {char lines[24][384]{};int open=0,row=0,count=0,flags=0;} tunerPanel;
+struct PaintPanel {char lines[24][192]{};int colors[8]{},open=0,page=0,row=0,count=0,flags=0;} paintPanel;
 bool inCup=false,directing=false,inCareer=false,radioCamera=false;
 char currentRadio[160]{};
 char market[6][64]{};
@@ -535,7 +536,7 @@ void catalogue() {
         text("← → 分类    L3 品牌 / 类别    R3 切换    B 返回",151,652,20,ice);
         return;
     }
-    if (ledger.visible && (!bench.test || bench.test==live::Interface || bench.test==live::M5)) {
+    if (ledger.visible && (!bench.test || bench.test==live::Interface || bench.test==live::M5 || bench.test==live::Showroom)) {
         const auto &car=models[browseModel()];
         const bool space=remainingSlots>0;
         const bool canBuy=stockModel(browseModel()) && space && ledger.state<2 && ledger.credits>=car.price;
@@ -874,10 +875,13 @@ void tunerSalon(){
         text(s[21],322,432,20,ice);text("A 确认交付       B 取消",322,493,22,teal,Medium);
     }
 }
+
+#include "paint_hud.h"
 void layout(const float* p,int mode,bool paused,bool profile,int view) {
     char s[128];
     const int entries=int(p[grid::count]);
     const bool sprint=entries>1;
+    if(!bench.done && !mode && paintPanel.open){paintDesk();flush();return;}
     if(!bench.done && !mode && tunerPanel.open){tunerSalon();flush();return;}
     if(!bench.done && !mode && driverIdentity.page){identityPanel();flush();return;}
     if(!bench.done && (academy.view==1 || academy.view==3 || academy.view==4)){academyPanel();flush();return;}
@@ -949,7 +953,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         if(automatic)snprintf(s,sizeof s,"↓   自动    /    AA %s",filterName(manualAA));
         else snprintf(s,sizeof s,"↓   %dp    /    AA %s",height,filterName(manualAA));
         right(s,1216,571,16,ice);
-        text("X   测试     L + X   录屏测试",853,598,16,ice);
+        text("L+R3 涂装    X 测试",853,598,16,ice);
         snprintf(s,sizeof s,"界面 %dp",screen.height);
         right(s,1216,598,16,ice);
         plate(38,638,1200,53,20,slate);
@@ -1545,6 +1549,7 @@ void render(const float *p,bool beforeHud=false) {
     }
     mat4 projection=perspective(radians(fov),16.f/9.f,.16f,venue==10?4110.f:680.f);
     projection[0][0]*=-1; // SimGT uses +Z forward, +X right.
+    if(!mode&&paintPanel.open)projection[2][0]=.36f;
     mat4 vp=projection*lookAt(eye,target,up);
     if(mode)hud::raceMatrix=vp;
     if (mode && camera!=2) {
@@ -1691,6 +1696,7 @@ void render(const float *p,bool beforeHud=false) {
             set(carPass,"paint",id?liveries[id]:hasCustomPaint?playerCustomPaint:paints[paintIndex]);
             set(carPass,"braking",q[10]);
             for (const Mesh &m:asset.parts) {
+                set(carPass,"meshGroup",m.group);
                 mat4 transform=base;
                 if (m.group) {
                     const int i=(m.group-1)%4;
@@ -1895,7 +1901,7 @@ extern "C" int drive_open(const unsigned char *font,int size,const char *dial,in
     bench.requested=live::openSession();
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return bench.requested==live::M5 ? 11 : bench.requested==live::RoadGrain ? 10 : bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
+    return bench.requested==live::Showroom ? 12 : bench.requested==live::M5 ? 11 : bench.requested==live::RoadGrain ? 10 : bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
 }
 
 extern "C" void drive_probe_result(int success) {
@@ -1903,6 +1909,34 @@ extern "C" void drive_probe_result(int success) {
     live::inventory(success!=0);
 }
 
+extern "C" void drive_paint_menu(int open,int page,int row,int count,int flags,const char* captions,const int* colors){
+    if(!open){paintPanel.open=0;return;}
+    if(!captions||!colors||count<1||count>8||row<0||row>=count)return;
+    memcpy(paintPanel.lines,captions,sizeof paintPanel.lines);memcpy(paintPanel.colors,colors,sizeof paintPanel.colors);
+    // Original fallback font, only on a changed menu caption, never in render().
+    for(const auto &line:paintPanel.lines)hud::nameGlyphs(line);
+    paintPanel.open=1;paintPanel.page=page;paintPanel.row=row;paintPanel.count=count;paintPanel.flags=flags;
+}
+extern "C" int drive_paint_text(int kind,char* value,int cap){
+    if(!value||cap<32||cap>512||kind<0||kind>1)return -1;
+#ifdef __SWITCH__
+    SwkbdConfig keyboard{};if(R_FAILED(swkbdCreate(&keyboard,0)))return -1;
+    swkbdConfigMakePresetDefault(&keyboard);swkbdConfigSetType(&keyboard,SwkbdType_QWERTY);
+    swkbdConfigSetGuideText(&keyboard,kind?"贴花文字":"颜色代码");swkbdConfigSetStringLenMax(&keyboard,kind?18:7);
+    swkbdConfigSetInitialText(&keyboard,value);
+    char fresh[512]{};Result r=swkbdShow(&keyboard,fresh,sizeof fresh);swkbdClose(&keyboard);
+    if(R_FAILED(r)||strlen(fresh)>=size_t(cap))return -1;
+    memcpy(value,fresh,strlen(fresh)+1);last=0;
+#else
+    if(!getenv("NX_PAINT_TEST"))return -1;
+    const char* text=getenv(kind?"NX_MARK_TEXT":"NX_PAINT_HEX");
+    if(!text||strlen(text)>=size_t(cap))return -1;memcpy(value,text,strlen(text)+1);
+#endif
+    return int(strlen(value));
+}
+extern "C" void drive_finish(int accent,int alloy,int caliper,int finish,int stripe,int number,int flake,int clear,int rim){
+    vinyl::style(accent,alloy,caliper,finish,stripe,number,flake,clear,rim);
+}
 extern "C" int drive_vinyl_init(const unsigned char* data,int length){return vinyl::init(data,length);}
 extern "C" int drive_vinyl(const float* p,int count,float w,float h,float len,float bias,int bonnet,int canopy){
     return vinyl::bake(p,count,w,h,len,bias,bonnet,canopy);
@@ -2415,6 +2449,14 @@ extern "C" int drive_input(float *axes) {
         else if(bench.test==live::Guides){in=guideInput(bench.tickWait);axes[43]=(bench.tickWait==16||bench.tickWait==19||bench.tickWait==22)?1.f:0.f;}
         else {in=schoolInput(bench.tickWait);axes[43]=(bench.tickWait==14||bench.tickWait==17)?1.f:0.f;}
     }
+    if(paintPanel.open){
+        if(fabsf(in.x)+fabsf(in.steer)+fabsf(in.y)>.10f)autoRotate=false;
+        orbit+=dt*(autoRotate?.10f:1.8f*(in.steer+in.x));orbitPitch=clamp(orbitPitch+dt*in.y,-.035f,.82f);
+        zoom=clamp(zoom+dt*(in.brake-in.gas)*3,4.7f,9.f);
+        int key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
+            in.previous?5:in.camera?6:in.power?7:in.demo?8:in.reset?9:in.spin?10:0;
+        if(key){axes[9]=9;axes[10]=key;}in={};
+    }
     if(tunerPanel.open){
         int key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.previous?5:in.camera?6:in.demo?8:in.reset?9:0;
         if(key){axes[9]=8;axes[10]=key;}in={};
@@ -2442,7 +2484,7 @@ extern "C" int drive_input(float *axes) {
         }
         if(key){axes[9]=6;axes[10]=key;}
     }
-    if (!mode && !planning && !choosing && ledger.visible && (!bench.test || gallery || lessonReplay) && !bench.requested) {
+    if (!mode && !planning && !choosing && !paintPanel.open && ledger.visible && (!bench.test || gallery || lessonReplay) && !bench.requested) {
         // Open on release so holding L then pressing X still starts the capture test.
         if(sheet.count || cups.view){
             int key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
@@ -2450,6 +2492,7 @@ extern "C" int drive_input(float *axes) {
             if(key){axes[9]=cups.view?5:4;axes[10]=float(key);}
             in={};
         } else {
+            if(in.spin&&in.handbrake&&!paintPanel.open){sheet.openKey=false;axes[9]=9;axes[10]=0;in={};}
             if(in.previous)sheet.openKey=true;
             if(in.reset || in.start || in.demo || in.pause)sheet.openKey=false;
             if(sheet.openKey && !in.handbrake){
@@ -2468,7 +2511,7 @@ extern "C" int drive_input(float *axes) {
         bench.advance=true;
         probes::adaptiveTiming(false);
         if (bench.test==live::Profile || bench.test==live::Power || bench.test==live::Auto ||
-            bench.test==live::AA || bench.test==live::Drive || bench.race())
+            bench.test==live::AA || bench.test==live::Drive || bench.test==live::Showroom || bench.race())
             probes::start(bench.test==live::Drive || bench.race());
     }
     if (bench.test && in.back && !gallery && !lessonReplay) {
@@ -2490,7 +2533,7 @@ extern "C" int drive_input(float *axes) {
         bench.advance=false;
         if (bench.pass==bench.passes()) {
             bench.done=true;
-            if(bench.test==live::M5)mode=1; // display the common completion screen after the garage-only test
+            if(bench.test==live::M5||bench.test==live::Showroom)mode=1; // display the common completion screen after the garage-only test
             probes::stop();
             live::finish(true);
             hud::loading(1.f,"正在保存测试记录");
@@ -2498,7 +2541,7 @@ extern "C" int drive_input(float *axes) {
             if (bench.saved) savedMarks=trace::marks;
             paused=true;
         } else {
-            ++bench.pass;
+            ++bench.pass;bench.stageStart=0;
             // Replay the high-level reference driver's direct steering; normal players keep their own assists.
             if(bench.test==live::Guides||bench.test==live::Mastery)options.aid[4]=0;
             if (bench.test==live::Power) probes::powerPass(bench.pass);
@@ -2520,8 +2563,8 @@ extern "C" int drive_input(float *axes) {
             if (supersample && bench.test==live::AA) target=1440;
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
-            mode=(bench.calendar() || bench.study() || bench.test==live::Interface || bench.test==live::M5 || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
-            profile=!bench.race() && !bench.study() && bench.test!=live::Interface && bench.test!=live::M5 && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            mode=(bench.calendar() || bench.study() || bench.test==live::Interface || bench.test==live::M5 || bench.test==live::Showroom || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
+            profile=!bench.race() && !bench.study() && bench.test!=live::Interface && bench.test!=live::M5 && bench.test!=live::Showroom && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
@@ -2529,6 +2572,14 @@ extern "C" int drive_input(float *axes) {
             if(bench.test==live::Wet){axes[32]=3;axes[33]=4;}
             axes[6]=bench.test==live::Enduro?grid::Endurance:bench.race()?grid::Sprint:grid::Free;
             axes[7]=bench.test==live::Enduro?4:1;axes[8]=float(defaultCar);axes[9]=-1; // factory test, bypass the manual setup
+            if(bench.test==live::Showroom){
+                selectedCar=defaultCar;
+                if(bench.pass>=3){
+                    auto cost=[](int id){size_t n=0;for(const auto &m:cars[models[id].asset].parts)n+=m.count;return n;};
+                    for(int id=0;id<modelCount;++id)if(cost(id)>cost(selectedCar))selectedCar=id;
+                }
+                axes[8]=float(selectedCar);autoRotate=true;orbit=-.78f;orbitPitch=.16f;zoom=7.05f;
+            }
             raceState=0;
             trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;
             return mode?3:2;

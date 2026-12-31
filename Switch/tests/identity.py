@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
         (root/f"identity-{1080 if os.environ.get('NX_TEST_TV') else 720}-{f}.png").write_bytes(source.read_bytes())
     slots=list(records.glob("driver-*.zst"));assert len(slots)==1
     saved=slots[0].read_bytes(); raw=zstd.ZstdDecompressor().decompress(saved)
-    at=raw.rindex(b"D10A");assert struct.unpack_from("<i",raw,4)[0]==11
+    at=raw.rindex(b"D10A");assert struct.unpack_from("<i",raw,4)[0]==12
     # Restart, inspect and leave without new write.
     recovered=run(NX_IDENTITY_RELOAD="1")
     assert all(row[1:5]==["0","175000","0","0"] and row[5:]==final for row in recovered.values())
@@ -42,12 +42,13 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
     # Unknown/corrupt identity payload must not silently substitute a profile.
     # The actual v9 prefix is separately exercised by workshop.py.
     good=slots[0]
-    design=raw.rindex(b"D11L")
+    design=raw.rindex(b"D11L");style=raw.rindex(b"D12S")
     for bad in [raw[:at+5], raw[:at+4]+bytes([255])+raw[at+5:],raw[:at+5]+bytes([255])+raw[at+6:],
-                raw[:design+6],raw[:design+6]+bytes([255])+raw[design+7:]]:
+                raw[:design+6],raw[:design+6]+bytes([255])+raw[design+7:],
+                raw[:style+5],raw[:style+4]+struct.pack("<i",0x1000001)+raw[style+8:]]:
         invalid=zstd.ZstdCompressor(write_checksum=True).compress(bad)
         good.write_bytes(invalid)
         broken=run(NX_IDENTITY_RELOAD="1")
         assert all(row[1]=="2" for row in broken.values()) and good.read_bytes()==invalid
     good.write_bytes(saved)
-    print("V10 identity reload and corrupt extension read-only protection passed.")
+    print("V12 profile/library reload and corrupt extension read-only protection passed.")

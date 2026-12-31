@@ -207,7 +207,7 @@ internal static unsafe class Drive
             CupMenu cups=null;
             SchoolMenu school=null;
             DriverMenu profileEditor=null;
-            TunerMenu tuner=null;int lastPaint=-1;var vinylOutput=new VinylOutput();
+            TunerMenu tuner=null;PaintMenu paintEditor=null;int lastPaint=-1;var vinylOutput=new VinylOutput();
             Instructor testDriver=null;
             int parkedCar=id,freeRuns=0;bool freeReported=false;
             bool cupWorkshop=false,m5Reported=false;
@@ -227,6 +227,7 @@ internal static unsafe class Drive
             bool tuning=Environment.GetEnvironmentVariable("NX_TUNE_TEST")!=null;
             bool identityTest=Environment.GetEnvironmentVariable("NX_IDENTITY_TEST")!=null;
             bool tunerUi=Environment.GetEnvironmentVariable("NX_TUNER_UI_TEST")!=null;
+            bool paintTest=Environment.GetEnvironmentVariable("NX_PAINT_TEST")!=null;
             bool catalogueTest=Environment.GetEnvironmentVariable("NX_CATALOGUE_TEST")!=null;
             int* catalogueState=stackalloc int[8];
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
@@ -261,7 +262,10 @@ internal static unsafe class Drive
                 if(book!=null && axes[9]>0){
                     axes[0]=0; // A garage action must not integrate menu time.
                     int request=(int)axes[9],value=(int)axes[10];
-                    if(request==8){
+                    if(request==9){
+                        paintEditor??=new PaintMenu(book);
+                        if(!paintEditor.Input(value)){paintEditor=null;action=2;axes[8]=book.Selected;}
+                    }else if(request==8){
                         tuner??=new TunerMenu(book);
                         var outcome=tuner.Input(value);
                         if(outcome==TunerMenu.Result.Whole||outcome==TunerMenu.Result.Kit){
@@ -477,9 +481,10 @@ internal static unsafe class Drive
                         WorkshopSession.Same(copy.Tune,Edition.For(target,true).build)&&copy.Races==0&&copy.Copies(target)==1;
                     drive_m5_result(good?1:0,copy.Selected,copy.Slot,(int)copy.Balance,copy.Tune.Layers,copy.Card.number);
                 }
-                int currentPaint=run.player.car.spec.setup.enamel;
+                var appearance=paintEditor?.Preview??run.player.car.spec.setup;
+                int currentPaint=appearance.enamel;
                 if(currentPaint!=lastPaint){drive_player_paint(currentPaint);lastPaint=currentPaint;}
-                vinylOutput.Update(run.player.car.spec.setup);
+                vinylOutput.Update(appearance);
                 drive_frame(pose);
 #if !SWITCH_NX
                 if(careerTest)Console.WriteLine($"career {++frame} {game.CommandRound} {run.directing} {run.PaceOrder} {pose[Weekend.CareerInfo+8]} {pose[Weekend.CareerInfo+9]} {run.player.resets} {book.Balance} {book.Career.Completed} {book.RaceSerial}");
@@ -495,6 +500,7 @@ internal static unsafe class Drive
                     var setup=run.player.car.spec.setup;
                     Console.WriteLine($"tune {++frame} {action} {book.Slot} {book.Balance} {setup.ecu} {setup.tyre} {run.ticks} {book.Paint} {book.State} {run.mode}");
                 }
+                if(paintTest)Console.WriteLine($"paintui {++frame} {(paintEditor!=null?1:0)} {book.Balance} {book.Vin} {book.Slot} {book.Tune.enamel} {book.Tune.Layers} {(book.Style(0)?.Filled==true?1:0)} {appearance.enamel} {appearance.Layers}");
                 if(tunerUi)Console.WriteLine($"tunerui {++frame} {(tuner!=null?1:0)} {(workshop!=null?1:0)} {book.Selected} {book.Vin} {book.Slot} {book.Balance} {book.Tune.Layers} {(book.Tune.driftControls?1:0)}");
                 if(catalogueTest){
                     var v=catalogueState;drive_catalogue_state(v);

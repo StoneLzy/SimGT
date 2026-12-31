@@ -9,17 +9,18 @@ internal sealed unsafe partial class DriverBook {
         w.Write(DesignMagic);w.Write((ushort)Model.All.Length);
         for(int i=0;i<Model.All.Length;i++)w.Write((byte)p.tunerRights[i]);
         w.Write((ushort)p.garage.Length);
-        foreach(var t in p.garage){
-            w.Write((byte)t.Layers);
-            for(int i=0;i<t.Layers;i++){
-                var m=t.marks[i];
-                w.Write((byte)m.side);w.Write((byte)m.shape);
-                w.Write((short)m.x);w.Write((short)m.y);w.Write((short)m.w);w.Write((short)m.h);w.Write((short)m.angle);
-                w.Write(m.rgb);w.Write((byte)m.alpha);
-                w.Write((byte)((m.pair?1:0)|(m.reverse?2:0)|(m.hidden?4:0)));
-                var text=Encoding.ASCII.GetBytes(m.text??"");
-                w.Write((byte)text.Length);w.Write(text);
-            }
+        foreach(var t in p.garage)WriteLayers(w,t);
+    }
+    static void WriteLayers(BinaryWriter w,Setup t){
+        w.Write((byte)t.Layers);
+        for(int i=0;i<t.Layers;i++){
+            var m=t.marks[i];
+            w.Write((byte)m.side);w.Write((byte)m.shape);
+            w.Write((short)m.x);w.Write((short)m.y);w.Write((short)m.w);w.Write((short)m.h);w.Write((short)m.angle);
+            w.Write(m.rgb);w.Write((byte)m.alpha);
+            w.Write((byte)((m.pair?1:0)|(m.reverse?2:0)|(m.hidden?4:0)));
+            var text=Encoding.ASCII.GetBytes(m.text??"");
+            w.Write((byte)text.Length);w.Write(text);
         }
     }
     static void ReadDesigns(BinaryReader r,Pilot p){
@@ -29,20 +30,21 @@ internal sealed unsafe partial class DriverBook {
             if((rights&~allowed)!=0)throw new InvalidDataException("Tuner rights");p.tunerRights[i]=rights;
         }
         if(r.ReadUInt16()!=p.garage.Length)throw new InvalidDataException("Livery VIN count");
-        foreach(var t in p.garage){
-            int count=r.ReadByte();if(count>Setup.MaxMarks)throw new InvalidDataException("Livery layer count");
-            t.marks=count==0?Array.Empty<Mark>():new Mark[count];
-            for(int i=0;i<count;i++){
-                var m=new Mark{side=r.ReadByte(),shape=r.ReadByte(),x=r.ReadInt16(),y=r.ReadInt16(),
-                    w=r.ReadInt16(),h=r.ReadInt16(),angle=r.ReadInt16(),rgb=r.ReadInt32(),alpha=r.ReadByte()};
-                int flags=r.ReadByte(),n=r.ReadByte();if(flags>7||n>Mark.Length)throw new InvalidDataException("Livery flag/text");
-                var bytes=r.ReadBytes(n);if(bytes.Length!=n)throw new EndOfStreamException();
-                m.pair=(flags&1)!=0;m.reverse=(flags&2)!=0;m.hidden=(flags&4)!=0;
-                m.text=Encoding.ASCII.GetString(bytes);
-                var normalized=m;normalized.Normalise();
-                if(!normalized.Equals(m))throw new InvalidDataException("Invalid livery layer");
-                t.marks[i]=m;
-            }
+        foreach(var t in p.garage)ReadLayers(r,t);
+    }
+    static void ReadLayers(BinaryReader r,Setup t){
+        int count=r.ReadByte();if(count>Setup.MaxMarks)throw new InvalidDataException("Livery layer count");
+        t.marks=count==0?Array.Empty<Mark>():new Mark[count];
+        for(int i=0;i<count;i++){
+            var m=new Mark{side=r.ReadByte(),shape=r.ReadByte(),x=r.ReadInt16(),y=r.ReadInt16(),
+                w=r.ReadInt16(),h=r.ReadInt16(),angle=r.ReadInt16(),rgb=r.ReadInt32(),alpha=r.ReadByte()};
+            int flags=r.ReadByte(),n=r.ReadByte();if(flags>7||n>Mark.Length)throw new InvalidDataException("Livery flag/text");
+            var bytes=r.ReadBytes(n);if(bytes.Length!=n)throw new EndOfStreamException();
+            m.pair=(flags&1)!=0;m.reverse=(flags&2)!=0;m.hidden=(flags&4)!=0;
+            m.text=Encoding.ASCII.GetString(bytes);
+            var normalized=m;normalized.Normalise();
+            if(!normalized.Equals(m))throw new InvalidDataException("Invalid livery layer");
+            t.marks[i]=m;
         }
     }
     internal int Quote(Edition offer,bool whole)=>pilot.Quote(offer,whole);

@@ -2,7 +2,17 @@
 // no per-car, per-frame RT allocation, and no modification to stock meshes.
 namespace vinyl {
 GLuint letters=0,atlas=0,fbo=0,programID=0,vao=0,vbo=0;
-bool active=false;vec3 dimensions{},bonnet{},canopy{};float bias=0,bn=0,cp=0;
+bool active=false;vec3 dimensions{},bonnet{},canopy{},accent{},alloy{},caliper{};
+float bias=0,bn=0,cp=0,alloyOn=0,caliperOn=0,flakes=0,clearcoat=0;
+int finishMode=0,stripes=0,number=0,rimFinish=0;
+void style(int a,int wheel,int brake,int finish,int stripe,int no,int flake,int clear,int rim){
+    accent=vec3(((a>>16)&255)/255.f,((a>>8)&255)/255.f,(a&255)/255.f);accent=pow(accent,vec3(2.2f));
+    alloyOn=wheel>0;caliperOn=brake>0;
+    alloy=alloyOn?driverStudio::dye(wheel-1):vec3(0);
+    caliper=caliperOn?driverStudio::dye(brake-1):vec3(0);
+    finishMode=clamp(finish,0,4);stripes=clamp(stripe,0,6);number=clamp(no,0,99);
+    flakes=clamp(flake*.01f,0.f,1.01f);clearcoat=clamp(clear*.0037f,-.13f,.13f);rimFinish=clamp(rim,0,4);
+}
 constexpr int extent=1024;
 static const char* vs=R"glsl(
 layout(location=0) in vec2 pos;
@@ -92,6 +102,13 @@ void use(GLuint p,bool player){
     set(p,"panelFlags",player?vec3(a?1.f:0.f,bn,cp):vec3(0));
     set(p,"panelDimensions",dimensions);set(p,"panelBias",bias);
     set(p,"bonnetPaint",bonnet);set(p,"canopyPaint",canopy);
+    set(p,"accentPaint",accent);set(p,"alloyPaint",alloy);set(p,"caliperPaint",caliper);
+    set(p,"finishMode",player?finishMode:0);set(p,"stripeMode",player?stripes:0);
+    set(p,"paintNumber",number);set(p,"rimFinish",player?rimFinish:0);
+    set(p,"flakeAmount",player?flakes:0.f);set(p,"coatClear",player?clearcoat:0.f);
+    set(p,"accessoryPigments",player?vec2(alloyOn,caliperOn):vec2(0));
+    if(player&&stripes>=4&&driverStudio::digits){glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,driverStudio::digits);set(p,"paintNumbers",7);glActiveTexture(GL_TEXTURE0);}
+
     if(a){glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,atlas);set(p,"transferMap",6);glActiveTexture(GL_TEXTURE0);}
 }
 }

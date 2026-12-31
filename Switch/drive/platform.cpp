@@ -192,6 +192,7 @@ void present() {
     if (getenv("NX_SKY_TEST") && (frame==9||frame==13||frame==22||frame==26))snapshot(frame);
     if (getenv("NX_PIT_TEST") && (frame==5||frame==14||frame==132||frame==136))snapshot(frame);
     if (getenv("NX_WEEKEND_TEST") && (frame==21||frame==23||frame==24||frame==170))snapshot(frame);
+    if (getenv("NX_PAINT_TEST") && (frame==2||frame==3||frame==4||frame==7||frame==9||frame==10||frame==14||frame==15||frame==16||frame==17))snapshot(frame);
     if (getenv("NX_TUNER_UI_TEST") && (frame==5||frame==6||frame==7||frame==8||frame==10||frame==14||frame==15||frame==16))snapshot(frame);
     if (getenv("NX_CATALOGUE_TEST") && (frame==2||frame==3||frame==4||frame==6||frame==8||frame==9||frame==10||frame==11||frame==18))snapshot(frame);
     if (getenv("NX_IDENTITY_TEST") && (frame==4||frame==7||frame==8||frame==9||frame==19||frame==23||frame==26||frame==27||frame==31))snapshot(frame);
@@ -268,6 +269,17 @@ bool poll(Input &s) {
         s.color=s.aa||s.mark;
         s.start=frame==22||frame==24;
         return frame<=181;
+    }
+    if (getenv("NX_PAINT_TEST")) {
+        if(getenv("NX_PAINT_RELOAD")){s.spin=frame==2;s.handbrake=frame==2;s.back=frame==4;return frame<=5;}
+        s.spin=frame==2||frame==6||frame==10||frame==16;
+        s.handbrake=frame==2||frame==6;
+        s.start=frame==3||frame==5||frame==7||frame==14;
+        s.back=frame==4;
+        s.camera=frame==8||frame==9||frame==15;
+        s.stats=frame==11||frame==12||frame==13;
+        s.reset=frame==17;
+        return frame<=19;
     }
     if (getenv("NX_TUNER_UI_TEST")) {
         s.pause=frame==2||frame==11;s.spin=frame==3||frame==4;

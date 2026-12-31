@@ -109,21 +109,11 @@ namespace SimGT
 
     public static class Finishes
     {
-        public static readonly int[] colors={
-            0xDA2920,0xCB1017,0xF2F2EC,0x134DB6,0xFAAD17,0xF1EEDF,0x191a1d,0xb0b1b2,
-            0x176654,0x7FAFA7,0x56368A,0x272F48,0xE64711,0x147BB6,0x0D3745,0x94A19B,
-            0xB0DB2D,0x6F1831,0x8895AA,0xF4BED0,0xEDCC73,0x26362C,0x6C87D2,0xFB6327
-        };
-        public static readonly int[] rims={0x35373d,0xc8cbd1,0x737885,0xc79859,0xf2eee8,0x835c38,0xb3211c,0x38364a};
+        public static readonly int[] colors=PaintPalette.Colors;
+        public static readonly int[] rims=PaintPalette.Rims;
         public static Color Get(int i)=>VFX.Hex(colors[SMath.Limit(i,0,colors.Length-1)]);
         public static Color Rim(int i)=>VFX.Hex(rims[SMath.Limit(i,0,rims.Length-1)]);
-        public static int RGB(Setup t,int zone){
-            int ink=t.Ink(zone);
-            return ink!=0?ink-1:zone switch{
-                1=>colors[t.accent],2=>rims[t.rimPaint],3=>0xb92820,
-                4 or 5=>RGB(t,0),_=>colors[t.paint]
-            };
-        }
+        public static int RGB(Setup t,int zone)=>PaintPalette.Rgb(t,zone);
         public static Color Pigment(Setup t,int zone){
             if(zone>=3&&t.Ink(zone)==0)return Color.clear;
             return VFX.Hex(RGB(t,zone));

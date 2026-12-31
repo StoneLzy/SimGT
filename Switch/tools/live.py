@@ -17,7 +17,7 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20,"ui":21,"school":22,"guides":23,"mastery":24,"roadgrain":25,"m5":26}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20,"ui":21,"school":22,"guides":23,"mastery":24,"roadgrain":25,"m5":26,"showroom":27}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
@@ -314,7 +314,7 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"m5":[1],"roadgrain":[1],"mastery":[1],"guides":[1],"school":[1],"ui":[1],"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
+    expected={"showroom":[1,2,3,4],"m5":[1],"roadgrain":[1],"mastery":[1],"guides":[1],"school":[1],"ui":[1],"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
               "suite":[1,2,3,4], "drive":[1,2,3,4], "auto":[1,2,3,4,5], "laps":[1,2], "save":[1,2], "preview":[1]}
     if outputs:
         with (folder/"screens.csv").open("x") as dst:
@@ -425,6 +425,9 @@ def run(address, test, rebuild=False, timeout=540):
     if test=="m5":
         (folder/"report.txt").write_text("Isolated profile, Unicode fixture, driver gear, catalogue and tuner cancellation/delivery, workshop draft save and fresh DriverBook reload. 12 blocking images, untimed. System keyboard interactive operation is not tested.\n")
         return folder
+    if test=="roadgrain":
+        (folder/"report.txt").write_text("Eight fixed-camera road material comparison images. Blocking readback; exclude from timing.\n")
+        return folder
     if test=="mastery":
         (folder/"report.txt").write_text("Isolated fixture earned physically on Mac through lesson 99. Replay of wet gated MA08 and first MS10 full lap, medals, both certificate cars, cold reload; no player records.\n")
         return folder
@@ -463,7 +466,7 @@ def run(address, test, rebuild=False, timeout=540):
         (folder/"report.txt").write_text("12 pre-HUD renders from 3 poses. Blocking readback. Exclude from timing.\n")
         return folder
     analysis=[sys.executable,str(ROOT/"Switch/tools/trace.py"),str(log),"--summary",str(folder/"summary.csv")]
-    if test in ("profile","power","aa","drive","auto","race","quality","wet"):
+    if test in ("profile","power","aa","drive","auto","race","quality","wet","showroom"):
         analysis.extend(["--perfetto",str(folder/"timeline.json")])
     report=subprocess.check_output(analysis,text=True)
     (folder/"report.txt").write_text(report)

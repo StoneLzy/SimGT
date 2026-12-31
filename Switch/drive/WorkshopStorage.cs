@@ -59,6 +59,7 @@ internal sealed unsafe partial class DriverBook
         w.Write(0x39465247);w.Write((byte)FreeReference);
         WriteIdentity(w,pilot.card);
         WriteDesigns(w,pilot);
+        WriteStyleLibrary(w,pilot);
         return stream.ToArray();
     }
 
@@ -72,7 +73,7 @@ internal sealed unsafe partial class DriverBook
             WriteProfile=StoreTuning
         };
         result.RestoreNx(fields[Car],fields[Serial],owned,extra);
-        result.school.Validate();result.card.Validate();
+        result.school.Validate();result.card.Validate();result.RestoreDesigns();
         if(length==0)return result;
         using var stream=new MemoryStream(raw,0,length,false);
         stream.Position=garageOffset;
@@ -105,6 +106,7 @@ internal sealed unsafe partial class DriverBook
         }
         if(revision>=10)result.card=ReadIdentity(r);
         if(revision>=11)ReadDesigns(r,result);
+        if(revision>=12)ReadStyleLibrary(r,result);
         if(stream.Position!=length)throw new InvalidDataException();
         return result;
     }

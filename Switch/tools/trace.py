@@ -192,6 +192,11 @@ def measurements(rows):
         info["saved_message_s"] = round(notices[0], 6) if notices else None
         if adaptive(mark):
             info["height"] = 0  # Variable height, preserved per frame in the raw log.
+        if mark.get("scenario")==27:
+            sample=[r for t,r in nearby if 0<=t<5]
+            if len(sample)>20 and sum(r["frame_us"] for r in sample)>4900000:
+                yield dict(info,window="showroom",**statistics(sample))
+            continue
         # The crossing frame already carries the NEXT lap time. Exclude it
         # and the standing start. A partial lap must not be reported as full.
         last = nearby[-1][1]["frame"]-rows[0]["frame"]
@@ -268,7 +273,7 @@ def report(rows):
         raise ValueError("no marks remaining in the trace buffer")
     print("All times in ms except windows (s). CPU thread time overlaps the wall-clock stages.")
     for run in measurements(rows):
-        if run["window"] != "lap":
+        if run["window"] not in ("lap","showroom"):
             continue
         device = {0:"handheld", 1:"docked", -1:"Mac synthetic"}.get(run["docked"], "?")
         variant = {0:" A",1:" B",2:" B+AA",3:" B+2x MSAA"}.get(run.get("variant"),"")
@@ -282,12 +287,12 @@ def report(rows):
         if adaptive(run):
             print(f"  720p {run['native_frame_pct']:.2f}% of frames, {run['resolution_changes']} changes, "
                   f"{run['transition_over_20ms']} change frames over 20 ms")
-        if run["scenario"] in (5,6,7,10):
+        if run["scenario"] in (5,6,7,10,27):
             avg = run["gpu_elapsed_ms"]
             elapsed = f"{avg:.3f} ms" if avg is not None else "unavailable"
             print(f"  {run['mean_tris']} triangles/frame, GL time {elapsed} "
                   f"({run['gpu_samples']} samples), mean probe cost {run['probe_ms']:.3f} ms")
-        if run["scenario"] in (6,7,9,10):
+        if run["scenario"] in (6,7,9,10,27):
             print(f"  APM mode {run['apm_mode']}, config {run['apm_config']}, rc {run['apm_rc']}, "
                   f"GPU {run['min_gpu_khz']}..{run['max_gpu_khz']} kHz, "
                   f"EMC {run['min_emc_khz']}..{run['max_emc_khz']} kHz, "
@@ -331,7 +336,7 @@ def report(rows):
               + f"  steps {peak['steps']}  draws {peak['draws']}  used KiB {peak['used_kib']}")
         if peak.get("scenario") and peak["scenario"] not in (9,11,12,14,18) and "setup_us" in peak:
             print("  Draw breakdown: " + "  ".join(f"{s} {fmt(peak[s+'_us'])}" for s in DRAW_STAGES))
-        if peak.get("scenario") in (5,6,7,10):
+        if peak.get("scenario") in (5,6,7,10,27):
             clocks = "  ".join(f"{k} {peak[k] if peak[k]>0 else '-'}" for k in CLOCKS)
             print(f"  GL elapsed {fmt(peak.get('gpu_elapsed_us',-1))} ms  {clocks}  "
                   f"clock age {peak['clock_age_ms']} ms")

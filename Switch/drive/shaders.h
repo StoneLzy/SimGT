@@ -358,8 +358,48 @@ uniform float braking;
 uniform float showroom;
 uniform vec3 panelFlags,panelDimensions,bonnetPaint,canopyPaint;
 uniform float panelBias;
-uniform sampler2D transferMap;
+uniform sampler2D transferMap,paintNumbers;
+uniform vec3 accentPaint,alloyPaint,caliperPaint;
+uniform vec2 accessoryPigments;
+uniform int finishMode,stripeMode,paintNumber,rimFinish,meshGroup;
+uniform float flakeAmount,coatClear;
+float stripeMask(float x,float a,float b){
+    float w=max(.001,fwidth(x)*.66);return smoothstep(a-w,a+w,x)*(1.-smoothstep(b-w,b+w,x));
+}
+vec3 graphicsNative(vec3 c){
+    if(stripeMode==0)return c;
+    vec3 p=localP;float x=p.x/panelDimensions.x,h=p.y/panelDimensions.y,z=p.z/panelDimensions.z;
+    float mask=0.;
+    if(stripeMode==1)mask=stripeMask(abs(x),.008,.074)+stripeMask(abs(x),.082,.091);
+    else if(stripeMode==2){
+        mask=stripeMask(abs(x),.347,.359)+stripeMask(abs(x),.371,.415);
+        mask=max(mask,stripeMask(h-.082*z,.227,.313)*smoothstep(.35,.412,abs(x)));
+    }else if(stripeMode==3)mask=stripeMask(x+.213,.024,.174)+stripeMask(x+.213,.189,.203);
+    else if(stripeMode==4){
+        float sweep=h-z*.588-abs(x)*.234;
+        mask=max(stripeMask(sweep,.194,.297)+stripeMask(sweep,.317,.343),stripeMask(abs(x),.016,.119)*(1.-smoothstep(.236,.453,z)));
+        c=mix(c,c*.133,stripeMask(sweep,-2.,.152));
+    }else if(stripeMode==5){
+        float q=abs(x)*1.366+z+max(0.,.61-h)*1.163;
+        mask=stripeMask(q,.403,.47)+stripeMask(q,.477,.487)+stripeMask(q,.495,.511);
+        c=mix(c,c*.157,smoothstep(.619,.625,q));
+    }else if(stripeMode==6){
+        mask=stripeMask(abs(z)+.132*h,.301,.406);
+        c=mix(c,vec3(.023,.025,.028),smoothstep(.121,.124,abs(z))*(1.-smoothstep(.3,.327,h)));
+    }
+    vec3 rgb=mix(c,accentPaint,clamp(mask,0.,1.));
+    if(stripeMode>=4&&abs(x)>.32){
+        vec2 st=vec2((p.z*sign(x)+.18)/.434,1.-(p.y-.344)/.409);
+        float cut=stripeMask(st.x,0.,1.)*stripeMask(st.y,0.,1.);
+        vec2 duv=vec2((float(st.x<.5?paintNumber/10:paintNumber%10)+fract((st.x-.047)*2.211))*.1,1.22-st.y*1.13);
+        float glyph=texture(paintNumbers,duv).r*stripeMask(st.x,.047,.951)*stripeMask(st.y,.21,.93);
+        vec3 patch=mix(vec3(.899,.891,.845),vec3(.006,.012,.019),clamp(glyph,0.,1.));
+        patch=mix(patch,accentPaint,stripeMask(st.y,.008,.147));rgb=mix(rgb,patch,cut);
+    }
+    return rgb;
+}
 vec3 decals(vec3 c){
+    c=graphicsNative(c);
     if(panelFlags.x+panelFlags.y+panelFlags.z<.5)return c;
     vec3 p=localP,n=normalize(panelNormal);
     vec3 u=vec3(p.x/panelDimensions.x,p.y/panelDimensions.y-.5,(p.z-panelBias)/panelDimensions.z);
@@ -394,6 +434,14 @@ void main(){
     if(material==20){
         c=decals(paint)*(.28+vcolor.b*1.46)*(.79+.22*n.y);
         reflectance=.14+.46*f; gloss=390.;rough=1.55;
+        // Coarse equivalent of original filmRoughness at current NX lighting
+        // quality, not a replacement for the final photometric pass.
+        if(finishMode==2){reflectance*=.23;gloss=36.;rough=4.5;}
+        else if(finishMode==4){reflectance=.57+.32*f;gloss=480.;rough=1.0;}
+        else if(finishMode==1){reflectance+=.08+.10*flakeAmount;gloss=310.;rough=1.66;}
+        else if(finishMode==3){c=mix(c,accentPaint,f*.72);reflectance+=.09;gloss=370.;}
+        rough=clamp(rough+coatClear*8.,.8,5.);
+
     } else if(material==21){
         c=vec3(.009,.014,.022);reflectance=.25+.54*f;gloss=470.;rough=1.1;
     } else if(material==22){
@@ -405,6 +453,13 @@ void main(){
     } else if(material==25){
         c*=1.1;reflectance=.009;gloss=18.;
     } else if(material==26)reflectance=.046+.06*f;
+    if(meshGroup>0&&meshGroup<=4&&material==22){
+        if(accessoryPigments.x>.5)c=alloyPaint*(.5+.5*vcolor.g);
+        if(rimFinish==3){reflectance=.095;gloss=30.;rough=5.;}
+        else if(rimFinish==4){reflectance=.62;gloss=420.;rough=1.15;}
+        else if(rimFinish==2){reflectance=.22;gloss=70.;rough=3.5;}
+    }
+    if(meshGroup>4&&accessoryPigments.y>.5)c=caliperPaint*(.5+.5*vcolor.g);
     vec3 spec=environment(r,rough);
 
     vec3 ground=vec3(.063,.069,.075)+max(0.,1.+r.y)*.045;

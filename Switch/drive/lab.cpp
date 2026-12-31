@@ -21,7 +21,7 @@ extern char **__system_argv;
 #endif
 
 void Bench::process(const trace::Frame &f) {
-    if (!active() || advance || f.pass!=pass || f.mode!=2 || f.lap<=0 || (race() && f.steps==0)) return;
+    if (!active() || advance || f.pass!=pass || (test==live::Showroom ? (!marked || f.mode) : (f.mode!=2 || f.lap<=0 || (race() && f.steps==0)))) return;
     auto &s=samples[pass-1];
     ++s.frames;
     s.total+=f.elapsed;
@@ -34,6 +34,11 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
+    if(test==live::Showroom){
+        if(!stageStart)stageStart=f.start;
+        if(!marked&&f.start-stageStart>=2000000000LL){trace::mark();marked=true;}
+        advance=f.start-stageStart>=7000000000LL;return;
+    }
     if (test==live::M5 || test==live::RoadGrain || study() || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
         if (!marked) {trace::mark();marked=true;}
         return;
@@ -121,6 +126,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-school")) return School;
     if (arg && !strcmp(arg,"sg-ui")) return Interface;
     if (arg && !strcmp(arg,"sg-m5")) return M5;
+    if (arg && !strcmp(arg,"sg-showroom")) return Showroom;
     if (arg && !strcmp(arg,"sg-grid")) return Grid;
     if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
     if (arg && !strcmp(arg,"sg-tour")) return Tour;
