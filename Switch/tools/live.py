@@ -17,7 +17,7 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20,"ui":21,"school":22}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20,"ui":21,"school":22,"guides":23,"mastery":24}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
@@ -110,8 +110,11 @@ def read_stream(stream,folder,test):
     if test=="climate":stills=[(i,540,1) for i in range(1,1+len(forecasts))]
     stops=[]
     if test=="enduro":stills=[(i,540,1) for i in range(1,5)]
+    master=[]
+    if test=="mastery":stills=[(i,540,1) for i in range(1,7)]
+    guide=None
     school=[]
-    if test=="school":stills=[(i,540,1) for i in range(1,8)]
+    if test in ("school","guides"):stills=[(i,540,1) for i in range(1,8)]
     season=None
     field=6 if test=="career" else 8
     if test in ("cup","career"):stills=[(i,540,1) for i in range(1,4)]
@@ -175,6 +178,21 @@ def read_stream(stream,folder,test):
                     raise ValueError(f"Invalid vehicle test {raw!r}")
                 fleet[index]=(key,int(steps))
                 continue
+            if raw.startswith(b"@master "):
+                row=tuple(int(v) for v in raw.split()[1:])
+                id,sky,gates,passed,lap,ms,rank,paid,g1,g2,ok=row
+                if (test!="mastery" or ok!=1 or rank!=3 or len(master)>1 or
+                    (not master and (id!=87 or not sky or lap or not gates or passed!=gates or paid!=0 or g1!=-1 or g2!=-1)) or
+                    (master and (id!=99 or lap!=1 or ms<300000 or (paid,g1,g2)!=(30100,62,61)))):
+                    raise ValueError(f"Wrong advanced physical result / gift reload: {row}")
+                master.append(row)
+                continue
+            if raw.startswith(b"@guide "):
+                guide=tuple(int(v) for v in raw.split()[1:])
+                track,level,ms,rank,prior,record,car,valid=guide
+                if test!="guides" or (track,level,prior,car,valid)!=(0,0,0,2,1) or ms!=record or not 65000<ms<84000 or rank not in (2,3):
+                    raise ValueError(f"Invalid independent benchmark record {guide}")
+                continue
             if raw.startswith(b"@school "):
                 s=tuple(int(v) for v in raw.split()[1:])
                 if test!="school" or len(s)!=10 or len(school)>=4:raise ValueError("Unexpected school outcome")
@@ -230,11 +248,11 @@ def read_stream(stream,folder,test):
                 output=tuple(map(int,parts[5:7])) if len(parts)==7 else (1280,720)
                 ids=tuple(int(v) for v in parts[1:4])
                 packed=int(parts[4])
-                if test not in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school") or pictures>=len(stills) or ids!=stills[pictures]:
+                if test not in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery") or pictures>=len(stills) or ids!=stills[pictures]:
                     raise ValueError("Unexpected still or wrong order")
                 shot,h,aa=ids
                 name=f"pose-{shot}-{h}p-{'aa' if aa else 'base'}.png"
-                if test in ("grid","fleet","tour","enduro","climate","cup","career","ui","school"): name=f"{test}-{shot}.png"
+                if test in ("grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery"): name=f"{test}-{shot}.png"
                 write_picture(read_still(stream,packed,output),folder,name,True,output)
                 outputs.append((name,h,*output))
                 print(f"Saved {name}, scene {h}p, output {output[0]}x{output[1]}",flush=True)
@@ -267,7 +285,7 @@ def read_stream(stream,folder,test):
             if row["mark"] or row["start_us"]-start>=1000000:
                 out.flush()
                 mode={0:"handheld",1:"docked",-1:"Mac test"}.get(row["docked"],"?")
-                if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school"):
+                if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery"):
                     print(f"{mode}   image comparison   lap {row['lap_ms']/1000:6.3f}s",flush=True)
                     state.clear()
                     continue
@@ -279,7 +297,7 @@ def read_stream(stream,folder,test):
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"school":[1],"ui":[1],"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
+    expected={"mastery":[1],"guides":[1],"school":[1],"ui":[1],"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
               "suite":[1,2,3,4], "drive":[1,2,3,4], "auto":[1,2,3,4,5], "laps":[1,2], "save":[1,2], "preview":[1]}
     if outputs:
         with (folder/"screens.csv").open("x") as dst:
@@ -289,6 +307,14 @@ def read_stream(stream,folder,test):
         heights=[o[-1] for o in outputs]
         if not heights or heights!=[heights[0]]*12+[1800-heights[0]]*3+[heights[0]]:
             raise ValueError(f"Missing output transition or restoration: {heights}")
+    if test=="mastery":
+        if len(master)!=2:raise ValueError("Missing advanced course results")
+        with (folder/"mastery.csv").open("x") as dst:
+            dst.write("id,sky,gates,passed,lap,ms,rank,paid,gift,gold_gift,reloaded\n")
+            for row in master:dst.write(",".join(map(str,row))+"\n")
+    if test=="guides":
+        if guide is None:raise ValueError("Missing benchmark record")
+        (folder/"guides.csv").write_text("track,level,ms,rank,prior_ms,saved_ms,garage_car,reloaded\n"+",".join(map(str,guide))+"\n")
     if test=="school":
         if len(school)!=4:raise ValueError("Missing demo, failed stop, first gold, or repeat")
         with (folder/"school.csv").open("x") as dst:
@@ -332,13 +358,14 @@ def read_stream(stream,folder,test):
             results.write("driver,model,rank,laps,penalty_ms,total_ms\n")
             for item in places: results.write(",".join(map(str,item))+"\n")
         print(f"Classified all {field} cars. Player P%d, %.3f s."%(classification[0][2],classification[0][5]/1000))
-    if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
+    if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
     if test=="preview" and not pictures: raise ValueError("No preview frames received")
     print(f"Completed {count} frames, {pictures} previews. {path}",flush=True)
     return path
 
 
 def run(address, test, rebuild=False, timeout=540):
+    if test=="mastery":timeout=max(timeout,900)
     if rebuild:
         subprocess.run([str(ROOT/"Switch/build.sh"),"Drive-fast" if rebuild=="fast" else "Drive"],check=True,cwd=ROOT)
     subprocess.run([sys.executable,str(ROOT/"Switch/tools/check.py"),"Drive"],check=True)
@@ -373,6 +400,12 @@ def run(address, test, rebuild=False, timeout=540):
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
+    if test=="mastery":
+        (folder/"report.txt").write_text("Isolated fixture earned physically on Mac through lesson 99. Replay of wet gated MA08 and first MS10 full lap, medals, both certificate cars, cold reload; no player records.\n")
+        return folder
+    if test=="guides":
+        (folder/"report.txt").write_text("Garage → courses → benchmark levels and sectors → reference preferences → demonstration → manual takeover → genuine clear and independent best reload. Reference car sampled from separate original trace.\n")
+        return folder
     if test=="school":
         (folder/"report.txt").write_text("Garage → weekend → academy, lock, real demonstration, overshoot, retry, first gold, repeat, cold reload and garage return. Isolated profile. Untimed.\n")
         return folder

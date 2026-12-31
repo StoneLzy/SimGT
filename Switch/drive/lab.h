@@ -3,7 +3,7 @@
 
 // Only the launcher's nxlink peer can receive data. No command server on NX.
 namespace live {
-enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4, Profile=5, Power=6, AA=7, Stills=8, Drive=9, Auto=10, Race=11, Grid=12, Fleet=13, Quality=14, Tour=15, Enduro=16, Climate=17, Wet=18, Cup=19, Career=20, Interface=21, School=22 };
+enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4, Profile=5, Power=6, AA=7, Stills=8, Drive=9, Auto=10, Race=11, Grid=12, Fleet=13, Quality=14, Tour=15, Enduro=16, Climate=17, Wet=18, Cup=19, Career=20, Interface=21, School=22, Guides=23, Mastery=24 };
 int openSession();
 bool connected();
 void record(unsigned sequence,const trace::Frame &frame);
@@ -31,15 +31,16 @@ struct Bench {
         double fps() const {return total?frames*1e6/total:0;}
     } samples[6];
     bool active() const {return pass>0 && !done;}
+    bool study() const {return test==live::School || test==live::Guides || test==live::Mastery;}
     bool calendar() const {return test==live::Cup || test==live::Career;}
     bool untimed() const {
-        return test==live::School || test==live::Interface || test==live::Stills || test==live::Grid || test==live::Fleet ||
+        return study() || test==live::Interface || test==live::Stills || test==live::Grid || test==live::Fleet ||
             test==live::Tour || test==live::Enduro || calendar() || test==live::Climate;
     }
     bool race() const {return calendar() || test==live::Wet || test==live::Enduro || test==live::Race || test==live::Grid || test==live::Quality;}
     int passes() const {
         switch (test) {
-            case live::School: case live::Interface: case live::Career: case live::Cup: case live::Climate: case live::Wet: case live::Enduro: case live::Tour: case live::Fleet: case live::Quality: case live::Race: case live::Grid: case live::Preview: case live::Stills: return 1;
+            case live::Mastery: case live::Guides: case live::School: case live::Interface: case live::Career: case live::Cup: case live::Climate: case live::Wet: case live::Enduro: case live::Tour: case live::Fleet: case live::Quality: case live::Race: case live::Grid: case live::Preview: case live::Stills: return 1;
             case live::Suite: case live::Drive: return 4;
             case live::Power: case live::Auto: return 5;
             case live::Profile: case live::AA: return 6;
@@ -53,10 +54,10 @@ struct Bench {
     bool adaptive() const {return test==live::Auto && (pass==2 || pass==4);}
     bool filtered(bool selected) const {
         if (test==live::Laps || test==live::Preview) return selected;
-        return test==live::School || test==live::Interface || test==live::Climate || test==live::Tour || test==live::Fleet || race() || test==live::Drive || test==live::Auto || (test==live::AA && pass!=1 && pass!=3);
+        return study() || test==live::Interface || test==live::Climate || test==live::Tour || test==live::Fleet || race() || test==live::Drive || test==live::Auto || (test==live::AA && pass!=1 && pass!=3);
     }
     int targetHeight() const {
-        if (race() || test==live::School || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) return 540;
+        if (race() || study() || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) return 540;
         if (test==live::Drive || test==live::Auto) return pass==3?720:540;
         if (test==live::AA) return pass==1 || pass==2 || pass==5 ? 540 : 720;
         if (test==live::Power) return pass==4 ? 540 : 720;
@@ -64,6 +65,8 @@ struct Bench {
         return test==live::Laps || test==live::Suite ? (pass==2?720:540) : resolution;
     }
     const char *label(int n) const {
+        if (test==live::Mastery) return "大师课程";
+        if (test==live::Guides) return "赛道基准";
         if (test==live::School) return "驾校检查";
         if (test==live::Interface) return "界面检查";
         if (test==live::Career) return "CAREER";

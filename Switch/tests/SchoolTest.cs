@@ -25,7 +25,34 @@ internal static class SchoolTest
         Check(game.Attempt.Done && game.Run.ticks==prior,"late scoring "+i);
         return game;
     }
-    internal static int Run(int car,bool all){
+    internal static int Guides(int car){
+        var root=Environment.GetEnvironmentVariable("NX_DRIVER_DIR");
+        Check(!string.IsNullOrWhiteSpace(root)&&!Directory.Exists(root),"requires new isolated profile");
+        var b=new DriverBook(car);int clean=0, examples=0;const float dt=1f/30;
+        for(int c=0;c<Tracks.Count;c++){
+            var road=Drive.Course(c,true);var job=Weekend.StandardCourse(road,c);
+            for(int level=0;level<3;level++){
+                var t=road.GhostTime(level);Check(t>0 && road.GhostPace(road.sector1,level,out var s1)&&
+                    road.GhostPace(road.sector2,level,out var s2)&&s1.elapsed<s2.elapsed&&s2.elapsed<t,"sector table");
+                var game=new Weekend(road,job,-2,level,false,Instructor.Controls);game.ReleaseStudy();
+                var driver=new Instructor(game.Run.player.car,Instructor.Skill(level),level:level);
+                for(int f=0;f<30*(game.SchoolLimit+road.ApproachLimit+10)&&!game.Attempt.Done;f++)game.Update(1,dt,default,driver);
+                Check(game.Attempt.Done,"benchmark stuck");
+                var trace=GuideTrace.Benchmark(road,job.Loan(),Sky.Day,DayPart.Noon,-1,level);
+                Check(trace!=null&&trace.duration>0&&trace.Count>=300,"desktop reference missing "+Tracks.Code[c]+" "+level);
+                ++examples;
+                if(game.Attempt.Valid){
+                    Check(b.SettleStandard(c,game.Attempt,road,out var result)&&result.paid==0,"standard record");
+                    var copy=new DriverBook(car);
+                    Check(copy.School.standard[c]>0 && copy.School.standard[c]==b.School.standard[c]&&copy.Balance==175000&&copy.Races==0&&copy.CleanLaps==0,"isolated record");
+                    ++clean;
+                }
+                Console.WriteLine($"{c},{Tracks.Code[c]},{level},{t:F3},{trace.duration:F3},{game.Attempt.reason},{game.Attempt.seconds:F3}");
+            }
+        }
+        Check(clean>0&&examples==Tracks.Count*3,"benchmarks");Console.WriteLine($"GUIDES: {examples} references, {clean} clean live student runs, credits unchanged");return 0;
+    }
+    internal static int Run(int car,bool all,bool fixture=false){
         var root=Environment.GetEnvironmentVariable("NX_DRIVER_DIR");
         Check(!string.IsNullOrWhiteSpace(root)&&!Directory.Exists(root),"requires new isolated profile");
         var profile=new DriverBook(car);int id=0;
@@ -57,6 +84,10 @@ internal static class SchoolTest
             Console.WriteLine($"{i},{DrivingSchool.Code(i)},{Tracks.Code[job.course]},{job.car},{result.Attempt.seconds:F3},{result.Attempt.reason},{r.rank},{r.paid},{r.gift},{r.goldGift}");
             Check(stored&&r.rank==3,"teacher, medal or disk "+i);
             Check((i%10==9)==(r.gift>=0) && (i%10==9)==(r.goldGift>=0),"stage rewards");
+            if(i==98&&fixture){
+                File.WriteAllBytes(Path.Combine(root,"academy99.bin"),b.ExportFixture());
+                Console.WriteLine("99 physically earned results, final exam unattempted: academy99.bin");return 0;
+            }
             if(i%10==9){
                 long oldBalance=b.Balance;int count=b.Copies(r.gift);
                 b=new DriverBook(car);

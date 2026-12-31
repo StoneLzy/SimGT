@@ -15,13 +15,13 @@ import live
 import trace
 
 root=Path(sys.argv[1]).resolve()
-for case in sys.argv[2:] or ("ui","school","fleet","grid","race","quality","enduro","climate","wet","cup","career"):
+for case in sys.argv[2:] or ("ui","school","guides","mastery","fleet","grid","race","quality","enduro","climate","wet","cup","career"):
     with tempfile.TemporaryDirectory(dir=root) as folder:
         out=Path(folder)
         (out/"circuits.pack").symlink_to(root/"circuits.pack")
         parent,child=socket.socketpair()
         parent.settimeout(25)
-        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="25" if case=="ui" else "495" if case=="fleet" else "3600" if case=="career" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
+        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="25" if case=="ui" else "17000" if case=="mastery" else "4200" if case=="guides" else "495" if case=="fleet" else "3600" if case=="career" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
         with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
                                          pass_fds=[child.fileno()]) as game:
             child.close()
@@ -35,14 +35,16 @@ for case in sys.argv[2:] or ("ui","school","fleet","grid","race","quality","endu
         assert frames.read_bytes()==backup.read_bytes()
         rows=trace.read_log(frames)
         assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==(3 if case=="quality" else 2) for r in rows)
-        if case=="school":
+        if case in ("school","guides","mastery"):
             assert not list(out.glob("check-*")) and not list(out.glob("driver-*.zst")) and not list(trace.measurements(rows))
-            for i in range(1,8):
-                path=out/f"school-{i}.png"
+            for i in range(1,7 if case=="mastery" else 8):
+                path=out/f"{case}-{i}.png"
                 with Image.open(path) as img:
                     assert img.size in [(1280,720),(1920,1080)] and min(ImageStat.Stat(img).stddev[:3])>8
                 (root/path.name).write_bytes(path.read_bytes())
-            (root/"school.csv").write_bytes((out/"school.csv").read_bytes())
+            tab=case+".csv";(root/tab).write_bytes((out/tab).read_bytes())
+            if case=="mastery":print("Mastery: rain / gates and full final circuit; original medal and car deliveries reloaded.");continue
+            if case=="guides":print("Guides: 7 screens, reference visible, complete trial and separate stored best.");continue
             print("School: 7 screens, 4 physics results, first gold +4900, no second payment, original garage restored.")
             continue
         if case=="ui":

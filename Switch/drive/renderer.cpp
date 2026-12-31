@@ -85,7 +85,7 @@ struct CupPanel {
 } cups;
 struct AcademyPanel {
     char lines[24][384]{};int view=0,row=0,flags=0,homeCourse=0;
-    GLuint program=0,vao=0,buffer=0;int vertices=0;
+    GLuint program=0,guideProgram=0,vao=0,buffer=0;int vertices=0;
     bool ready=false;
 } academy;
 bool inCup=false,directing=false,inCareer=false,radioCamera=false;
@@ -774,7 +774,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     char s[128];
     const int entries=int(p[grid::count]);
     const bool sprint=entries>1;
-    if(!bench.done && (academy.view==1 || academy.view==3)){academyPanel();flush();return;}
+    if(!bench.done && (academy.view==1 || academy.view==3 || academy.view==4)){academyPanel();flush();return;}
     if (mode && !bench.done && !academy.view && p[grid::state]>0) {standings(p,mode);flush();return;}
     if (mode==0 && cups.view) {calendar();flush();return;}
     if (mode==0 && planning) {schedule();flush();return;}
@@ -1578,6 +1578,30 @@ void render(const float *p,bool beforeHud=false) {
         glDisable(GL_BLEND);
         glDepthMask(GL_TRUE);
     }
+    if(mode && p[grid::guide]>.01f){
+        if(!academy.guideProgram)academy.guideProgram=program(
+            "layout(location=0) in vec3 pos;layout(location=1) in vec3 normal;uniform mat4 VP,model;out float edge;void main(){edge=abs(normalize(mat3(model)*normal).y);gl_Position=VP*model*vec4(pos,1.);}",
+            "in float edge;uniform float alpha;out vec4 colour;void main(){colour=vec4(.28+.46*edge,.68+.21*edge,1.,alpha*(.27+.24*edge));}");
+        if(academy.guideProgram){
+            glUseProgram(academy.guideProgram);glBindVertexArray(geom);
+            set(academy.guideProgram,"VP",vp);set(academy.guideProgram,"alpha",p[grid::guide]);
+            auto q=p+grid::guide+1;vec3 pos=make_vec3(q),dir(sinf(q[3]),0,cosf(q[3])),side(dir.z,0,-dir.x);
+            const auto &asset=cars[models[int(q[grid::model])].asset+1];
+            glDepthMask(GL_FALSE);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+            const auto base=chassis(q,pos,dir,side);
+            for(const auto &m:asset.parts){
+                mat4 transform=base;
+                if(m.group){int i=(m.group-1)%4;vec3 pivot=asset.info.wheel[i];
+                    auto at=pos+side*pivot.x+dir*pivot.z;at.y=q[22+i];
+                    transform=rotate(translate(mat4(1),at),q[3]+q[18+i],up);
+                    if(m.group<=4)transform=rotate(transform,q[14+i],vec3(1,0,0));
+                    transform=translate(transform,-pivot);
+                }
+                set(academy.guideProgram,"model",transform);draw(m);
+            }
+            glDisable(GL_BLEND);glDepthMask(GL_TRUE);
+        }
+    }
     if(mode && academy.view==2 && academy.vertices){
         glUseProgram(academy.program);set(academy.program,"VP",vp);
         glEnable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
@@ -1723,7 +1747,7 @@ extern "C" int drive_open(const unsigned char *font,int size,const char *dial,in
     bench.requested=live::openSession();
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
+    return bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
 }
 
 extern "C" void drive_probe_result(int success) {
@@ -1859,7 +1883,7 @@ static bool selectCircuit(int id){
     return true;
 }
 extern "C" void drive_school(int view,int row,int flags,const char* lines){
-    if(lines && view>0 && view<=3){memcpy(academy.lines,lines,sizeof academy.lines);}
+    if(lines && view>0 && view<=4){memcpy(academy.lines,lines,sizeof academy.lines);}
     if(!academy.view && view==1)academy.homeCourse=venue;
     if(!view){planning=true;draft.driverPage=false;}
     academy.row=row;academy.flags=flags;academy.view=view;
@@ -1897,6 +1921,89 @@ extern "C" int drive_round(int course,int paint,int redline){
 }
 // Short isolated path through the real input handlers. Keys never leave
 // the process. A physical B or + still cancels a run.
+static Input masterInput(int n){
+    Input in{};
+    if(n==1||n==8||n==15||n==16||n==17)in.back=true;
+    if(n==2)in.spin=true;
+    if(n==3)in.previous=true;
+    if(n==4)in.stats=true;
+    if(n==9)in.camera=true;
+    if(n==10||n==11)in.quality=true;
+    if(n==5||n==6||n==12||n==13||n==18)in.start=true;
+    return in;
+}
+static void masterFrame(const float* p){
+    int n=bench.tickWait;bool ok=true,shot=false;
+    switch(n){
+        case 0:ok=!mode&&ledger.visible;break;
+        case 1:ok=planning;break;
+        case 2:case 3:case 4:case 8:case 9:case 10:case 11:case 15:
+            ok=academy.view==1;shot=n==4||n==11;break;
+        case 5:case 12:ok=academy.view==2&&mode==1&&academy.ready;break;
+        case 6:case 13:ok=academy.view==2&&!academy.ready&&int(p[grid::school])==(n==6?88:100);break;
+        case 7:case 14:
+            if(academy.view==2&&p[30]<520){
+                if((n==7&&bench.shot==1&&p[grid::school+4]>=1)||(n==14&&bench.shot==4&&p[30]>=20)){
+                    live::still(++bench.shot,height,true);last=0;
+                }
+                return;
+            }
+            ok=academy.view==3&&int(p[grid::school+2])==1;shot=true;break;
+        case 16:ok=planning&&!academy.view;break;
+        case 17:ok=!planning&&!mode;break;
+        case 18:ok=mode==1&&!academy.view;break;
+    }
+    if(!ok){char err[96];snprintf(err,sizeof err,"Mastery check %d: view %d course %.0f",n,academy.view,p[grid::school]);
+        live::finish(false);bench.done=true;fail(err);return;}
+    if(shot){live::still(++bench.shot,height,true);last=0;}
+    ++bench.tickWait;if(n==18)bench.advance=true;
+}
+static Input guideInput(int step){
+    Input in{};
+    if(step==1||step==10||step==17||step==18||step==19||step==20)in.back=true;
+    if(step==2)in.spin=true;
+    if(step==3||step==14)in.reset=true;
+    if(step==4)in.camera=true;
+    if(step==5)in.previous=true;
+    if(step==6)in.stats=true;
+    if(step==7)in.pause=true;
+    if(step==8)in.quality=true;
+    if(step==9)in.mark=true;
+    if(step==11)in.demo=true;
+    if(step==12||step==15||step==21)in.start=true;
+    return in;
+}
+static void guideFrame(const float* p){
+    const int n=bench.tickWait;bool ok=true,shot=false;
+    switch(n){
+        case 0:ok=!mode&&ledger.visible;break;
+        case 1:ok=planning;break;
+        case 2:case 18:ok=academy.view==1&&!(academy.flags&8);break;
+        case 3:case 4:case 5:case 6:case 10:ok=academy.view==1&&(academy.flags&8);shot=n==3;break;
+        case 7:case 8:case 9:ok=academy.view==4;shot=n==7;break;
+        case 11:ok=academy.view==2&&mode==2&&academy.ready;shot=true;break;
+        case 12:ok=mode==2&&!academy.ready;break;
+        case 13:
+            if(academy.view==2&&p[30]<4)return;
+            ok=mode==2&&p[grid::school]==-1;shot=true;break;
+        case 14:ok=mode==1&&academy.ready;break;
+        case 15:ok=mode==1&&!academy.ready;break;
+        case 16:
+            if(academy.view==2&&p[30]<180){
+                if(bench.shot==4 && p[grid::guide]>.5f){live::still(++bench.shot,height,true);last=0;}
+                return;
+            }
+            ok=academy.view==3&&int(p[grid::school+2])==1&&bench.shot==5;shot=true;break;
+        case 17:ok=academy.view==1&&(academy.flags&8)&&!mode;shot=true;break;
+        case 19:ok=planning&&!academy.view;break;
+        case 20:ok=!mode&&!planning;break;
+        case 21:ok=mode==1&&!academy.view;break;
+    }
+    if(!ok){char err[96];snprintf(err,sizeof err,"Guide check %d: view %d flags %d shots %d",n,academy.view,academy.flags,bench.shot);
+        live::finish(false);bench.done=true;fail(err);return;}
+    if(shot){live::still(++bench.shot,height,true);last=0;}
+    ++bench.tickWait;if(n==21)bench.advance=true;
+}
 static Input schoolInput(int step){
     Input in{};
     if(step==1 || step==18 || step==19 || step==20)in.back=true;
@@ -2012,18 +2119,23 @@ extern "C" int drive_input(float *axes) {
 #endif
     int action=0;
     const bool gallery=bench.active() && bench.test==live::Interface && !bench.advance && !in.back;
-    const bool lessonReplay=bench.active() && bench.test==live::School && !bench.advance && !in.back;
+    const bool lessonReplay=bench.active() && bench.study() && !bench.advance && !in.back;
     if(gallery)in=interfaceInput(bench.tickWait);
-    if(lessonReplay){in=schoolInput(bench.tickWait);axes[43]=(bench.tickWait==14||bench.tickWait==17)?1.f:0.f;}
+    if(lessonReplay){
+        if(bench.test==live::Mastery){in=masterInput(bench.tickWait);axes[43]=bench.tickWait==7||bench.tickWait==14;}
+        else if(bench.test==live::Guides){in=guideInput(bench.tickWait);axes[43]=bench.tickWait==16?1.f:0.f;}
+        else {in=schoolInput(bench.tickWait);axes[43]=(bench.tickWait==14||bench.tickWait==17)?1.f:0.f;}
+    }
     if(academy.view && (!bench.test || lessonReplay)){
         int key=0;
-        if(academy.view==1 || academy.view==3){
+        if(academy.view==1 || academy.view==3 || academy.view==4){
             key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
-                in.previous?5:in.camera?6:in.demo?8:in.reset?9:0;
+                in.previous?5:in.camera?6:in.pause?7:in.demo?8:in.reset?9:in.spin?10:0;
             in={};
         }else if(in.back){key=12;in={};}
         else if(academy.ready){
-            if(in.start){key=16;academy.ready=false;}
+            if(in.reset && mode==2)key=18;
+            else if(in.start){key=16;academy.ready=false;}
             in={};
         }else if((paused && in.start)||in.reset){
             key=(mode==2&&!paused)?18:17;in={};
@@ -2085,6 +2197,8 @@ extern "C" int drive_input(float *axes) {
             paused=true;
         } else {
             ++bench.pass;
+            // Replay the high-level reference driver's direct steering; normal players keep their own assists.
+            if(bench.test==live::Guides||bench.test==live::Mastery)options.aid[4]=0;
             if (bench.test==live::Power) probes::powerPass(bench.pass);
             bench.marked=false;
             // Default for passes 1-2, faster handheld profile for 3-5,
@@ -2104,8 +2218,8 @@ extern "C" int drive_input(float *axes) {
             if (supersample && bench.test==live::AA) target=1440;
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
-            mode=(bench.calendar() || bench.test==live::School || bench.test==live::Interface || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
-            profile=!bench.race() && bench.test!=live::School && bench.test!=live::Interface && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            mode=(bench.calendar() || bench.study() || bench.test==live::Interface || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
+            profile=!bench.race() && !bench.study() && bench.test!=live::Interface && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
@@ -2341,6 +2455,8 @@ extern "C" void drive_frame(float *p) {
     probes::endDraw();
     if (bench.active() && bench.test==live::Interface)interfaceFrame();
     if (bench.active() && bench.test==live::School)schoolFrame(p);
+    if (bench.active() && bench.test==live::Guides)guideFrame(p);
+    if (bench.active() && bench.test==live::Mastery)masterFrame(p);
     if (bench.active() && bench.test==live::Fleet) {
         const int frame=bench.shot;
         const int stage=(frame-1)%7,row=(frame-1)/7;

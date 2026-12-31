@@ -15,6 +15,8 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern int drive_open(byte* letters,int size,byte* dial,int length);
     [DllImport(Native)] static extern int drive_scratch(int begin);
     [DllImport(Native)] static extern void drive_probe_result(int success);
+    [DllImport(Native)] static extern void drive_master_check(int id,int sky,int gates,int passed,int lap,int ms,int rank,int paid,int g1,int g2,int ok);
+    [DllImport(Native)] static extern void drive_guide_check(int track,int level,int ms,int rank,int prior,int current,int parked,int verified);
     [DllImport(Native)] static extern void drive_school_check(int watch,int reason,int rank,int ms,int station,int paid,long balance,int medal,int car,int valid);
     [DllImport(Native)] static extern void drive_season(int round,int rank,int points,long balance,int xp,int valid);
     [DllImport(Native)] static extern int drive_words(int group,int count,byte* captions);
@@ -141,7 +143,7 @@ internal static unsafe class Drive
             var road=Course(course,guides);
             int id = Array.FindIndex(Model.All, x=>x.file=="R34");
 #if !SWITCH_NX
-            if(schoolTest!=null)return SchoolTest.Run(id,schoolTest=="all");
+            if(schoolTest!=null)return schoolTest=="guides"?SchoolTest.Guides(id):SchoolTest.Run(id,schoolTest=="all"||schoolTest=="fixture",schoolTest=="fixture");
             if(courses)return CircuitTest.Run(id);
             if(books)return DriverBookTest.CheckBook(road,id);
             Session NewSession(bool demo) => new Weekend(road,id,demo).Run;
@@ -154,7 +156,11 @@ internal static unsafe class Drive
             if(launch>=4){
                 if(drive_scratch(1)!=1)throw new InvalidOperationException("Could not isolate the test profile");
                 scratch=true;
+                if(launch==9 && !DriverBook.ImportTestRecord(Data("Test.School99")))
+                    throw new InvalidOperationException("Couldn't seed isolated master acceptance record");
                 book=new DriverBook(id);
+                if(launch==9 && (book.School.CountAt(9,3)!=9||book.School.medals[99]!=0||book.School.lesson!=98))
+                    throw new InvalidOperationException("Wrong master test prefix");
             }
             if(launch==3){
                 bool passed=false;
@@ -217,11 +223,13 @@ internal static unsafe class Drive
                             testDriver=null;
                             book.Checkpoint();
                             var job=school.Job;
-                            if(job.course!=course){course=job.course;road=Course(course,true);}
+                            if(school.Guides){course=job.course;road=school.GuideRoad;}
+                            else if(job.course!=course){course=job.course;road=Course(course,true);}
                             WeatherView.Prepare(course,job.sky,job.period);
                             var aids=new Assists{automatic=axes[19]>0,abs=axes[20]>0,tc=(int)axes[21],
                                 stability=(int)axes[22],steer=(int)axes[23],corner=(int)axes[24],slowing=(int)axes[25]};
-                            game=new Weekend(road,school.Id,school.Watching,aids);
+                            game=school.Guides?new Weekend(road,job,school.Key,school.GuideLevel,school.Watching,aids):new Weekend(road,school.Id,school.Watching,aids);
+                            school.AttachReference(game,road);
                             id=job.car;run=game.Run;school.MarkRoad(road);schoolFrame=true;action=2;
                         }else if(result==SchoolMenu.Action.Release){game.ReleaseStudy();schoolFrame=true;}
                         else if(result==SchoolMenu.Action.FinishRun){
@@ -306,13 +314,30 @@ internal static unsafe class Drive
                 var command=new Command{analog=true,keyboard=false,up=axes[30]>0,down=axes[31]>0,
                     steer=axes[1],throttle=axes[2],brake=axes[3],handbrake=axes[4]};
                 Instructor sampled=null;
-                if(launch==7 && scratch && axes[43]>0 && game.Attempt!=null && !game.Watching)
-                    sampled=testDriver??=DrivingSchool.Marks[game.SchoolId].Teacher(game.Run.player.car);
+                if((launch==7||launch==8||launch==9) && scratch && axes[43]>0 && game.Attempt!=null && !game.Watching)
+                    sampled=testDriver??=(game.Standard?new Instructor(game.Run.player.car,Instructor.Skill(2),level:2):DrivingSchool.Marks[game.SchoolId].Teacher(game.Run.player.car));
                 game.Update(action,axes[0],command,sampled);
                 if(game.Attempt!=null){
                     bool about=school.View==2 && game.Attempt.Done;
                     school.Assess(game);
-                    if(launch==7 && scratch && about){
+                    if(launch==9 && scratch && about){
+                        int i=game.SchoolId;var a=game.Attempt;var tx=school.Result;var copy=new DriverBook(parkedCar);
+                        bool ok=a.Valid && copy.School.medals[i]==3 && copy.School.times[i]>0 && copy.Races==0 && copy.CleanLaps==0 &&
+                            copy.Victories==0 && copy.Selected==parkedCar && copy.Balance==book.Balance && copy.State==0;
+                        if(i==99)ok&=copy.School.CountAt(9,3)==10 && copy.Balance==1925000 && copy.Copies(tx.gift)>0 && copy.Copies(tx.goldGift)>0;
+                        drive_master_check(i,(int)a.job.sky,a.job.gates.Length,a.passed,a.job.Lap?1:0,(int)MathF.Round(a.seconds*1000),
+                            tx.rank,tx.paid,tx.gift,tx.goldGift,ok?1:0);
+                    }
+                    if(launch==8 && scratch && about && game.Standard && !game.Watching){
+#if !SWITCH_NX
+                        Console.WriteLine($"Guide test: {game.Attempt.reason}, t={game.Attempt.seconds:F3}, s={run.player.car.s:F3}, steer assist={run.player.car.aids.steer}");
+#endif
+                        var copy=new DriverBook(parkedCar);bool valid=copy.State==0 && copy.Selected==parkedCar && copy.Balance==175000 &&
+                            copy.School.advance==4 && copy.School.follow && copy.School.medals[0]==0 && copy.Races==0 && copy.CleanLaps==0 && copy.Victories==0;
+                        drive_guide_check(course,game.GuideLevel,(int)MathF.Round(game.Attempt.seconds*1000),school.Result.rank,
+                            (int)MathF.Round(school.Result.previous*1000),(int)MathF.Round(copy.School.standard[course]*1000),copy.Selected,valid?1:0);
+                    }
+                    if(launch==7 && scratch && about && !game.Standard){
                         int i=game.SchoolId;var a=game.Attempt;var copy=new DriverBook(parkedCar);
                         bool valid=copy.Selected==parkedCar && copy.Races==0 && copy.Victories==0 && copy.CleanLaps==0 &&
                             copy.Balance==book.Balance && copy.School.times[i]==book.School.times[i] && copy.School.medals[i]==book.School.medals[i];

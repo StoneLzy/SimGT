@@ -6,11 +6,37 @@ using SimGT;
 // old NX profile had no licence data; its other fields remain untouched.
 internal sealed unsafe partial class DriverBook
 {
+#if !SWITCH_NX
+    internal byte[] ExportFixture()=>Pack();
+#endif
+    [System.Runtime.InteropServices.DllImport(Native)] static extern int drive_test_fixture(byte* src,int bytes);
+    // Called solely after the native scratch directory has been established.
+    internal static bool ImportTestRecord(byte[] raw){
+        if(raw==null||raw.Length<Words*4||raw.Length>Limit)return false;
+        fixed(byte* src=raw)return drive_test_fixture(src,raw.Length)==1;
+    }
     const int SchoolMagic=0x37414353;
     internal SchoolBook School=>pilot.school;
     internal void RememberLesson(int id){
         if(!School.Available(id)||School.lesson==id)return;
         School.lesson=id;dirty=true;
+    }
+    const int GuideMagic=0x38475553;
+    internal bool SetGuideSettings(bool follow,int advance,bool resync){
+        if(readOnly)return false;
+        var b=School;var old=(b.follow,b.advance,b.resetAtSector);
+        b.follow=follow;b.advance=Math.Clamp(advance,0,20);b.resetAtSector=resync;
+        dirty=true;Checkpoint();
+        if(State<2)return true;(b.follow,b.advance,b.resetAtSector)=old;dirty=false;return false;
+    }
+    void WriteGuideSettings(BinaryWriter w){
+        w.Write(GuideMagic);w.Write((byte)School.advance);w.Write(School.follow);w.Write(School.resetAtSector);
+    }
+    static void ReadGuideSettings(BinaryReader r,Pilot pilot){
+        if(r.ReadInt32()!=GuideMagic)throw new InvalidDataException("Guide options");
+        var b=pilot.school;var a=r.ReadByte();var f=r.ReadByte();var s=r.ReadByte();
+        if(a>20||f>1||s>1)throw new InvalidDataException("Guide options range");
+        b.advance=a;b.follow=f!=0;b.resetAtSector=s!=0;
     }
     void WriteSchool(BinaryWriter w){
         var b=School;
@@ -37,6 +63,17 @@ internal sealed unsafe partial class DriverBook
         b.Validate();
     }
 
+    internal bool SettleStandard(int course,LessonRun run,Road road,out ResultSlip slip){
+        slip=new ResultSlip(0,0,false);
+        if(readOnly||run?.Valid!=true||!run.job.Lap||run.job.course!=course||run.job.car!=DrivingSchool.ReferenceCar||
+            run.job.sky!=Sky.Day||run.job.period!=DayPart.Noon)return false;
+        Checkpoint();if(State>=2)return false;
+        float old=School.standard[course];slip=School.Standard(course,run,road);
+        if(!slip.improved)return true;
+        dirty=true;Checkpoint();
+        if(State<2)return true;
+        School.standard[course]=old;dirty=false;slip=new ResultSlip(0,0,false);Show();return false;
+    }
     // Returning false means the UI must NOT say the reward was paid.
     internal bool SettleSchool(int id,LessonRun run,out ResultSlip slip){
         slip=new ResultSlip(0,0,false);

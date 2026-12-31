@@ -78,6 +78,9 @@ extern "C" int drive_store(int slot,const void *src,int size) {
 // A fresh, exclusive directory for the fleet test. Never point test
 // writes at a player's save. Only remove files in the directory we created.
 extern "C" int64_t drive_ns();
+extern "C" int drive_test_fixture(const void* src,int bytes){
+    return scratch[0]?drive_store(0,src,bytes):0;
+}
 extern "C" int drive_scratch(int begin) {
     char path[512];
     if (begin) {

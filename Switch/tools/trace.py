@@ -183,7 +183,7 @@ def verified_power(lap):
 def measurements(rows):
     """Keep each event independent, even for multiple tests in one SD backup."""
     for index, mark in enumerate(rows):
-        if not mark["mark"] or mark.get("scenario") in (8,12,13,15,16,17,19,20,21,22):
+        if not mark["mark"] or mark.get("scenario") in (8,12,13,15,16,17,19,20,21,22,23,24):
             continue
         nearby = surrounding(rows, index)
         notices = [t for t, r in nearby if t >= 0 and r["applet"] == 93]
@@ -260,8 +260,8 @@ def write_perfetto(rows, path):
 
 
 def report(rows):
-    markers = [i for i, row in enumerate(rows) if row["mark"] and row.get("scenario") not in (8,12,13,15,16,17,19,20,21,22)]
-    if not markers and any(r.get("scenario") in (8,12,13,15,16,17,19,20,21,22) for r in rows):
+    markers = [i for i, row in enumerate(rows) if row["mark"] and row.get("scenario") not in (8,12,13,15,16,17,19,20,21,22,23,24)]
+    if not markers and any(r.get("scenario") in (8,12,13,15,16,17,19,20,21,22,23,24) for r in rows):
         print("Image run with blocking readback. Excluded from performance reports.")
         return
     if not markers:

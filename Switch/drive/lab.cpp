@@ -34,7 +34,7 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
-    if (test==live::School || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
+    if (study() || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
         if (!marked) {trace::mark();marked=true;}
         return;
     }
@@ -115,6 +115,8 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-drive")) return Drive;
     if (arg && !strcmp(arg,"sg-auto")) return Auto;
     if (arg && !strcmp(arg,"sg-race")) return Race;
+    if (arg && !strcmp(arg,"sg-mastery")) return Mastery;
+    if (arg && !strcmp(arg,"sg-guides")) return Guides;
     if (arg && !strcmp(arg,"sg-school")) return School;
     if (arg && !strcmp(arg,"sg-ui")) return Interface;
     if (arg && !strcmp(arg,"sg-grid")) return Grid;
@@ -252,6 +254,16 @@ void course(int index,const char *code,const float *p,int64_t micros,size_t acti
     if(size>0 && size<int(sizeof data))append(data,size_t(size));
 }
 
+extern "C" void drive_master_check(int id,int sky,int gates,int passed,int lap,int ms,int rank,int paid,int g1,int g2,int ok){
+    if(!connected())return;
+    char line[144];int n=snprintf(line,sizeof line,"@master %d %d %d %d %d %d %d %d %d %d %d\n",id,sky,gates,passed,lap,ms,rank,paid,g1,g2,ok);
+    if(n>0 && size_t(n)<sizeof line)append(line,size_t(n));
+}
+extern "C" void drive_guide_check(int track,int level,int ms,int rank,int prior,int current,int parked,int verified){
+    if(!connected())return;
+    char line[120];int n=snprintf(line,sizeof line,"@guide %d %d %d %d %d %d %d %d\n",track,level,ms,rank,prior,current,parked,verified);
+    if(n>0 && size_t(n)<sizeof line)append(line,size_t(n));
+}
 extern "C" void drive_school_check(int watch,int reason,int rank,int ms,int station,int paid,int64_t balance,int medal,int car,int valid){
     if(!connected())return;
     char line[144];

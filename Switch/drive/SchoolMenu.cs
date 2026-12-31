@@ -21,7 +21,32 @@ internal sealed unsafe class SchoolMenu
     internal int View{get;private set;} // 1 board, 2 driving, 3 report
     internal ResultSlip Result{get;private set;}
     internal bool Saved{get;private set;}
-    internal Lesson Job=>DrivingSchool.Lessons[Id];
+    internal bool Guides{get;private set;}
+    internal int GuideCourse{get;private set;}
+    internal int GuideLevel{get;private set;}=1;
+    internal Road GuideRoad{get;private set;}
+    Lesson standard;
+    GuideTrace memo;int memoKey=-99,memoCourse=-1,memoLevel=-1,option;
+    bool settingError;
+    internal void AttachReference(Weekend game,Road road){
+        game.Preferences=book.School;game.ShowReference=Guides||book.School.follow;
+        if(game.Watching)return;
+        if(!game.ShowReference)return;
+        if(memo==null||memoKey!=game.SchoolId||memoCourse!=Job.course||memoLevel!=game.GuideLevel){
+            memo=Guides?GuideTrace.Benchmark(road,Job.Loan(),Job.sky,Job.period,-1,GuideLevel):GuideTrace.Example(road,Id);
+            memoKey=game.SchoolId;memoCourse=Job.course;memoLevel=game.GuideLevel;
+        }
+        game.Reference=memo;
+    }
+    internal Lesson Job=>Guides?standard:DrivingSchool.Lessons[Id];
+    internal int Key=>Guides?-2:Id;
+    bool Available=>Guides?GuideRoad?.GhostTime(GuideLevel)>0:book.School.Available(Id);
+    static readonly string[] Levels={"低阶","中阶","高阶"};
+    static string Clock(float n)=>n>0?$"{(int)n/60}:{n%60:00.000}":"—";
+    void SelectCourse(int id){
+        GuideCourse=(id+Tracks.Count)%Tracks.Count;GuideRoad=Drive.Course(GuideCourse,true);
+        standard=Weekend.StandardCourse(GuideRoad,GuideCourse);
+    }
     static string Medal(int value)=>value switch {3=>"金牌",2=>"银牌",1=>"铜牌",_=>"未获奖牌"};
     static string Seconds(float t)=>t>0?t.ToString("F3")+" 秒":"暂无成绩";
     static string Why(Verdict v)=>v switch {
@@ -31,7 +56,17 @@ internal sealed unsafe class SchoolMenu
     internal SchoolMenu(DriverBook b){book=b;Id=b.School.lesson;}
     internal enum Action { None,Start,FinishRun,Close,Release }
     internal Action Input(int key,Weekend current){
-        if(View==0){View=1;Show();return Action.None;}
+        if(View==0){View=1;GuideCourse=Array.IndexOf(Tracks.Code,current.Run.road.code);Show();return Action.None;}
+        if(View==4){
+            if(key==12||key==7){View=1;settingError=false;}
+            else if(key==1||key==2)option=(option+(key==1?2:1))%3;
+            else if(key==3||key==4||key==11){
+                var prefs=book.School;
+                settingError=!book.SetGuideSettings(option==0?!prefs.follow:prefs.follow,
+                    prefs.advance+(option==1?(key==3?-1:1):0),option==2?!prefs.resetAtSector:prefs.resetAtSector);
+            }
+            Show();return Action.None;
+        }
         if(View==2){
             if(key==12)return Return();
             if(key==16)return Action.Release;
@@ -43,11 +78,23 @@ internal sealed unsafe class SchoolMenu
             if(key==12)return Return();
             if(key==11)return Launch(false);
             if(key==8)return Launch(true);
-            if(key==9){
+            if(key==9&&!Guides){
                 int next=book.School.Next(Id);
                 if(next>=0){Id=next;return Return();}
             }
             return Action.None;
+        }
+        if(key==7){View=4;option=0;Show();return Action.None;}
+        if(key==9||(Guides&&key==12)){
+            Guides=!Guides;
+            if(Guides && GuideRoad==null)SelectCourse(GuideCourse);
+            Show();return Action.None;
+        }
+        if(Guides){
+            if(key==1||key==2)GuideLevel=(GuideLevel+(key==1?2:1))%3;
+            if(key==3||key==4||key==5||key==6)SelectCourse(GuideCourse+(key==3||key==5?-1:1));
+            if(key==11||key==8)return Launch(key==8);
+            Show();return Action.None;
         }
         if(key==12){View=0;drive_school(0,0,0,null);return Action.Close;}
         if(key==11||key==8)return Launch(key==8);
@@ -63,25 +110,58 @@ internal sealed unsafe class SchoolMenu
         book.RefreshCar();Show();return Action.FinishRun;
     }
     Action Launch(bool watch){
-        if(!book.School.Available(Id)){Show();return Action.None;}
+        if(!Available){Show();return Action.None;}
         var job=Job;
         if(drive_school_scene(job.course,(int)new Spec(job.Loan()).limit,watch?1:0)==0)
             throw new InvalidOperationException("Cannot load lesson circuit");
-        Watching=watch;book.RememberLesson(Id);
+        Watching=watch;if(!Guides)book.RememberLesson(Id);
         View=2;Result=default;Saved=false;Show();return Action.Start;
     }
     internal void Assess(Weekend game){
-        if(View!=2||game.SchoolId!=Id||!game.Attempt.Done)return;
+        if(View!=2||game.SchoolId!=Key||!game.Attempt.Done)return;
         var a=game.Attempt;
         Result=new ResultSlip(0,0,false);Saved=false;
-        if(!Watching&&a.Valid){Saved=book.SettleSchool(Id,a,out var r);Result=r;}
+        if(!Watching&&a.Valid){
+            ResultSlip r;Saved=Guides?book.SettleStandard(GuideCourse,a,GuideRoad,out r):book.SettleSchool(Id,a,out r);Result=r;
+        }
         View=3;Show(a);
     }
     void Show(LessonRun a=null){
         byte* p=stackalloc byte[Width*Lines];
         new Span<byte>(p,Width*Lines).Clear();
         void Line(int n,string s)=>Drive.Caption(p+n*Width,Width,s);
-        var b=book.School;var j=Job;var target=DrivingSchool.Marks[Id];
+        var b=book.School;var j=Job;
+        if(View==4){
+            Line(0,"参考车设置");Line(1,"只改变参考车的显示，不影响成绩和车辆操控");
+            Line(10,"驾照参考车     "+(b.follow?"开启":"关闭"));Line(11,$"提前出发     {b.advance*.1f:F1} 秒");
+            Line(12,"每个赛段重新对齐     "+(b.resetAtSector?"开启":"关闭"));
+            Line(15,settingError?"无法保存，原设置未改动":"提前量仅改变画面；关闭分段对齐可观察完整的时间差。");
+            drive_school(View,option,0,p);return;
+        }
+        if(Guides){
+            var road=GuideRoad;
+            Line(0,ClubGame.TrackNames[GuideCourse]+"   /   "+Levels[GuideLevel]+"基准");
+            Line(1,"幽灵车与基准挑战    /    "+(GuideCourse+1)+" / "+Tracks.Count);
+            Line(2,Model.All[DrivingSchool.ReferenceCar].name+"    /    原厂借车");
+            Line(3,"晴天正午    /    满油    /    一圈");
+            Line(4,"通过起跑线后计时，完整跑完一圈。");
+            Line(8,"目标    "+Clock(road.GhostTime(GuideLevel)));
+            Line(9,"个人最佳    "+Clock(b.standard[GuideCourse]));
+            for(int k=0;k<3;k++){
+                road.GhostPace(road.sector1,k,out var one);road.GhostPace(road.sector2,k,out var two);
+                var total=road.GhostTime(k);
+                Line(10+k,Levels[k]+"     "+Clock(total));
+                Line(16+k,"S1   "+Clock(one.elapsed)+"     S2   "+Clock(two.elapsed-one.elapsed)+"     S3   "+Clock(total-two.elapsed));
+            }
+            if(a!=null){
+                int m=0;for(int k=0;k<3;k++)if(a.Valid&&MathF.Round(a.seconds*1000)<=MathF.Round(road.GhostTime(k)*1000))m=k+1;
+                Line(10,Watching?"示范结束":!a.Valid?"本次未通过":m==0?"完成挑战":Levels[m-1]+"达标");
+                Line(11,Why(a.reason)+"    /    "+Clock(a.seconds));
+                Line(12,Watching?"示范不写成绩，也不发奖励":!a.Valid?"没有记录本次成绩":!Saved?"成绩未保存":Result.improved?"刷新原厂基准最佳":"本次没有刷新记录");
+            }
+            drive_school(View,GuideLevel,(Watching?1:0)|(Available?2:0)|8,p);return;
+        }
+        var target=DrivingSchool.Marks[Id];
         int grade=Id/10;
         Line(0,DrivingSchool.Code(Id)+"  "+j.title);
         Line(1,(grade<5?"标准课程":"大师课程")+"    /    "+DrivingSchool.Grades[grade]+"    /    "+DrivingSchool.Themes[grade]);
@@ -104,8 +184,8 @@ internal sealed unsafe class SchoolMenu
             Line(12,Watching?"示范不写成绩，也不发奖励":!a.Valid?"没有记录本次成绩":!Saved?"成绩未保存":Result.paid>0?$"首次奖牌奖励    +{Result.paid:N0} CR":Result.improved?"刷新个人最佳":"没有重复发奖");
             if(Saved && (Result.gift>=0||Result.goldGift>=0)){
                 Line(13,"取得 "+DrivingSchool.Codes[grade]+" 驾照");
-                if(Result.gift>=0)Line(14,"完成课程赠车   "+Model.All[Result.gift].name);
-                if(Result.goldGift>=0)Line(15,"全金赠车   "+Model.All[Result.goldGift].name);
+                if(Result.gift>=0)Line(14,"完成课程奖励车辆   "+Model.All[Result.gift].name);
+                if(Result.goldGift>=0)Line(15,"全金奖励车辆   "+Model.All[Result.goldGift].name);
             }
         }
         drive_school(View,Id%10,(Watching?1:0)|(b.Available(Id)?2:0)|(b.Next(Id)>=0?4:0),p);
