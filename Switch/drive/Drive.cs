@@ -14,6 +14,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern int drive_venue(int id,int count,byte* info,int metres);
     [DllImport(Native)] static extern int drive_open(byte* letters,int size,byte* dial,int length);
     [DllImport(Native)] static extern int drive_scratch(int begin);
+    [DllImport(Native)] static extern int drive_school_free(int circuit,int limit,int paint);
     [DllImport(Native)] static extern void drive_probe_result(int success);
     [DllImport(Native)] static extern void drive_master_check(int id,int sky,int gates,int passed,int lap,int ms,int rank,int paid,int g1,int g2,int ok);
     [DllImport(Native)] static extern void drive_personal_check(int run,int best,int standard,int car,int normal,int credits,int ok);
@@ -213,6 +214,22 @@ internal static unsafe class Drive
 #endif
                 if (action < 0){book?.Checkpoint();break;}
                 long start = drive_ns();
+                // A visual fixture only. Place the original model on a known
+                // road station; neither the setup nor a result is ever saved.
+                if(launch==10&&scratch&&(int)axes[43] is >=1 and <=4){
+                    int k=(int)axes[43]-1;var final=DrivingSchool.Lessons[99];
+                    int target=k==0?0:final.course;id=k==0?parkedCar:final.car;
+                    if(course!=target){course=target;road=Course(target,true);}
+                    var conditions=new WeekendPlan{course=target,sky=Sky.Day,period=DayPart.Noon};
+                    WeatherView.Prepare(target,Sky.Day,DayPart.Noon);
+                    if(drive_school_free(target,(int)new Spec(Setup.Factory(id)).limit,0)==0)throw new InvalidOperationException("Road camera venue");
+                    game=new Weekend(road,id,false,2,1,options:conditions);run=game.Run;
+                    int station=k switch{0=>1100,1=>1450,2=>12910,_=>18625};
+                    int kmh=k switch {0=>148,1=>130,2=>144,_=>235};
+                    run.player.car.Reset(station,k==2?1:0,kmh/3.6f);game.samples[0].Capture(run.player,true);
+                    game.Write(pose);pose[28]=pose[29]=pose[30]=pose[34]=pose[35]=0;
+                    drive_frame(pose);continue;
+                }
                 bool schoolFrame=false;
                 if(book!=null && axes[9]>0){
                     axes[0]=0; // A garage action must not integrate menu time.

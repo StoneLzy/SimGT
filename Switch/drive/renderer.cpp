@@ -41,6 +41,7 @@ Target reference;
 #endif
 AdaptiveResolution resolution;
 bool automatic=false;
+GLuint previousAsphalt[2]{};bool inspectOldAsphalt=false;
 GLuint skyProgram, worldProgram, solidProgram, wireProgram, carProgram, depthProgram, resolveProgram, hudProgram;
 GLint output;
 int width=960, height=540, batches=0, triangles=0;
@@ -1356,6 +1357,19 @@ void render(const float *p,bool beforeHud=false) {
         last=0;
     }
     GLuint skyPass=lit?weather.sky:skyProgram,groundPass=lit?weather.solid:solidProgram;
+    // Compile the historical shader only when the developer has explicitly
+    // requested frozen before/after pictures. It is not a player setting.
+    if(inspectOldAsphalt && bench.active() && bench.test==live::RoadGrain){
+        GLuint &previous=previousAsphalt[lit?1:0];
+        if(!previous){
+            const std::string vs=std::string("#define STATIC_TRACK\n")+shader::geometry;
+            const std::string fs=std::string("#define NX_GRAIN_REFERENCE\n")+shader::common+
+                (lit?shader::atmosphere:"")+shader::varyings+shader::ground;
+            previous=program(vs.c_str(),fs);
+        }
+        if(!previous)return;
+        groundPass=previous;
+    }
     GLuint foliagePass=lit?weather.world:worldProgram,wirePass=lit?weather.wire:wireProgram;
     GLuint carPass=lit?weather.car:carProgram;
     const bool measure=bench.active() && bench.test!=live::Drive && !bench.race();
@@ -1748,7 +1762,7 @@ extern "C" int drive_open(const unsigned char *font,int size,const char *dial,in
     bench.requested=live::openSession();
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
+    return bench.requested==live::RoadGrain ? 10 : bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
 }
 
 extern "C" void drive_probe_result(int success) {
@@ -2272,6 +2286,9 @@ extern "C" int drive_input(float *axes) {
         last=0;frameDt=0;raceState=0;
         return 3;
     }
+    if(bench.active() && bench.test==live::RoadGrain){
+        mode=1;camera=0;paused=false;frameDt=0;axes[0]=0;axes[43]=1+bench.shot/2;return 0;
+    }
     if (bench.active() && bench.test==live::Fleet) {
         // The same picker, drive and return handling as local controls.
         // Two updates after launching let the car advance past the reset.
@@ -2463,6 +2480,15 @@ extern "C" void drive_frame(float *p) {
     bench.sample(p);
     int64_t before=drive_ns();
     if (frameDt>0 && !paused && bench.test!=live::Stills) stats.tick(frameDt,p[28]);
+    if(bench.active() && bench.test==live::RoadGrain && mode==1){
+        for(int i=0;i<2;i++){
+            inspectOldAsphalt=i==0;render(p,true);
+            if(failure[0]||!live::still(++bench.shot,height,true)){
+                inspectOldAsphalt=false;fail("Road material comparison interrupted");live::finish(false);bench.done=true;return;
+            }
+        }
+        inspectOldAsphalt=false;last=0;if(bench.shot==8)bench.advance=true;
+    }
     if (bench.active() && bench.test==live::Stills && !comparePose(p)) {
         fail("Image comparison target failed");
         live::finish(false);

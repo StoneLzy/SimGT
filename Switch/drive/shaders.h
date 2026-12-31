@@ -136,6 +136,10 @@ uniform vec2 forward;
 uniform int rivals;
 uniform vec4 footprint[7];
 uniform vec3 pixelX,pixelY;
+// Match World.shader's world-metre rotation and pitch for asphalt aggregate.
+// tex.y is the packed longitudinal station. After 2 km successive metres
+// can round to the same half float and must not set the grain's pitch.
+vec2 roadGrain(vec2 p){return (p.x*vec2(.69,.724)+p.y*vec2(-.724,.69))*.236;}
 void main(){
     vec3 n=normalize(N);
     float light=max(0.,dot(n,sun));
@@ -146,18 +150,24 @@ void main(){
     float dist=length(delta);
     if(material>=1 && material<=4){
         vec2 st=world.xz*.19;
-        if(material==1) st=tex*vec2(.18,.15);
+#ifdef NX_GRAIN_REFERENCE
+        if(material==1)st=tex*vec2(.18,.15);
+#else
+        if(material==1)st=roadGrain(world.xz);
+#endif
         // Project one pixel in each direction onto the tangent plane.
         // Implicit quad gradients at thin triangle edges can depend on which
         // helper fragments survive early depth testing. Both culling paths
         // use the same footprint, even for small distant strips of grass.
         float incidence=dot(n,delta);
         vec3 ray=delta*(sign(incidence)/max(abs(incidence),.001));
-        // The track texture follows the road. Approximate its anisotropic
-        // .18/.15 repeats per metre by their mean for mip selection only.
-        float footprint=(material==1?.165:.19)/gl_FragCoord.w;
-        vec2 sx=(pixelX-ray*dot(pixelX,n)).xz*footprint;
-        vec2 sy=(pixelY-ray*dot(pixelY,n)).xz*footprint;
+        vec2 dx=(pixelX-ray*dot(pixelX,n)).xz/gl_FragCoord.w;
+        vec2 dy=(pixelY-ray*dot(pixelY,n)).xz/gl_FragCoord.w;
+#ifdef NX_GRAIN_REFERENCE
+        vec2 sx=dx*(material==1?.165:.19),sy=dy*(material==1?.165:.19);
+#else
+        vec2 sx=material==1?roadGrain(dx):dx*.19,sy=material==1?roadGrain(dy):dy*.19;
+#endif
         vec3 sampleColor=textureGrad(surfaces,vec3(st,float(material-1)),sx,sy).rgb;
         if(material==1){
             float center=abs(tex.x);

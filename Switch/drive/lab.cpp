@@ -34,7 +34,7 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
-    if (study() || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
+    if (test==live::RoadGrain || study() || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
         if (!marked) {trace::mark();marked=true;}
         return;
     }
@@ -115,6 +115,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-drive")) return Drive;
     if (arg && !strcmp(arg,"sg-auto")) return Auto;
     if (arg && !strcmp(arg,"sg-race")) return Race;
+    if (arg && !strcmp(arg,"sg-roadgrain"))return RoadGrain;
     if (arg && !strcmp(arg,"sg-mastery")) return Mastery;
     if (arg && !strcmp(arg,"sg-guides")) return Guides;
     if (arg && !strcmp(arg,"sg-school")) return School;

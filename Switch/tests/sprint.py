@@ -35,6 +35,12 @@ for case in sys.argv[2:] or ("ui","school","guides","mastery","fleet","grid","ra
         assert frames.read_bytes()==backup.read_bytes()
         rows=trace.read_log(frames)
         assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==(3 if case=="quality" else 2) for r in rows)
+        if case=="roadgrain":
+            assert not list(out.glob("check-*")) and not list(out.glob("driver-*.zst"))
+            for j in range(1,9):
+                name=f"roadgrain-{j}.png";(root/name).write_bytes((out/name).read_bytes())
+            print("Four frozen real-course camera pairs, identical 540p / AA, control and long circuit.")
+            continue
         if case in ("school","guides","mastery"):
             assert not list(out.glob("check-*")) and not list(out.glob("driver-*.zst")) and not list(trace.measurements(rows))
             for i in range(1,7 if case=="mastery" else 10 if case=="guides" else 8):
