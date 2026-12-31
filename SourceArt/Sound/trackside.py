@@ -11,6 +11,7 @@ from pathlib import Path
 from subprocess import check_output
 import struct
 from fieldwork import BANKS, TAKES
+from cycle_balance import balance
 import numpy as np
 from scipy.signal import butter, sosfiltfilt, resample_poly
 from scipy.interpolate import PchipInterpolator
@@ -248,7 +249,8 @@ def assemble():
         # the recording was tracked at half the firing frequency.
         events=record[2]*(2 if record[0] in BANKS else 1)
         chunks.append(struct.pack('<4B',events,len(samples),record[-1],len(name))+name)
-        chunks.append(np.rint(samples*32767).astype('<i2').tobytes())
+        pcm=np.rint(samples*32767).astype('<i2')
+        chunks.append(balance(record[0],pcm,events,record[-1]).tobytes())
     impulse=valve(args.directory)
     chunks.append(struct.pack('<I',len(impulse)//2)+impulse)
     args.output.write_bytes(b''.join(chunks))

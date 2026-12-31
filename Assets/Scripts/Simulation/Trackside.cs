@@ -92,16 +92,42 @@ namespace SimGT
         {
             Take take;
             double at;
-            float scale;
+            float scale,grain;
+            int last,chosen,preceding;
+            uint sequence;
+            bool vary;
+            // The diagnosed takes have a short recorded amplitude sequence
+            // that repeats every 6/8/10 engine cycles. Revisit their actual
+            // recorded cycles in a deterministic, long sequence. Do not
+            // change firing order, timing, playback speed or engine pitch.
             public void Pick(Trackside set,Mic mic,float events,float offset){
-                take=set.Get(mic);
-                scale=take.increment*events;
-                at=offset*Size;
+                take=set.Get(mic);scale=take.increment*events;at=offset*Size;
+                vary=mic==Mic.CivicOff||mic==Mic.Jazz||mic==Mic.SwiftRev;
+                grain=Size/(float)take.period;
+                last=chosen=preceding=(int)(at/grain);
+                sequence=(uint)(offset*16777216)+((uint)mic+1)*31337;
             }
             public float Read(float turn,float band){
                 at+=turn*scale;
                 if(at>=Size)at-=Size;
-                return take.Read((float)at,band);
+                if(!vary)return take.Read((float)at,band);
+                int cycle=Math.Min((int)(at/grain),take.period-1);
+                float ph=(float)(at-cycle*grain);
+                if(cycle!=last){
+                    // At the seam continue the preceding source naturally,
+                    // then blend toward the next actual cycle over 40% of
+                    // one 720-degree period. Both reads use the same crank
+                    // angle and rpm row. No new audio buffers or allocations.
+                    preceding=chosen+1;
+                    if(preceding==take.period)preceding=0;
+                    sequence^=sequence<<13;sequence^=sequence>>17;sequence^=sequence<<5;
+                    chosen=(int)(sequence%(uint)take.period);
+                    last=cycle;
+                }
+                float z=take.Read(chosen*grain+ph,band);
+                float u=ph/grain;
+                if(u>=.4f||preceding==chosen)return z;
+                return Lerp(take.Read(preceding*grain+ph,band),z,Smooth(u/.4f));
             }
         }
     }
