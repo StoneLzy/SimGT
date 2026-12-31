@@ -47,10 +47,25 @@ internal sealed unsafe class DriveAudio : IDisposable
     internal void Update(Vehicle car, bool driving, bool reset)
     {
         if (driving) {
+            var setup=car.spec.setup;
+            if (!active || reset || motor.car!=setup.car) {
+                motor.car=setup.car;
+                motor.redline=car.spec.limit;
+                motor.turbo=setup.TurboFitted;
+                motor.turboStage=setup.turbo;
+                motor.exhaust=setup.exhaust;
+                motor.intake=setup.intake;
+                motor.built3S=setup.Built3S;
+            }
+            var model=car.spec.model;
+            bool electricMotor=model.eCVT || model.PrototypeERS;
+            motor.electrical=electricMotor?car.kers.Display*1000/car.kers.Power:0;
+            motor.rotorSpeed=!electricMotor?0:model.rearERS?car.rpm:
+                .5f*(car.wheels[0].omega+car.wheels[1].omega)*SMath.Rpm*(model.eCVT?car.spec.ratios[1]:6);
             motor.rpm=car.rpm;
             motor.throttle=car.throttle;
             motor.speed=car.Speed;
-            motor.boost=car.boost;
+            motor.boost=model.Electric?car.battery.NetKW/(car.battery.regen>0?46+5.8f*setup.intake:car.spec.hp*.7355f):car.boost;
             motor.Tyres(ContactSound.Capture(car));
             if (!active || reset) motor.room.cut++;
             else if (gear!=car.gear) motor.shiftId++;

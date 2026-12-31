@@ -5,7 +5,7 @@ from pathlib import Path
 import platform
 import sys
 
-from pack import ASSETS, MAPS, GRID, roster
+from pack import ASSETS, MAPS, roster
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT/"Switch/tools"
@@ -15,9 +15,8 @@ def inputs():
     yield from (TOOLS/name for name in ("pack.py", "mesh.py", "trim.sh", "aot.sh", "reuse.py"))
     yield from (ASSETS/"Models"/(model+".sgmesh") for model in
                 ("Tsukuba", "TCSurrounds"))
-    yield GRID
-    for i,(name,_,_) in enumerate(roster()):
-        for suffix in ("","Close","Tour","Field") if i else ("","Close","Tour"):
+    for name in roster():
+        for suffix in ("","Close","Tour","Field"):
             yield ASSETS/"Models"/(name+suffix+".sgmesh")
     yield from (ASSETS/"Surface"/item for item in MAPS)
     yield from (ASSETS/"Style"/(face+".ttf") for face in ("Barlow-SemiBold", "BarlowCondensed-BoldItalic"))

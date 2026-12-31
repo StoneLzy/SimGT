@@ -102,7 +102,7 @@ def main():
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("ip",type=live.private)
     group=cli.add_mutually_exclusive_group(required=True)
-    group.add_argument("--test",choices=live.TESTS)
+    group.add_argument("--test",choices=live.TESTS,nargs="+",help="Run these cases in order, then park once if selected.")
     group.add_argument("--return-from",dest="resume",choices=["standby","result"])
     group.add_argument("--verify",choices=PARTS)
     group.add_argument("--enroll",choices=PARTS)
@@ -122,9 +122,13 @@ def main():
     elif args.test:
         if args.from_standby:
             leave(args.ip,"standby")
-        expect(args.ip,"sphaira")
-        folder=live.run(args.ip,args.test)
-        leave(args.ip,"result",folder)
+        else:
+            expect(args.ip,"sphaira")
+        # Each leave confirms Sphaira twice before giving control back.
+        # Abort on the first failed measurement or unexpected screen.
+        for test in args.test:
+            folder=live.run(args.ip,test)
+            leave(args.ip,"result",folder)
     if args.park:
         park(args.ip)
 

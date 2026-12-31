@@ -43,6 +43,25 @@ class Guards(unittest.TestCase):
             cycle.expect("local","home")
             self.assertEqual(query.call_count,4)
 
+    def test_batch_parks_once(self):
+        from unittest.mock import call
+        args=["cycle","192.168.1.10","--from-standby","--test","fleet","race","--park"]
+        with patch("sys.argv",args), patch.object(cycle,"leave") as leave, \
+             patch.object(cycle,"park") as park, patch.object(cycle.live,"run",side_effect=["a","b"]) as run:
+            cycle.main()
+            self.assertEqual(leave.call_args_list,[call(args[1],"standby"),call(args[1],"result","a"),
+                                                    call(args[1],"result","b")])
+            self.assertEqual(run.call_count,2)
+            park.assert_called_once_with(args[1])
+
+    def test_batch_stops_on_unrecognized_result(self):
+        args=["cycle","192.168.1.10","--test","grid","race","--park"]
+        with patch("sys.argv",args), patch.object(cycle,"expect"), patch.object(cycle,"park") as park, \
+             patch.object(cycle,"leave",side_effect=RuntimeError("result")), patch.object(cycle.live,"run") as run:
+            with self.assertRaises(RuntimeError): cycle.main()
+            run.assert_called_once_with(args[1],"grid")
+            park.assert_not_called()
+
     def test_timeout_does_not_repeat_input(self):
         commands=[]
         def action(ip,cmd):

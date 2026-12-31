@@ -33,6 +33,10 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
+    if (test==live::Fleet) {
+        if (!marked) {trace::mark();marked=true;}
+        return;
+    }
     if (f.lap>=(capturePair()?53300:24000) && !marked) {
         marked=true;
         trace::mark();
@@ -108,6 +112,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-auto")) return Auto;
     if (arg && !strcmp(arg,"sg-race")) return Race;
     if (arg && !strcmp(arg,"sg-grid")) return Grid;
+    if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
     return Off;
 }
 }
@@ -212,6 +217,12 @@ void preview(GLint output) {
     memcpy(pending+tail,tag,size_t(n));
     tail+=size_t(n)+bytes;
     pump();
+}
+
+void vehicle(int id,const char *key,int ticks) {
+    char line[80];
+    int n=snprintf(line,sizeof line,"@car %d %s %d\n",id,key,ticks);
+    if (n>0 && size_t(n)<sizeof line) append(line,size_t(n));
 }
 
 void classification(const float *p) {

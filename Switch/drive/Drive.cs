@@ -12,6 +12,7 @@ internal static unsafe class Drive
     const string Native = "simdrive";
 #endif
     [DllImport(Native)] static extern int drive_open();
+    [DllImport(Native)] static extern int drive_car(int id,int count,byte* text,int year,int limit,int pp,int direct,int initial);
     [DllImport(Native)] static extern int drive_input(float* axes);
     [DllImport(Native)] static extern void drive_frame(float* pose);
     [DllImport(Native)] static extern void drive_close(int error);
@@ -23,6 +24,35 @@ internal static unsafe class Drive
         byte[] data = new byte[checked((int)stream.Length)];
         stream.ReadExactly(data);
         return data;
+    }
+
+    static void Label(byte* target,int size,string label,bool upper=true)
+    {
+        int n=0;
+        foreach(char c in label){
+            if(n>=size-1) throw new InvalidOperationException("Car label overflow");
+            char letter=!upper?c:c switch {'é' or 'è'=>'E', 'ö'=>'O', 'ü'=>'U', '’'=>'\'', '–'=>'-', _=>char.ToUpperInvariant(c)};
+            target[n++]=(byte)(letter>=' ' && letter<='~'?letter:' ');
+        }
+        target[n]=0;
+    }
+
+    // Bind the project's stable model IDs to pack keys once during loading.
+    // Names, specification and ratings all come from the desktop simulation.
+    static void RegisterCars(int initial)
+    {
+        byte* text=stackalloc byte[116];
+        for(int i=0;i<Model.All.Length;i++){
+            var m=Model.All[i];
+            var spec=new Spec(Setup.Factory(i));
+            Label(text,24,m.file,false);
+            Label(text+24,24,m.make);
+            Label(text+48,40,m.name);
+            Label(text+88,12,m.code);
+            Label(text+100,16,i<Session.RosterSize?Session.DriverName(i):"");
+            if(drive_car(i,Model.All.Length,text,m.year,(int)spec.limit,(int)MathF.Round(spec.PP),
+                         m.Direct?1:0,initial)==0) throw new InvalidOperationException("Unmatched vehicle assets");
+        }
     }
 
     static int Main()
@@ -39,17 +69,17 @@ internal static unsafe class Drive
             if (!test && drive_open() == 0) return 1;
             var road = new Road(Data("TC"),"TC",Data("TCDrain"),Data("TCSpace"));
             int id = Array.FindIndex(Model.All, x=>x.file=="R34");
-            string[][] roster=Weekend.ReadGrid(Data("Grid"));
 #if !SWITCH_NX
-            Session NewSession(bool demo) => new Weekend(road,id,roster,demo).Run;
+            Session NewSession(bool demo) => new Weekend(road,id,demo).Run;
             if (replay != null) return MotionTest.Replay(replay, NewSession);
             if (test) return MotionTest.Check(NewSession(true));
 #endif
+            RegisterCars(id);
             using var sound = new DriveAudio(id,Data);
-            var game=new Weekend(road,id,roster,false);
+            var game=new Weekend(road,id,false);
             var run=game.Run;
             float* pose=stackalloc float[Weekend.Size];
-            float* axes=stackalloc float[8];
+            float* axes=stackalloc float[9];
 #if !SWITCH_NX
             bool trace = Environment.GetEnvironmentVariable("NX_INPUT_TEST") != null;
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
@@ -65,7 +95,8 @@ internal static unsafe class Drive
                 if (action < 0) break;
                 long start = drive_ns();
                 if(action==2 || action==3){
-                    game=new Weekend(road,id,roster,action==3,(int)axes[6],(int)axes[7]);
+                    id=(int)axes[8];
+                    game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7]);
                     run=game.Run;
                 }
                 var command=new Command{analog=true,keyboard=false,

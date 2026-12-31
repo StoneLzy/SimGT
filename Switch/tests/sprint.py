@@ -15,13 +15,13 @@ import live
 import trace
 
 root=Path(sys.argv[1]).resolve()
-for case in ("grid","race"):
+for case in ("fleet","grid","race"):
     with tempfile.TemporaryDirectory(dir=root) as folder:
         out=Path(folder)
         (out/"tsukuba.pack").symlink_to(root/"tsukuba.pack")
         parent,child=socket.socketpair()
         parent.settimeout(25)
-        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="2850")
+        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="495" if case=="fleet" else "2850")
         with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
                                          pass_fds=[child.fileno()]) as game:
             child.close()
@@ -35,11 +35,22 @@ for case in ("grid","race"):
         assert frames.read_bytes()==backup.read_bytes()
         rows=trace.read_log(frames)
         assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==2 for r in rows)
+        if case=="fleet":
+            with (out/"fleet.csv").open() as f: fleet=list(csv.DictReader(f))
+            assert len(fleet)==67 and fleet[2]["key"]=="R34"
+            assert len(rows)==1+7*len(fleet)
+            assert sum(r["mode"]==2 and r["steps"]>0 for r in rows)>=67
+            for i in range(1,6):
+                path=out/f"fleet-{i}.png"
+                (root/path.name).write_bytes(path.read_bytes())
+            print("67 vehicles confirmed via picker, demo and return. No recording requested.")
+            continue
         first=next(r for r in rows if r["steps"])
         assert first["frame"]==99 and rows[-1]["steps"]==0
         with (out/"classification.csv").open() as f:
             results=list(csv.DictReader(f))
         assert len(results)==8 and [int(r["driver"]) for r in results]==[2,4,1,3,0,5,6,7]
+        assert [int(r["model"]) for r in results]==[25,57,9,26,2,56,39,4]
         assert abs(int(results[4]["total_ms"])-82089)<5
         laps=[i for i in trace.measurements(rows) if i["window"]=="lap"]
         if case=="race":

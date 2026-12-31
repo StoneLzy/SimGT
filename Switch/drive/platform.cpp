@@ -68,6 +68,7 @@ bool poll(Input &s) {
     s.reset=d&HidNpadButton_X; s.camera=d&HidNpadButton_R; s.pause=d&HidNpadButton_Minus;
     s.stats=d&HidNpadButton_Up; s.quality=d&HidNpadButton_Down; s.spin=d&HidNpadButton_StickR;
     s.power=d&HidNpadButton_StickL;
+    s.previous=d&HidNpadButton_L;
     s.aa=d&HidNpadButton_Left;
     s.color=d&(HidNpadButton_Left|HidNpadButton_Right);
     s.handbrake=h&HidNpadButton_L;

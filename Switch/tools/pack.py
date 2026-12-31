@@ -19,29 +19,31 @@ CAR = dict(Paint=20, Factory=20, Glass=21, Mirror=21, SideMirror=21, Metal=22,
 MAPS = ["asphalt_track.jpg", "grass_ground.jpg", "sandy_gravel.jpg", "asphalt_pit_lane.jpg",
         "Grove.png", "Spectators.png", "CanopyGrove.png"]
 CHUNK_TRIANGLES = 512
-GRID = Path(__file__).resolve().parents[1]/"drive/grid.tsv"
-
 
 def roster():
-    rows = [row.split("\t") for row in GRID.read_text(encoding="ascii").splitlines()]
-    if len(rows)!=8 or len({row[0] for row in rows})!=len(rows):
-        raise ValueError("Expected one eight-car sprint roster")
-    return rows
+    # The managed model index is persistent. File order in a content pack
+    # is arbitrary. The native loader binds both by the original file key.
+    return sorted(path.name.removesuffix("Field.sgmesh")
+                  for path in (ASSETS/"Models").glob("*Field.sgmesh"))
 
 
 def scene_sections(block):
-    for slot,(name,label,driver) in enumerate(roster()):
-        parts=vehicle(name,"Tour" if not slot else "Field")
-        pivots=[]
-        for i in range(4):
-            pivot,={p.pivot for p in parts if p.name.startswith("OEM"+str(i))}
-            pivots.extend(pivot)
-        if len(label)>23 or len(driver)>15:
-            raise ValueError("Grid label overflow")
-        block(6,slot,struct.pack("<24s16s12f",label.encode("ascii"),driver.encode("ascii"),*pivots))
-        yield slot,name,parts
+    names=roster()
+    if not 1<=len(names)<=128: raise ValueError("Unsupported fleet size")
+    for slot,name in enumerate(names):
+        key=name.encode("ascii")
+        if len(key)>23: raise ValueError(name)
+        tour=vehicle(name,"Tour")
+        field=mesh(name+"Field",tour)
+        for lod,parts in enumerate((tour,field)):
+            pivots=[]
+            for i in range(4):
+                pivot,={p.pivot for p in parts if p.name.startswith("OEM"+str(i))}
+                pivots.extend(pivot)
+            part=slot*2+lod
+            block(6,part,struct.pack("<24s12f",key,*pivots))
+            yield part,name+(" Field" if lod else " Tour"),parts
     yield -1,"track",mesh("Tsukuba")+mesh("TCSurrounds")
-
 
 
 def terrain_order(vertices, faces):
@@ -166,7 +168,7 @@ def pack(target):
     compressor=zstd.ZstdCompressor(level=4,write_checksum=True)
     sizes=collections.Counter()
     with open(target,"wb") as f:
-        f.write(b"NXTC"+struct.pack("<IIII",5,0,0,0))
+        f.write(b"NXTC"+struct.pack("<IIII",6,0,0,0))
         total=count=0
         def block(t,id,data):
             nonlocal total,count
