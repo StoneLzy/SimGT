@@ -1,0 +1,126 @@
+#include "probes.h"
+#include "trace.h"
+
+namespace probes {
+namespace {
+constexpr unsigned capacity=16;
+GLuint queries[capacity]{};
+int submitted[capacity];
+unsigned head, pending;
+bool running, timers, measuring;
+#ifdef __SWITCH__
+bool clockService, resumeAutoSleep;
+int64_t sampledAt;
+struct Clock {
+    ClkrstSession session{};
+    bool open=false;
+    int khz=-1;
+
+    void start(PcvModuleId module) {
+        open=R_SUCCEEDED(clkrstOpenSession(&session,module,3));
+    }
+    void read() {
+        u32 hz=0;
+        khz=open && R_SUCCEEDED(clkrstGetClockRate(&session,&hz)) && hz ? int(hz/1000) : -1;
+    }
+    void stop() {
+        if (open) clkrstCloseSession(&session);
+        open=false;
+        khz=-1;
+    }
+} cpu,gpu,emc;
+#endif
+}
+
+void start() {
+    if (running) return;
+    running=true;
+    head=pending=0;
+    GLint bits=0;
+#ifdef __SWITCH__
+    if (glGetQueryiv && glGenQueries && glGetQueryObjectui64v && glGetQueryObjectiv &&
+        glBeginQuery && glEndQuery && glDeleteQueries)
+#endif
+        glGetQueryiv(GL_TIME_ELAPSED,GL_QUERY_COUNTER_BITS,&bits);
+    if (glGetError()==GL_NO_ERROR && bits>0) {
+        glGenQueries(capacity,queries);
+        timers=glGetError()==GL_NO_ERROR;
+    }
+#ifdef __SWITCH__
+    bool disabled=false;
+    resumeAutoSleep=R_SUCCEEDED(appletIsAutoSleepDisabled(&disabled)) && !disabled &&
+                    R_SUCCEEDED(appletSetAutoSleepDisabled(true));
+    sampledAt=0;
+    clockService=R_SUCCEEDED(clkrstInitialize());
+    if (clockService) {
+        cpu.start(PcvModuleId_CpuBus);
+        gpu.start(PcvModuleId_GPU);
+        emc.start(PcvModuleId_EMC);
+    }
+#endif
+}
+
+void poll() {
+    if (!running) return;
+    auto &f=trace::current;
+    int64_t start=drive_ns();
+    // Read at most one older result. Never ask for its value while unavailable.
+    // A full queue skips measurements instead of waiting for the hardware.
+    if (pending) {
+        GLint available=0;
+        glGetQueryObjectiv(queries[head],GL_QUERY_RESULT_AVAILABLE,&available);
+        if (available) {
+            GLuint64 ns=0;
+            glGetQueryObjectui64v(queries[head],GL_QUERY_RESULT,&ns);
+            if (ns>0 && ns<2147483647000ULL) {
+                f.gpuFrame=submitted[head];
+                f.gpuUs=trace::micros(int64_t(ns));
+            }
+            head=(head+1)%capacity;
+            --pending;
+        }
+    }
+#ifdef __SWITCH__
+    if (clockService) {
+        if (!sampledAt || start-sampledAt>=100000000) {
+            cpu.read();gpu.read();emc.read();
+            sampledAt=start;
+        }
+        f.cpuKHz=cpu.khz;f.gpuKHz=gpu.khz;f.emcKHz=emc.khz;
+        f.clockAgeMs=trace::micros(start-sampledAt)/1000;
+    }
+#endif
+    f.probeUs=trace::micros(drive_ns()-start);
+}
+
+void beginDraw() {
+    measuring=timers && pending<capacity;
+    if (!measuring) return;
+    const unsigned index=(head+pending)%capacity;
+    submitted[index]=int(trace::sequence());
+    glBeginQuery(GL_TIME_ELAPSED,queries[index]);
+}
+
+void endDraw() {
+    if (!measuring) return;
+    glEndQuery(GL_TIME_ELAPSED);
+    ++pending;
+    measuring=false;
+}
+
+void stop() {
+    if (!running) return;
+    if (timers) glDeleteQueries(capacity,queries);
+    timers=measuring=running=false;
+    head=pending=0;
+#ifdef __SWITCH__
+    if (clockService) {
+        cpu.stop();gpu.stop();emc.stop();
+        clkrstExit();
+        clockService=false;
+    }
+    if (resumeAutoSleep) appletSetAutoSleepDisabled(false);
+    resumeAutoSleep=false;
+#endif
+}
+}

@@ -127,10 +127,17 @@ static void snapshot(int id) {
     if (!CGImageDestinationFinalize(dst)) abort();
     CFRelease(dst); CFRelease(url); CGImageRelease(image); CGDataProviderRelease(data); CGColorSpaceRelease(cs);
 }
+void snapshotComparison() {
+    // Only the fixed-step host regression reaches this before the HUD.
+    const int lapFrame=(frame-1)%2271;
+    if (frame<=2271*4 && lapFrame%200==100)
+        snapshot(10000+frame);
+}
 void present() {
     if (auto err=glGetError()) {fprintf(stderr,"GL error %x at %d\n",err,frame);abort();}
     if (frame==1 || frame==3 || frame==5 || frame==60 || frame==150 || frame==350 || frame==800 || frame==1500 || frame==2300)
         snapshot(frame);
+    if (frame==2271*6+1) snapshot(frame);
 }
 bool beforeStart() { return true; }
 void loadingPresent() {}

@@ -1,4 +1,5 @@
 #include "lab.h"
+#include "version.h"
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
@@ -16,10 +17,11 @@ extern char **__system_argv;
 #endif
 
 void Bench::process(const trace::Frame &f) {
-    if (!active() || f.pass!=pass || f.mode!=2 || f.lap<=0) return;
+    if (!active() || advance || f.pass!=pass || f.mode!=2 || f.lap<=0) return;
     auto &s=samples[pass-1];
     ++s.frames;
     s.total+=f.elapsed;
+    s.triangleTotal+=f.tris;
     s.peak=std::max(s.peak,f.elapsed);
 }
 
@@ -28,6 +30,7 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
+    f.variant=candidate();
     if (f.lap>=(capturePair()?53300:24000) && !marked) {
         marked=true;
         trace::mark();
@@ -94,6 +97,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-save")) return Capture;
     if (arg && !strcmp(arg,"sg-preview")) return Preview;
     if (arg && !strcmp(arg,"sg-suite")) return Suite;
+    if (arg && !strcmp(arg,"sg-profile")) return Profile;
     return Off;
 }
 }
@@ -124,7 +128,7 @@ int openSession() {
     int flags=fcntl(fd,F_GETFL,0);
     if (flags<0 || fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0) {disconnect();return test;}
     char hello[64];
-    int n=snprintf(hello,sizeof hello,"SimGT-NX/022 %d\n",test);
+    int n=snprintf(hello,sizeof hello,"SimGT-NX/" SIMGT_NX_VERSION " %d\n",test);
     append(hello,size_t(n));append(trace::header,strlen(trace::header));pump();
     return test;
 }

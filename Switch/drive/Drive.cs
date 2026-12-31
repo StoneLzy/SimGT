@@ -30,7 +30,8 @@ internal static unsafe class Drive
 #if SWITCH_NX
         const bool test = false;
 #else
-        bool test = Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
+        string replay = Environment.GetEnvironmentVariable("NX_REPLAY");
+        bool test = replay != null || Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
 #endif
         int error = 0;
         try
@@ -41,6 +42,7 @@ internal static unsafe class Drive
             Session NewSession(bool demo) => new Session(road,Setup.Factory(id),new Assists(),
                 Discipline.Free,Sky.Day,1,3,demo:demo,entries:1);
 #if !SWITCH_NX
+            if (replay != null) return MotionTest.Replay(replay, NewSession);
             if (test) return MotionTest.Check(NewSession(true));
 #endif
             var run = NewSession(false);

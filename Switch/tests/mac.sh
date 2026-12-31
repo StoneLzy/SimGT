@@ -7,16 +7,20 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 dir="$PWD/.work/nx/mac"
 py=${NX_PYTHON:-.work/venv/bin/python}
 mkdir -p "$dir/include"
+dotnet build Switch/drive/Drive.csproj -c Release -p:NX=false -o "$dir"
+if [[ ${1:-} == --replay ]]; then
+    NX_REPLAY=${2:?supply frames.csv} exec dotnet "$dir/SimGTNX.dll"
+fi
 if [[ ! -f "$dir/include/glm/glm.hpp" ]]; then
     docker run --rm --network none --pull never --platform linux/arm64 -v "$dir/include:/sdk" \
         "$(cat "${NX_DEV_ROOT:-../Switch_Games_Devs}/scripts/image")" \
         cp -R /opt/devkitpro/portlibs/switch/include/glm /sdk/
 fi
 "$py" Switch/tools/pack.py "$dir/tsukuba.pack"
-dotnet build Switch/drive/Drive.csproj -c Release -p:NX=false -o "$dir"
 NX_MOTION_TEST=1 dotnet "$dir/SimGTNX.dll"
+NX_REPLAY=Switch/tests/save-0.2.2.csv dotnet "$dir/SimGTNX.dll"
 clang++ -std=c++17 -O2 -dynamiclib -Wall -I"$dir/include" -I/opt/homebrew/include -L/opt/homebrew/lib \
     -lzstd -framework OpenGL -framework CoreFoundation -framework CoreGraphics -framework ImageIO \
-    Switch/drive/{renderer,platform,audio,trace,lab}.cpp -o "$dir/libsimdrive.dylib"
+    Switch/drive/{renderer,platform,audio,trace,lab,probes}.cpp -o "$dir/libsimdrive.dylib"
 "$py" Switch/tests/smoke.py "$dir"
 "$py" Switch/tests/bench.py "$dir"

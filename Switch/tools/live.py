@@ -11,14 +11,17 @@ import struct
 import subprocess
 import sys
 import zlib
+from nxversion import SLOT, VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
-          "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us")
+          "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
+          "variant,setup_us,sky_us,track_us,car_us,resolve_us,hud_us,probe_us,gpu_frame,gpu_us,"
+          "cpu_khz,gpu_khz,emc_khz,clock_age_ms")
 PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 
 
@@ -56,7 +59,7 @@ def summary(rows):
 
 def read_stream(stream,folder,test):
     path=folder/"frames.csv"
-    header=f"SimGT-NX/022 {TESTS[test]}".encode()
+    header=f"SimGT-NX/{VERSION} {TESTS[test]}".encode()
     for _ in range(64):
         line=stream.readline(1024)
         if not line:
@@ -114,7 +117,7 @@ def read_stream(stream,folder,test):
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"suite":[1,2,3,4], "laps":[1,2], "save":[1,2], "preview":[1]}
+    expected={"profile":[1,2,3,4,5,6], "suite":[1,2,3,4], "laps":[1,2], "save":[1,2], "preview":[1]}
     if marks!=expected[test]:
         raise ValueError(f"Incomplete test. Markers received in passes {marks}")
     if test=="preview" and not pictures: raise ValueError("No preview frames received")
@@ -124,20 +127,20 @@ def read_stream(stream,folder,test):
 
 def run(address, test, rebuild=False, timeout=540):
     if rebuild:
-        subprocess.run([str(ROOT/"Switch/build.sh"),"Drive"],check=True,cwd=ROOT)
+        subprocess.run([str(ROOT/"Switch/build.sh"),"Drive-fast" if rebuild=="fast" else "Drive"],check=True,cwd=ROOT)
     subprocess.run([sys.executable,str(ROOT/"Switch/tools/check.py"),"Drive"],check=True)
     if not NX.is_file():raise FileNotFoundError(NX)
     folder=OUT/"live"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder.mkdir(parents=True)
     nro=OUT/"SimGT-NX-Drive.nro"
     (folder/"SHA256SUMS").write_text(f"{hashlib.sha256(nro.read_bytes()).hexdigest()}  {nro.name}\n")
-    name="SimGT-NX-Drive-022"
+    name=SLOT
     cmd=[str(NX),"-a",address,"-s","-p",f"{name}/{name}.nro",str(nro),"sg-"+test]
-    print(f"Sending 0.2.2 with nxlink, {test}. Results in {folder}",flush=True)
+    print(f"Sending {VERSION} with nxlink, {test}. Results in {folder}",flush=True)
     def expired(*_):
         raise TimeoutError("Timed out waiting for nxlink")
     old=signal.signal(signal.SIGALRM,expired)
-    signal.alarm(timeout)
+    signal.alarm(max(660,timeout) if test=="profile" else timeout)
     try:
         with subprocess.Popen(cmd,stdout=subprocess.PIPE) as proc:
             try:
@@ -151,8 +154,10 @@ def run(address, test, rebuild=False, timeout=540):
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
-    report=subprocess.check_output([sys.executable,str(ROOT/"Switch/tools/trace.py"),str(log),
-                                    "--summary",str(folder/"summary.csv")],text=True)
+    analysis=[sys.executable,str(ROOT/"Switch/tools/trace.py"),str(log),"--summary",str(folder/"summary.csv")]
+    if test=="profile":
+        analysis.extend(["--perfetto",str(folder/"timeline.json")])
+    report=subprocess.check_output(analysis,text=True)
     (folder/"report.txt").write_text(report)
     print(report,end="")
 
@@ -161,8 +166,10 @@ if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("ip",type=private,help="Sphaira IPv4. Only the supplied device is addressed.")
     cli.add_argument("--test",choices=TESTS,default="laps",
-                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures.")
-    cli.add_argument("--build",action="store_true",help="rebuild before sending")
+                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request.")
+    builds=cli.add_mutually_exclusive_group()
+    builds.add_argument("--build",action="store_const",const="full",help="full build before sending")
+    builds.add_argument("--fast",dest="build",action="store_const",const="fast",help="reuse verified assets and AOT if unchanged")
     args=cli.parse_args()
     try:
         run(args.ip,args.test,args.build)

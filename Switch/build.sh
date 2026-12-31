@@ -3,7 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=${1:-all}
-case $target in all|M0|M1|Drive|host) ;; *) echo 'Usage: Switch/build.sh [M0|M1|Drive|host|all]' >&2; exit 2;; esac
+fast=0
+case $target in
+    Drive-fast) target=Drive; fast=1 ;;
+    all|M0|M1|Drive|host) ;;
+    *) echo 'Usage: Switch/build.sh [M0|M1|Drive|Drive-fast|host|all]' >&2; exit 2 ;;
+esac
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
 sdk=/Applications/Unity/Hub/Editor/6000.6.0f1/Unity.app/Contents/Resources/Scripting/DotNetSdk
 if [[ -x $sdk/dotnet ]]; then export PATH="$sdk:$PATH"; fi
@@ -31,17 +36,37 @@ for app in M1 Drive; do
     # Isolate old DLLs and objects, including anything removed by the linker.
     work=$(mktemp -d "$cache/build.XXXXXX")
     project=Switch/m1/Physics.csproj
-    if [[ $app == Drive ]]; then
-        project=Switch/drive/Drive.csproj
-        "${NX_PYTHON:-.work/venv/bin/python}" Switch/tools/pack.py "$work/tsukuba.pack"
-    fi
+    if [[ $app == Drive ]]; then project=Switch/drive/Drive.csproj; fi
     dotnet build "$project" -c Release -p:NX=true -o "$work/managed"
-    bash Switch/tools/trim.sh "$work"
     cp "$out/icon.jpg" "$work/"
     managed=("${container[@]}" -v "$cache/sdk:/sdk:ro" -v "$work:/work")
-    "${managed[@]}" --platform linux/amd64 "$image" bash /src/tools/aot.sh
+    reused=0
+    if [[ $app == Drive ]]; then
+        py=${NX_PYTHON:-.work/venv/bin/python}
+        "$py" Switch/tools/reuse.py "$work/managed/SimGTNX.dll" "$image" > "$work/inputs.sha256"
+        if [[ $fast == 1 && -f $out/drive-work.txt ]]; then
+            prior=$(cat "$out/drive-work.txt")
+            if [[ $prior == "$cache"/build.* && -f $prior/reuse.sha256 ]] &&
+               cmp -s "$prior/inputs.sha256" "$work/inputs.sha256" &&
+               (cd "$prior" && shasum -a 256 -c -s reuse.sha256); then
+                echo "Reusing verified Drive pack and AOT objects"
+                mkdir "$work/output"
+                cp "$prior"/output/*.dll{,.o} "$work/output/"
+                cp "$prior"/{mono_aot.log,tsukuba.pack} "$work/"
+                reused=1
+            fi
+        fi
+        if [[ $reused == 0 ]]; then "$py" Switch/tools/pack.py "$work/tsukuba.pack"; fi
+    fi
+    if [[ $reused == 0 ]]; then
+        bash Switch/tools/trim.sh "$work"
+        "${managed[@]}" --platform linux/amd64 "$image" bash /src/tools/aot.sh
+    fi
     "${managed[@]}" --platform linux/arm64 -v "$cache/mono-nx:/mono:ro" "$image" bash /src/tools/link.sh "$app"
     NX_WORK="$work" NX_OUT="$work/native/aot" python3 Switch/tools/check.py "$app"
+    if [[ $app == Drive ]]; then
+        (cd "$work" && shasum -a 256 inputs.sha256 tsukuba.pack mono_aot.log output/*.dll{,.o} > reuse.sha256)
+    fi
     cp "$work/native/aot/SimGT-NX-$app."{elf,nro} "$out/"
     cp "$work/mono_aot.log" "$out/$app-aot.log"
     printf '%s\n' "$work" > "$out/$(echo "$app" | tr A-Z a-z)-work.txt"

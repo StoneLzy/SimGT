@@ -13,7 +13,7 @@
 
 1. 若正在用 Hekate 的 USB 大容量存储，先在访达推出 SD 卷，等卷消失、主机结束 USB 存储，再按平时的方式进入系统。不要在 eMMC 分区里找程序。[Apple 推出设备说明](https://support.apple.com/guide/mac-help/connect-storage-devices-mac-mchl027f1d66/mac)
 2. 按住右肩键 **R** 打开一款已安装、可正常启动的游戏。选择用户期间保持按住，看到 Sphaira 即可松开。Atmosphère 默认用 R 选择应用接管。相册入口通常给小程序内存，驾驶版要求完整应用。若整合包改了快捷键，以 M0 的 `APPLICATION` 为准。[Atmosphère 配置](https://github.com/Atmosphere-NX/Atmosphere/blob/master/config_templates/override_config.ini)
-3. 联机调试时停在自制软件列表。手动启动选 **SimGT NX - Tsukuba 0.2.2**。SD 卡路径为 `switch/SimGT-NX-Drive-022/SimGT-NX-Drive-022.nro`。旧版 0.2.1 和 0.2.0 保留在原目录。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
+3. 联机调试时停在自制软件列表。本次已在主机实测 **SimGT NX - Tsukuba 0.2.2**，路径为 `switch/SimGT-NX-Drive-022/SimGT-NX-Drive-022.nro`。分支新构建为 **0.2.3**，首次发送后手动启动选它，路径为 `switch/SimGT-NX-Drive-023/SimGT-NX-Drive-023.nro`。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
 4. 运行时和 ICU 初始化期间可能短暂黑屏，之后显示加载进度。正常进入车库可以按 Y 看示范，按 A 自驾。按 + 退出，Mono 版可能直接回 HOME。普通启动无需网络。只有使用 NXlink 传入测试参数时，程序才尝试连接发起测试的 Mac。相册和 Sphaira 自己可能记录截图和启动历史。
 
 | 场景 | 控制 |
@@ -32,13 +32,15 @@
 
 1. Switch 和 Mac 接入同一可信局域网，保持供电和唤醒。Sphaira 按 **Y → 网络 → NXlink** 开启，按 B 回到自制软件列表。上方 Wi-Fi 或以太网右侧显示 IP。隐藏时用 **Y → 主题 → 显示 IP 地址**。确认没有“小程序模式”提示。无需开启 MTP、FTP、USB 安装或后台传输，也不用 HDMI。[Sphaira 文档](https://github.com/NaGaa95/sphaira#building-from-source) · [菜单实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/ui/menus/menu_base.cpp)
 2. 下面命令使用相邻开发环境提供的 [nxlink](https://github.com/switchbrew/switch-tools/blob/master/src/nxlink.c)。将示例地址换为主机**当前**的 IPv4。只定向发送到指定地址。首次创建该版本的目录，再次运行会替换同版本 NRO。不要在公共网络启用，结束后可以在 Sphaira 关闭 NXlink。
-3. 主机会自行加载并显示 LIVE，Mac 端逐秒更新。跑完后停在 TEST COMPLETE。手动 + 退出一般回到 HOME。下一次更换 NRO 再按住 R 打开游戏回 Sphaira。保留 mono-nx 的退出配置，同一进程再次初始化 Mono 存在崩溃风险。[上游配置](https://github.com/exelix11/mono-nx/blob/rel-3/native/aot/romfs/aot_config.ini)
+3. 每条命令对应一次启动。主机会自行加载并显示 LIVE，Mac 端逐秒更新。跑完后停在 TEST COMPLETE。手动 + 退出一般回到 HOME。下一次更换 NRO 再按住 R 打开游戏回 Sphaira。保留 mono-nx 的退出配置，同一进程再次初始化 Mono 存在崩溃风险。[上游配置](https://github.com/exelix11/mono-nx/blob/rel-3/native/aot/romfs/aot_config.ini)
 
 ```sh
 # 默认只做分辨率对照。可加 --build 先完整重建
 caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --test laps
 # 一次启动跑四圈，第四圈会请求保存一个系统视频
 caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --test suite
+# 下一轮推荐。检查能否复用构建输入，跑六圈，最后请求一次系统录像
+caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --fast --test profile
 ```
 
 | --test | 顺序 | 系统录像 |
@@ -46,17 +48,25 @@ caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --test suite
 | laps | 540p、720p 各一圈，在圈表 24 秒打标 | 不请求 |
 | save | 540p 对照、540p 保存，在圈表 53.3 秒打标 | 最后一圈请求一次 |
 | suite | 先 laps 后 save，全程同一 AI、跟车镜头和车辆 | 最后一圈请求一次 |
+| profile | A 540p、B 540p、B 720p、A 720p、B 540p 对照、B 540p 保存。约 8 分钟 | 最后一圈请求一次 |
 | preview | 540p 一圈，单独回传 320×180 小图，最多每秒四张，更新 latest.png | 不请求，读回影响计时 |
 
-普通计时没有像素读回，[程序](drive/lab.cpp)用 [libnx 回连](https://github.com/switchbrew/libnx/blob/master/nx/source/runtime/nxlink_stdio.c)发 CSV。Mac 在 Builds/NX/live/时间戳/ 保存 frames.csv、summary.csv 和 report.txt。若回传失败显示 LOCAL，不用马上退出。跑完后程序自动尝试在 SD 的 `config/SimGT-NX/nx022-*.csv` 新建备份，LOG FAILED 时按 + 重试。预分配缓冲保留最近 24,576 帧。未完成时 Mac 已收到的记录仍可读。不要在同一次测试里改变底座状态或进入 HOME。
+profile 的 A 为旧绘制路径，B 细分可见范围并最后画天空。正常驾驶仍使用 A。结果页的 K TRIS 是计时范围内每帧平均的千三角形数。主机显示实测帧率和最长帧时，Mac 离屏测试留空。profile 仅在跑圈期间通过应用接口尝试防止自动休眠，完成、按 B 或正常退出时恢复，保留手动休眠。只查询时钟，未修改频率。[libnx 应用接口](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)
+
+普通计时没有像素读回，[程序](drive/lab.cpp)用 [libnx 回连](https://github.com/switchbrew/libnx/blob/master/nx/source/runtime/nxlink_stdio.c)发 CSV。Mac 在 Builds/NX/live/时间戳/ 保存 frames.csv、summary.csv 和 report.txt。若回传失败显示 LOCAL，不用马上退出。跑完后程序自动尝试在 SD 的 `config/SimGT-NX/nx0.2.3-*.csv` 新建备份（旧版为 nx022-*.csv），LOG FAILED 时按 + 重试。0.2.3 预分配缓冲保留最近 32,768 帧。未完成时 Mac 已收到的记录仍可读。不要在同一次测试里改变底座状态或进入 HOME。
 
 录屏实验通过 [libnx 的系统请求](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)模拟长按截图键。capture_rc 为 0 表示请求受理，−1 表示没有请求，−2 表示 Mac 测试。保存结果以系统相册为准。若主机提示 UNAVAILABLE，可在提示出现后手动长按，并在实验记录中注明。系统录像通常覆盖按下前最多 30 秒，帧日志能覆盖保存过程。[任天堂说明](https://en-americas-support.nintendo.com/app/answers/detail/a_id/27540/~/how-to-capture-and-edit-gameplay-video-on-nintendo-switch)
 
-分析工具兼容 0.2.1 的手动标记。帧窗口按起始时间分组。整圈从圈表首次大于零开始，到计时重置之前结束。只报同机位、同分辨率、同模式的完整圈。thread 是当前线程运行时间，与墙钟阶段重叠。draw 和 swap 都可能包含等待。使用 [Perfetto](https://perfetto.dev/docs/getting-started/other-formats) 打开下列命令生成的本地 JSON，按 MARK 搜索或查看计数器。不会上传测试数据。
+分析工具兼容 0.2.1 的手动标记。帧窗口按起始时间分组。整圈从圈表首次大于零开始，到计时重置之前结束。只报同机位、同分辨率、同模式的完整圈。thread 是当前线程运行时间，与墙钟阶段重叠。draw 和 swap 都可能包含等待。使用 [Perfetto](https://perfetto.dev/docs/getting-started/other-formats) 打开下列命令生成的本地 JSON，按 MARK 搜索或查看计数器。profile 自动生成 timeline.json。转换和以下命令均在本地运行。
+
 
 ```sh
 csv=Builds/NX/live/20261231-124324-867002/frames.csv   # 示例，替换为本轮路径
 python3 Switch/tools/trace.py "$csv" --summary summary.csv --perfetto timeline.json
+# 安装了 Perfetto Trace Processor 的情况下，找最长的连续卡顿
+trace_processor_shell query -f Switch/tests/stalls.sql timeline.json
+# 只在 Mac 重放自动 AI 的物理步数，复核里程和圈表。无须启动图形或连接主机
+Switch/tests/mac.sh --replay "$csv"
 ```
 
 ## 第一轮驾驶版实测
@@ -81,9 +91,12 @@ Switch/build.sh host
 Switch/build.sh M0
 Switch/build.sh M1
 Switch/build.sh Drive
+Switch/build.sh Drive-fast    # 可选，复用上次成功构建的资源和静态模块
 python3 Switch/tools/check.py M0 M1 Drive
 Switch/tests/mac.sh
 ```
+
+Drive-fast 总会重建托管程序集并校验结果。程序集、资源、打包与裁剪脚本、SDK、镜像、Python 库版本和缓存产物都符合预期才复用 AOT 和赛道包。之后在新目录编译原生代码并校验最终 NRO。未命中回退完整构建。live.py --fast 与 --build 分别调用快速和完整构建，不加选项直接验证并发送现有文件。
 
 host 跑 M1 的 .NET 对照。构建先使用 ILLink 对接 mono-nx 的 .NET 9 运行库，再生成 ARM64 静态模块。上游链接器会报告 IL2026 和 IL2100 等裁剪警告。每次改用新运行库或引入反射、动态加载、P/Invoke 时须重做实机测试。图形版从三份筑波物理资源和自定义模型格式构建，无须 Unity Player。Docker 编译阶段禁网且不挂载 SD 卡。中间文件在 .work/nx，产物和工作目录指针在 Builds/NX。AOT 每次重新生成 ID，保留同一轮的 ELF 与 NRO 用于地址解析。
 
@@ -102,4 +115,4 @@ Switch/tools/symbolize.sh Builds/NX/SD-0.2.0/SimGT-NX-Drive.elf 0xb7c0
 
 ## 回归与状态
 
-[Mac 离屏测试](tests/mac.sh) 使用相同的 C# 物理、C++ 绘制代码和 GLSL，经 CGL 生成帧。用固定 1/30 秒的模拟间隔检查完整示范圈、两档分辨率、三视角、手动输入、暂停、复位、标记导出和异常资源包。另测六组渲染节奏下的跟车稳定性。输出在 .work/nx/mac。固定步长的 30 FPS 标记只描述测试输入。M0/M1 已实测，驾驶版 0.2.0 收到 AI 和手动两段实机视频。0.2.1 用同机视频复核了发夹弯。0.2.2 用 NXlink 在掌机模式自动跑完四圈。见[分辨率与保存实测](BASELINES.md#022-掌机自动测试)。
+[Mac 离屏测试](tests/mac.sh) 使用相同的 C# 物理、C++ 绘制代码和 GLSL，经 CGL 生成帧。用固定 1/30 秒的模拟间隔检查完整示范圈、两档分辨率、三视角、手动输入、暂停、复位、标记导出和异常资源包。另测六组渲染节奏下的跟车稳定性。输出在 .work/nx/mac。固定步长的 30 FPS 标记只描述测试输入。M0/M1 已实测，驾驶版 0.2.0 收到 AI 和手动两段实机视频。0.2.1 用同机视频复核了发夹弯。0.2.2 用 NXlink 在掌机模式自动跑完四圈。见[分辨率与保存实测](BASELINES.md#022-掌机自动测试)。0.2.3 已完成 Mac 对照、回传和构建检查，详见[六圈对照](BASELINES.md#023-六圈对照)，待实机。

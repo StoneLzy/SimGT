@@ -26,6 +26,9 @@ struct Input {
 bool startDisplay();
 bool poll(Input &input);
 void present();
+#ifndef __SWITCH__
+void snapshotComparison();
+#endif
 void shutdownDisplay();
 void reportFailure(const char *msg);
 bool beforeStart();

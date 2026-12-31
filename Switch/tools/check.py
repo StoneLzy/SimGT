@@ -4,6 +4,7 @@ import os
 import hashlib
 import struct
 import sys
+from nxversion import VERSION
 
 root = Path(__file__).resolve().parents[2]
 out = Path(os.environ.get("NX_OUT", root / "Builds/NX"))
@@ -45,9 +46,10 @@ def check_managed(romfs, mid):
     if mid == "Drive":
         required.extend(["Drive_Main", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
                          "nxlinkConnectToHost", "appletRequestFlushGamePlayingMovieForDebug",
+                         "clkrstGetClockRate", "glad_glGetQueryObjectui64v",
                          "FrameSampler_Capture", "FrameSampler_Sample", "ChaseResponse_Offset",
                          "glad_glDrawElementsBaseVertex", "ZSTD_decompressDCtx"])
-        check(files["tsukuba.pack"].startswith(b"NXTC"), "missing circuit")
+        check(files["tsukuba.pack"].startswith(b"NXTC"+struct.pack("<I",2)), "unexpected circuit version")
         check(b"force_full_application = true" in files["aot_config.ini"], "launch mode")
     else:
         required.extend(["nx_poll", "nx_ticks", "nx_frequency", "nx_result", "nx_error", "Physics_Main"])
@@ -74,9 +76,9 @@ def verify(mid):
     check(icon.startswith(b"\xff\xd8") and icon == (out / "icon.jpg").read_bytes(), "icon")
     nacp = region(nro, end + no, nl)
     title = nacp[:512].split(b"\0")[0].decode()
-    expected = "SimGT NX - Tsukuba 0.2.2" if mid == "Drive" else "SimGT NX " + mid
-    version = b"0.2.2" if mid == "Drive" else b"0.1.1"
-    check(title.startswith(expected) and nacp[0x3060:0x3066] == version + bytes(1), "metadata")
+    expected = f"SimGT NX - Tsukuba {VERSION}" if mid == "Drive" else "SimGT NX " + mid
+    version = VERSION.encode() if mid == "Drive" else b"0.1.1"
+    check(title.startswith(expected) and nacp[0x3060:0x3070].split(b"\0")[0] == version, "metadata")
     if mid in ("M1","Drive"):
         check_managed(region(nro, end + ro, rl), mid)
     else:

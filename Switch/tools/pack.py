@@ -17,6 +17,7 @@ CAR = dict(Paint=20, Factory=20, Glass=21, Mirror=21, SideMirror=21, Metal=22,
            Carbon=26, Indicator=27, Number=28)
 MAPS = ["asphalt_track.jpg", "grass_ground.jpg", "sandy_gravel.jpg", "asphalt_pit_lane.jpg",
         "Grove.png", "Spectators.png", "CanopyGrove.png"]
+CHUNK_TRIANGLES = 512
 
 
 def groups(parts, car=False):
@@ -131,7 +132,7 @@ def pack(target):
     compressor=zstd.ZstdCompressor(level=4,write_checksum=True)
     sizes=collections.Counter()
     with open(target,"wb") as f:
-        f.write(b"NXTC"+struct.pack("<IIII",1,0,0,0))
+        f.write(b"NXTC"+struct.pack("<IIII",2,0,0,0))
         total=count=0
         def block(t,id,data):
             nonlocal total,count
@@ -159,7 +160,15 @@ def pack(target):
             for key,v,idx in groups(parts,car):
                 lo,hi=v["xyz"].min(0),v["xyz"].max(0)
                 info=struct.pack("<2I6f",len(v),idx.size,*lo,*hi)
-                block(5,key,info+v.tobytes()+idx.tobytes())
+                # The optional test path can skip consecutive ranges of the same
+                # indices without changing the draw order or the GPU buffers.
+                bounds = b""
+                if not car:
+                    xyz = v["xyz"][idx.ravel()]
+                    starts = np.arange(0, len(xyz), 3*CHUNK_TRIANGLES)
+                    bounds = np.hstack((np.minimum.reduceat(xyz,starts,axis=0),
+                                        np.maximum.reduceat(xyz,starts,axis=0))).astype("<f4").tobytes()
+                block(5,key,info+v.tobytes()+idx.tobytes()+bounds)
                 gpu_bytes += v.nbytes + (idx.nbytes+23)//24*24
                 sections+=1
                 vcount+=len(v)

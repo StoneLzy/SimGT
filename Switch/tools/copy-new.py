@@ -7,6 +7,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 import sys
+from nxversion import SLOT
 
 parser = argparse.ArgumentParser()
 parser.add_argument("volume", type=Path)
@@ -24,7 +25,7 @@ subprocess.run([sys.executable, str(root/"Switch/tools/check.py"), args.target],
 name = "SimGT-NX-" + args.target
 src = root / "Builds/NX" / (name + ".nro")
 if args.target == "Drive":
-    name += "-022"
+    name = SLOT
 folder = sd / "switch" / name
 temp = folder / (name + ".partial")
 final = folder / (name + ".nro")

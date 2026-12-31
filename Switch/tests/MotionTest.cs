@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using SimGT;
 using static System.MathF;
 
@@ -7,6 +8,55 @@ using static System.MathF;
 // in boom lag between adjacent images, in degrees, for several cadences.
 internal static unsafe class MotionTest
 {
+    // Replay the AI using the actual fixed-step counts. No video, GL or
+    // console required. An exported window can start partway around the lap.
+    internal static int Replay(string path, Func<bool,Session> factory)
+    {
+        using var input = new StreamReader(path);
+        var header = input.ReadLine().Split(',');
+        int Col(string key) => Array.IndexOf(header,key);
+        int test = Col("scenario"), pass = Col("pass"), frame = Col("frame"), steps = Col("steps");
+        int sim = Col("simulation_ms"), lap = Col("lap_ms"), station = Col("station_dm");
+        int previousPass = -1, previousFrame = -1, frames = 0, runs = 0, maxLap = 0, maxStation = 0;
+        var command = new Command {analog=true};
+        Session run = null;
+        var sampler = new FrameSampler();
+        float* pose = stackalloc float[FrameSampler.Count];
+        while (input.ReadLine() is string line)
+        {
+            var fields = line.Split(',');
+            int Value(int index) => int.Parse(fields[index], System.Globalization.CultureInfo.InvariantCulture);
+            int n = Value(steps), current = Value(pass), index = Value(frame);
+            if (current <= 0 || n < 0 || n > 29 || (test >= 0 && Value(test) <= 0))
+                throw new InvalidDataException("Expected an automated AI trace");
+            if (current != previousPass)
+            {
+                runs++;
+                run = factory(true);
+                sampler.Capture(run.player,true);
+                previousPass = current;
+                n = (int)Round(Value(sim)*.24f);
+                if (n < 0 || n > 240*120) throw new InvalidDataException("Invalid first lap time");
+            }
+            else if (index != previousFrame + 1)
+                throw new InvalidDataException($"Frame gap before {index}");
+            previousFrame = index;
+            for (int j=0; j<n; j++)
+            {
+                run.StepOnce(command);
+                sampler.Capture(run.player);
+            }
+            sampler.Sample(pose,0);
+            if (Abs((int)(run.time*1000)-Value(sim))>1)
+                throw new InvalidDataException($"Inconsistent simulation time at frame {index}");
+            maxStation = Math.Max(maxStation, Math.Abs((int)(pose[26]*10)-Value(station)));
+            maxLap = Math.Max(maxLap, Math.Abs((int)(pose[11]*1000)-Value(lap)));
+            frames++;
+        }
+        Console.WriteLine($"AI replay: {frames} frames, {runs} runs, max difference {maxStation} dm / {maxLap} ms.");
+        return frames>0 && maxStation<=1 && maxLap<=1 ? 0 : 1;
+    }
+
     internal static int Check(Session run)
     {
         const int count = 6700;

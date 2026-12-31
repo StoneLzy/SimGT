@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from PIL import Image, ImageStat
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tools"))
 import live
@@ -25,7 +26,8 @@ def check(case, disconnected=False):
         (folder/"tsukuba.pack").symlink_to(directory/"tsukuba.pack")
         parent, child = socket.socketpair()
         parent.settimeout(30)
-        expected = {"suite": [540, 720, 540, 540], "preview": [540],
+        expected = {"profile": [540, 540, 720, 720, 540, 540],
+                    "suite": [540, 720, 540, 540], "preview": [540],
                     "laps": [540, 720], "save": [540, 540]}[case]
         env = dict(os.environ, NX_LAB="sg-"+case, NX_LAB_FD=str(child.fileno()),
                    NX_FRAMES=str(2271*len(expected)+10))
@@ -48,8 +50,7 @@ def check(case, disconnected=False):
         backup, = (folder/"traces").glob("*.csv")
         if not disconnected:
             assert (folder/"frames.csv").read_bytes() == backup.read_bytes()
-        with backup.open() as f:
-            rows = [{k:int(v) for k,v in record.items()} for record in csv.DictReader(f)]
+        rows = trace.read_log(backup)
         marks = [r for r in rows if r["mark"]]
         assert len(rows) == 2271*len(expected)
         assert [m["height"] for m in marks] == expected
@@ -74,7 +75,7 @@ def check(case, disconnected=False):
             # Stopping mid-lap or changing mode must not yield a full-lap comparison.
             assert not any(m["window"] == "lap" for m in trace.measurements(rows[:2100]))
         for m in marks:
-            pair = case == "save" or (case == "suite" and m["pass"] > 2)
+            pair = case == "save" or (case in ("suite","profile") and m["pass"] > len(expected)-2)
             event_ms = 53300 if pair else 24000
             assert 0 <= m["lap_ms"]-event_ms < 34
             assert m["capture_rc"] == (-2 if pair and m is marks[-1] else -1)
@@ -83,10 +84,35 @@ def check(case, disconnected=False):
                 assert image.size == (320, 180) and min(ImageStat.Stat(image).stddev[:3]) > 10
         else:
             assert not (folder/"latest.png").exists()
+        if case == "profile":
+            assert [m["variant"] for m in marks] == [0,1,1,0,1,1]
+            assert all(r["cpu_khz"] == r["gpu_khz"] == r["emc_khz"] == -1 for r in rows)
+            assert all(sum(r[k+"_us"] for k in ("setup","sky","track","car","resolve","hud"))
+                       <= r["draw_us"] for r in rows)
+            assert all(r["gpu_frame"] == r["gpu_us"] == -1 or
+                       (0 <= r["gpu_frame"] < r["frame"] and r["gpu_us"] >= 0) for r in rows)
+            assert all(rows[r["gpu_frame"]]["gpu_elapsed_us"] == r["gpu_us"]
+                       for r in rows if r["gpu_frame"] >= 0)
+            assert sum(r["gpu_samples"] for r in laps) <= 2166*len(laps)
+            for a,b in [(0,1),(3,2)]:
+                ref = rows[2271*a:2271*(a+1)]
+                new = rows[2271*b:2271*(b+1)]
+                assert all(r["tail_mpx"] == n["tail_mpx"] and r["station_dm"] == n["station_dm"]
+                           for r,n in zip(ref,new))
+                before,after = (sum(r["tris"] for r in group) for group in (ref,new))
+                assert after < before
+                for frame in range(101, 2272, 200):
+                    def pixels(index):
+                        with Image.open(folder/f"nx-{10000+index*2271+frame}.png") as im:
+                            return np.asarray(im)
+                    assert np.array_equal(pixels(a), pixels(b)), (a,b,frame)
+                print(f"{ref[0]['height']}p, {before/2271:.0f} -> {after/2271:.0f} triangles/frame, "
+                      "11 scene pairs identical before HUD")
         print(f"{case} passed, {len(rows)} frames, {len(marks)} marks, " +
               ("offline fallback" if disconnected else "all streamed rows match the local backup"))
 
 
+check("profile")
 check("suite")
 check("preview")
 check("laps", disconnected=True)

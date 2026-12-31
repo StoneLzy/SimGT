@@ -169,3 +169,15 @@ AI 视频第 3.73–3.90 秒，外尾灯中点的横向位置在约 687 和 679 
 - 第四圈在请求后 0.916 至 2.451 秒连续 12 帧超过 40 ms，总长 1.535 秒，帧率 7.82 FPS。以相同相对时间筛选第三圈，52 帧约 33.20 FPS，最长 34.08 ms。两圈在标记后 10 到 15 秒均恢复到约 60 FPS。单次对照复现了录屏请求后的大幅掉帧。
 - 这 12 帧中，帧均 127.88 ms，绘制函数墙钟 124.10 ms，主线程运行 3.43 ms，仿真 2.26 ms，交换缓冲 0.15 ms，回传阶段 0.18 ms。8 帧越过 120 ms 的物理追赶上限。GC0 未增加。帧日志先放内存，比赛中没有调用项目的 SD 写日志逻辑。
 - 等待集中在绘制函数内。绘制函数可能等待驱动、GPU 或显示缓冲，尚未分辨。进程内存查询值全程为 3,261,488 KiB，不能说明瞬时带宽、SD 写速或实际工作集大小。下一轮先分段测量绘制提交，独立查询 GPU 时间和时钟。仅凭这些数据没有更换卡或修改系统频率的证据。
+
+### 0.2.3 六圈对照
+
+0.2.2 的 540p 多次出现 16.7 和 33.3 ms 交替，720p 有 127 个计时帧超过 40 ms，物理阶段均值约 1 ms。下一轮保持 240 Hz 物理、资产、相机、阴影、分辨率和跑圈路线可比。以下改动用于测试，尚无 0.2.3 的 Switch 成绩。
+
+- **A** 保留原有包围球裁剪和天空先画的顺序。**B** 把静态场景原有的索引按连续 512 个三角形分组，打包时计算各组包围盒。只跳过完全离开视锥的组，合并相邻可见范围，使用 [OpenGL 多范围绘制](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_draw_elements_base_vertex.txt)。HUD 中的 draws 统计实际索引范围数。B 把天空放到通过深度测试的背景区域，减少被挡住的像素着色。[NVIDIA 深度剔除建议](https://developer.nvidia.com/docs/drive/drive-os/7.2.5/public/drive-os-linux-sdk-ea/embedded-software-components/DRIVE_AGX_SoC/Graphics_Programming/OpenGL_ES_Programming_Tips/ShaderPrograms72.html) 这份通用建议不能证明在本机一定加速。A 和 B 同时改了两项，如果成绩有差异，还要拆开复测才能归因。
+- **六圈次序**为 540p A、540p B、720p B、720p A、540p B 对照、540p B 保存。同分辨率看计时帧、P99、超过 40 ms 的帧和最长连续卡顿。第五和第六圈在 53.3 秒对齐。结论限定于一次运行，不混合不同底座状态。若绘制提交量降低但帧时间未改善，保留 A，依据分段数据调整下一轮。
+- **计时**把 draw 拆成准备、天空、赛道、车辆、合成、HUD 六段墙钟。profile 另用 [GL_TIME_ELAPSED](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_timer_query.txt) 跨帧延迟读取绘制耗时。最多 16 个未返回查询，只取已经就绪的结果。原始 CSV 的 gpu_us 属于 gpu_frame 指向的较早帧，分析器先对齐再汇总。末尾未返回的查询或不支持计时的设备按缺测处理。GPU 时间不覆盖整个系统或呈现流程。
+- **频率**每隔至少 100 ms 尝试通过 [libnx clkrst](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/clkrst.h) 读取 [CPU Bus、GPU、EMC](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/pcv.h) 报告值，单位为 kHz。clock_age_ms 为距采样的时间，−1 代表无可用数据。probe_us 记录轮询本身的墙钟开销。频率不代表利用率或实际读写带宽。
+- **Mac 回归**使用同一路线和 30 Hz 固定输入，每圈含起步共 2,271 个循环。A、B 每帧平均提交约 658,557 和 510,885 个三角形，减少 22.4%。两档分辨率各抽 11 个时刻，在 HUD 之前比较 1280×720 输出，22 对均逐像素一致。两档下每帧的车尾投影和里程相同。资源包从 41,090,767 到 41,153,737 字节。[图像与回传测试](tests/bench.py)
+- **实机日志回放**把 0.2.2 的 14,279 行步数重新喂给 Mac 上的 AI 和车辆模型，比较整数圈表与里程，最大分别差 1 ms 和 1 dm。这只验证保存的采样值，无法重现实机的驱动等待或证明逐位一致。[回放实现](tests/MotionTest.cs)
+- **工具验证**用本机 nxlink 和回环接收端核对 NRO 全文、目标路径和 sg-profile 参数，再由 Mac 离屏程序接续运行，13,626 条回传数据与本地备份相同。用 Perfetto v60 重新读入 0.2.2 时间线，[连续卡顿查询](tests/stalls.sql) 找到从第 13,397 帧开始、持续 1.535 秒的 12 帧。模拟回传不验证 Switch 驱动、时钟服务权限或相册写入。

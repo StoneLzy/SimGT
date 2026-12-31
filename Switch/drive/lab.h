@@ -3,7 +3,7 @@
 
 // Only the launcher's nxlink peer can receive data. No command server on NX.
 namespace live {
-enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4 };
+enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4, Profile=5 };
 int openSession();
 bool connected();
 void record(unsigned sequence,const trace::Frame &frame);
@@ -19,17 +19,25 @@ struct Bench {
     int captureResult=-1;
     struct Summary {
         int frames=0, peak=0;
-        int64_t total=0;
+        int64_t total=0,triangleTotal=0;
         double fps() const {return total?frames*1e6/total:0;}
-    } samples[4];
+    } samples[6];
     bool active() const {return pass>0 && !done;}
-    int passes() const {return test==live::Preview?1:test==live::Suite?4:2;}
-    bool capturePair() const {return test==live::Capture || (test==live::Suite && pass>2);}
+    int passes() const {return test==live::Preview?1:test==live::Profile?6:test==live::Suite?4:2;}
+    bool capturePair() const {
+        return test==live::Capture || (test==live::Suite && pass>2) || (test==live::Profile && pass>4);
+    }
+    bool candidate() const {return test==live::Profile && pass!=1 && pass!=4;}
     int targetHeight() const {
+        if (test==live::Profile) return pass==3 || pass==4 ? 720 : 540;
         return test==live::Laps || test==live::Suite ? (pass==2?720:540) : resolution;
     }
     const char *label(int n) const {
         if (test==live::Preview) return "PREVIEW";
+        if (test==live::Profile) {
+            static const char *stages[]={"540p A","540p B","720p B","720p A","CONTROL B","SAVE B"};
+            return stages[n-1];
+        }
         if (test==live::Capture || n>2) return n==passes()?"VIDEO SAVE":"CONTROL";
         return n==1?"540p":"720p";
     }

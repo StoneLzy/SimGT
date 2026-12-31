@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "trace.h"
+#include "version.h"
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -13,9 +14,9 @@
 namespace trace {
 // Store the last few minutes in RAM. Never open a file during the drive.
 // Export after an explicit benchmark or on + exit after a manual marker.
-constexpr unsigned capacity=24576;
+constexpr unsigned capacity=32768;
 static Frame ring[capacity];
-static_assert(sizeof(ring)<=3072*1024);
+static_assert(sizeof(ring)<=6*1024*1024);
 static unsigned count;
 static int64_t lastCPU=-1, lastMark;
 static int usedKiB=-1;
@@ -46,6 +47,8 @@ int64_t begin() {
     current.movie=-1;
     current.tailX=-1;
     current.dock=-1;
+    current.gpuFrame=current.gpuUs=-1;
+    current.cpuKHz=current.gpuKHz=current.emcKHz=current.clockAgeMs=-1;
 #ifdef __SWITCH__
     current.dock=appletGetOperationMode()==AppletOperationMode_Console;
     static int64_t memoryNext;
@@ -59,6 +62,8 @@ int64_t begin() {
     return now;
 }
 
+unsigned sequence() {return count;}
+
 const Frame *previous(unsigned &sequence) {
     if (!count) return nullptr;
     sequence=count-1;
@@ -71,13 +76,19 @@ void mark() {
 }
 float sinceMark() {return (current.start-lastMark)*1e-9f;}
 
-const char header[]="frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us\n";
+const char header[]="frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
+    "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,docked,"
+    "capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,variant,setup_us,sky_us,track_us,car_us,"
+    "resolve_us,hud_us,probe_us,gpu_frame,gpu_us,cpu_khz,gpu_khz,emc_khz,clock_age_ms\n";
 
 int format(char *out,size_t bytes,unsigned i,const Frame &r) {
-    return snprintf(out,bytes,"%u,%lld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+    return snprintf(out,bytes,"%u,%lld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+        ",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
         i,(long long)(r.start/1000),r.elapsed,r.cpu,r.input,r.sim,r.draw,r.audio,r.swap,r.steps,
         r.mode,r.view,r.height,r.lap,r.meters,r.calls,r.tris,r.mark,r.message,r.gc,r.usedKiB,
-        r.scenario,r.pass,r.dock,r.movie,r.movieUs,r.tailX,r.clockMs,r.streamUs);
+        r.scenario,r.pass,r.dock,r.movie,r.movieUs,r.tailX,r.clockMs,r.streamUs,
+        r.variant,r.setupUs,r.skyUs,r.trackUs,r.carUs,r.resolveUs,r.hudUs,
+        r.probeUs,r.gpuFrame,r.gpuUs,r.cpuKHz,r.gpuKHz,r.emcKHz,r.clockAgeMs);
 }
 
 bool save() {
@@ -89,7 +100,7 @@ bool save() {
 #endif
     if (mkdir(folder,0755)<0 && errno!=EEXIST) return false;
     char path[160];
-    snprintf(path,sizeof path,"%s/nx022-%lld.csv",folder,(long long)(drive_ns()/1000));
+    snprintf(path,sizeof path,"%s/nx" SIMGT_NX_VERSION "-%lld.csv",folder,(long long)(drive_ns()/1000));
     int fd=open(path,O_WRONLY|O_CREAT|O_EXCL,0644);
     if (fd<0) return false;
     FILE *out=fdopen(fd,"w");

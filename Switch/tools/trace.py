@@ -8,6 +8,8 @@ from pathlib import Path
 from statistics import mean
 
 STAGES = ("thread", "input", "sim", "draw", "audio", "swap", "stream", "capture")
+DRAW_STAGES = ("setup", "sky", "track", "car", "resolve", "hud")
+CLOCKS = ("cpu_khz", "gpu_khz", "emc_khz")
 WINDOWS = ((-5, 0), (0, 2), (2, 5), (5, 10), (10, 15))
 
 
@@ -26,6 +28,19 @@ def read_log(path):
             rows.append(row)
     if not rows:
         raise ValueError("empty trace")
+    # GL timer results arrive a few frames late. Attach each measurement to
+    # the frame that submitted it, including results across pass transitions.
+    for row in rows:
+        origin = row.get("gpu_frame", -1)
+        if origin < 0:
+            continue
+        if origin >= row["frame"] or row["gpu_us"] < 0:
+            raise ValueError(f"invalid GPU sample at frame {row['frame']}")
+        if origin >= rows[0]["frame"]:
+            submitted = rows[origin - rows[0]["frame"]]
+            if "gpu_elapsed_us" in submitted:
+                raise ValueError(f"duplicate GPU sample for frame {origin}")
+            submitted["gpu_elapsed_us"] = row["gpu_us"]
     return rows
 
 
@@ -37,7 +52,7 @@ def surrounding(rows, index):
     # Stop at a mode change, a new marker, session restart, or camera /
     # resolution switch. Never borrow frames from an adjacent run.
     mark = rows[index]
-    config = ("mode", "view", "height", "docked", "pass", "scenario")
+    config = ("mode", "view", "height", "docked", "pass", "scenario", "variant")
     def same(row):
         return not row["mark"] and all(row.get(k) == mark.get(k) for k in config)
 
@@ -61,6 +76,19 @@ def statistics(sample):
     for stage in STAGES:
         values = [r.get(stage+"_us", -1) for r in sample]
         result[stage+"_ms"] = round(mean(values)/1000, 4) if min(values) >= 0 else None
+    if "variant" in sample[0]:
+        result["variant"] = sample[0]["variant"]
+        result["mean_tris"] = round(mean(r["tris"] for r in sample))
+        for stage in (*DRAW_STAGES, "probe"):
+            result[stage+"_ms"] = (round(mean(r[stage+"_us"] for r in sample)/1000, 4)
+                                  if sample[0]["scenario"] else None)
+        gpu = [r["gpu_elapsed_us"] for r in sample if "gpu_elapsed_us" in r]
+        result["gpu_samples"] = len(gpu)
+        result["gpu_elapsed_ms"] = round(mean(gpu)/1000, 4) if gpu else None
+        for field in CLOCKS:
+            readings = [r[field] for r in sample if r[field] > 0]
+            result["min_"+field] = min(readings, default=None)
+            result["max_"+field] = max(readings, default=None)
     return result
 
 
@@ -119,8 +147,9 @@ def write_perfetto(rows, path):
             if row["mark"] or row["applet"]:
                 label = f"MARK {row['mark']}" if row["mark"] else f"Applet {row['applet']}"
                 yield dict(info, ph="i", s="t", name=label, args=row)
-            for field in ("frame_us", "thread_us", "sim_us", "draw_us", "swap_us",
-                          "stream_us", "capture_us", "tris", "steps"):
+            for field in ("frame_us", "thread_us", "sim_us", "draw_us", "swap_us", "probe_us",
+                          "stream_us", "capture_us", "tris", "steps", "gpu_elapsed_us",
+                          *CLOCKS, *(s+"_us" for s in DRAW_STAGES)):
                 if row.get(field, -1) >= 0:
                     yield dict(info, ph="C", name=field, args={"value":row[field]})
 
@@ -142,9 +171,15 @@ def report(rows):
         if run["window"] != "lap":
             continue
         device = {0:"handheld", 1:"docked", -1:"Mac synthetic"}.get(run["docked"], "?")
-        print(f"{device}, pass {run['pass']}, {run['height']}p, {run['frames']} timed frames, "
+        variant = " B" if run.get("variant") else " A" if "variant" in run else ""
+        print(f"{device}, pass {run['pass']}{variant}, {run['height']}p, {run['frames']} timed frames, "
               f"{run['fps']:.2f} FPS, P99 {run['p99_ms']:.2f}, max {run['max_ms']:.2f}, "
               f"{run['over_40ms']} over 40 ms")
+        if run["scenario"] == 5:
+            avg = run["gpu_elapsed_ms"]
+            elapsed = f"{avg:.3f} ms" if avg is not None else "unavailable"
+            print(f"  {run['mean_tris']} triangles/frame, GL time {elapsed} "
+                  f"({run['gpu_samples']} samples), mean probe cost {run['probe_ms']:.3f} ms")
     for i in markers:
         m = rows[i]
         print(f"\nMARK {m['mark']:02d}   {m['height']}p   mode {m['mode']}   view {m['view']}   "
@@ -181,6 +216,12 @@ def report(rows):
         print(f"Peak +{peak_t:.3f}s  frame {peak['frame']}  {fmt(peak['frame_us'])} ms  "
               + "  ".join(f"{s} {fmt(peak.get(s+'_us',-1))}" for s in STAGES)
               + f"  steps {peak['steps']}  draws {peak['draws']}  used KiB {peak['used_kib']}")
+        if peak.get("scenario") and "setup_us" in peak:
+            print("  Draw breakdown: " + "  ".join(f"{s} {fmt(peak[s+'_us'])}" for s in DRAW_STAGES))
+        if peak.get("scenario") == 5:
+            clocks = "  ".join(f"{k} {peak[k] if peak[k]>0 else '-'}" for k in CLOCKS)
+            print(f"  GL elapsed {fmt(peak.get('gpu_elapsed_us',-1))} ms  {clocks}  "
+                  f"clock age {peak['clock_age_ms']} ms")
 
 
 if __name__ == "__main__":

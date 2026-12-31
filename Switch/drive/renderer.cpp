@@ -1,5 +1,7 @@
 #include "platform.h"
 #include "lab.h"
+#include "version.h"
+#include "probes.h"
 #include "shaders.h"
 #include <zstd.h>
 #include <vector>
@@ -32,9 +34,45 @@ struct Mesh {
     size_t offset;
     int base;
     int group,count;
-    vec3 center;
+    vec3 center,halfSize;
     float radius;
+    size_t firstBox;
 };
+constexpr int chunkIndices=512*3; // NXTC v2, consecutive indices in the original order.
+struct Box {vec3 center,half;};
+vector<Box> boxes;
+struct TrackDraws {
+    vector<GLsizei> counts;
+    vector<GLint> bases;
+    vector<const void*> offsets;
+    void prepare(size_t size) {
+        counts.reserve(size);bases.reserve(size);offsets.reserve(size);
+    }
+    void add(const Mesh &m,int first,int n) {
+        const size_t offset=m.offset+size_t(first)*2;
+        if (!bases.empty() && bases.back()==m.base &&
+            uintptr_t(offsets.back())+size_t(counts.back())*2==offset) {
+            counts.back()+=n;
+        } else {
+            counts.push_back(n);bases.push_back(m.base);offsets.push_back((const void*)offset);
+        }
+        triangles+=n/3;
+    }
+    void submit() {
+        if (counts.empty()) return;
+        // Count actual index ranges in the HUD, even when sent in a single API call.
+        batches+=int(counts.size());
+#ifdef __SWITCH__
+        if (!glMultiDrawElementsBaseVertex) {
+            for (size_t i=0;i<counts.size();++i)
+                glDrawElementsBaseVertex(GL_TRIANGLES,counts[i],GL_UNSIGNED_SHORT,offsets[i],bases[i]);
+        } else
+#endif
+        glMultiDrawElementsBaseVertex(GL_TRIANGLES,counts.data(),GL_UNSIGNED_SHORT,offsets.data(),
+                                      GLsizei(counts.size()),bases.data());
+        counts.clear();bases.clear();offsets.clear();
+    }
+} trackDraws;
 GLuint geom, storage;
 size_t capacity, cursor;
 vector<Mesh> meshes;
@@ -184,7 +222,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     if (mode==0) {
         rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
         logo();
-        right("TSUKUBA CIRCUIT    /    JAPAN      0.2.2",1230,59,18,white);
+        right("TSUKUBA CIRCUIT    /    JAPAN      " SIMGT_NX_VERSION,1230,59,18,white);
         rect(699,590,528,32,dark,7);
         text("X   AUTO 540 / 720       L + X   TEST VIDEO SAVE",719,612,18,teal,0,.6f);
         rect(49,499,4,97,teal);
@@ -235,19 +273,40 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 357,663,17,white);
         }
         if (bench.done) {
-            rect(0,0,1280,720,vec4(.01,.03,.06,.67));
-            rect(299,148,682,432,dark);
-            text("TEST COMPLETE",337,218,55,white,1);
+            rect(0,0,1280,720,vec4(.01,.03,.06,.60));
+            rect(284,100,712,520,vec4(.015,.043,.067,.96));
+            rect(284,100,712,4,teal);
+            text("TEST COMPLETE",324,167,50,white,1);
+#ifdef __SWITCH__
+            right(appletGetOperationMode()==AppletOperationMode_Console?"DOCKED":"HANDHELD",952,161,18,teal);
+#else
+            right("MAC   /   FIXED STEP",952,161,18,teal);
+#endif
+            text("PASS",326,209,16,ice);
+            right("FPS",575,209,16,ice);right("MAX MS",696,209,16,ice);
+            right("K TRIS",820,209,16,ice);right("FRAMES",952,209,16,ice);
+            rect(326,221,626,1,vec4(.30,.40,.44,.58));
             for (int i=0;i<bench.passes();++i) {
                 const auto &q=bench.samples[i];
-                const char *stage=bench.label(i+1);
-                snprintf(s,sizeof s,"%s     %.1f FPS     MAX %.1f ms     %d FRAMES",stage,q.fps(),q.peak*.001,q.frames);
-                text(s,339,265+i*36,21,ice);
+                const float y=250+i*32;
+                text(bench.label(i+1),326,y,21,white);
+#ifdef __SWITCH__
+                snprintf(s,sizeof s,"%.1f",q.fps());right(s,575,y,22,teal);
+                snprintf(s,sizeof s,"%.1f",q.peak*.001);right(s,696,y,22,q.peak>40000?red:white);
+#else
+                right("-",575,y,22,ice);right("-",696,y,22,ice);
+#endif
+                snprintf(s,sizeof s,"%.1f",q.frames?q.triangleTotal*.001/q.frames:0.);
+                right(s,820,y,22,white);
+                snprintf(s,sizeof s,"%d",q.frames);right(s,952,y,22,white);
             }
+            rect(326,428,626,1,vec4(.30,.40,.44,.58));
             if (bench.capturePair())
-                text(bench.captureResult==0?"Clip requested. Check the Album to verify.":"Clip request unavailable. See log.",339,423,20,white);
-            text(bench.saved?"Frame log saved":"Log failed. Press + to retry.",339,468,21,teal);
-            text("B    GARAGE                         +    EXIT",339,537,23,white);
+                text(bench.captureResult==0?"Clip requested. Check the Album to verify.":
+                     bench.captureResult==-2?"Mac test only. No video requested.":"Clip request unavailable. See log.",326,467,20,ice);
+            text(bench.saved?"Frame log saved":"Log failed. Press + to retry.",326,503,21,bench.saved?teal:red);
+            rect(326,542,626,1,vec4(.30,.40,.44,.58));
+            text("B    GARAGE",326,583,22,white);right("+    EXIT",952,583,22,white);
         } else if (paused) {
             rect(0,0,1280,720,vec4(.01,.03,.06,.67));
             text("PAUSED",488,311,98,white,1);
@@ -258,7 +317,8 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         }
         if (bench.active()) {
             rect(385,34,499,47,dark,9);
-            const char *stage=bench.capturePair() || bench.test==live::Preview?bench.label(bench.pass):"RESOLUTION";
+            const char *stage=bench.capturePair() || bench.test==live::Preview ? bench.label(bench.pass) :
+                              bench.test==live::Profile ? (bench.candidate()?"TEST B":"BASE A") : "RESOLUTION";
             snprintf(s,sizeof s,"%d / %d    %s    %dp    %s",bench.pass,bench.passes(),stage,height,live::connected()?"LIVE":"LOCAL");
             text(s,408,65,21,teal);
             if (bench.captureResult!=-1) {
@@ -360,12 +420,20 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
         static_assert(sizeof(Section)==32);
         memcpy(&h,data,sizeof h);
         size_t vertexBytes=size_t(h.vertices)*24, indexBytes=size_t(h.indices)*2;
-        if (h.vertices>65535 || h.indices%3 || vertexBytes+indexBytes+32!=size ||
+        const size_t chunks=key>=10?(size_t(h.indices)+chunkIndices-1)/chunkIndices:0;
+        static_assert(sizeof(Box)==24);
+        if (!h.vertices || !h.indices || h.vertices>65535 || h.indices%3 ||
+            vertexBytes+indexBytes+32+chunks*sizeof(Box)!=size ||
             cursor+vertexBytes+indexBytes>capacity) return fail("Bad geometry range");
         glBindBuffer(GL_ARRAY_BUFFER,storage);
-        glBufferSubData(GL_ARRAY_BUFFER,cursor,size-32,data+32);
+        glBufferSubData(GL_ARRAY_BUFFER,cursor,vertexBytes+indexBytes,data+32);
         meshes.push_back({cursor+vertexBytes,int(cursor/24),int(key),int(h.indices),
-                          (h.lo+h.hi)*.5f,length(h.hi-h.lo)*.5f});
+                          (h.lo+h.hi)*.5f,(h.hi-h.lo)*.5f,length(h.hi-h.lo)*.5f,boxes.size()});
+        for (size_t i=0;i<chunks;i++) {
+            vec3 corners[2];
+            memcpy(corners,data+32+vertexBytes+indexBytes+i*sizeof(Box),sizeof corners);
+            boxes.push_back({(corners[0]+corners[1])*.5f,(corners[1]-corners[0])*.5f});
+        }
         cursor+=vertexBytes+(indexBytes+23)/24*24;
     } else return fail("Unexpected pack section");
     return glGetError()==GL_NO_ERROR || fail("GPU upload failed");
@@ -383,7 +451,7 @@ bool load(){
     setvbuf(fp.get(),io.data(),_IOFBF,io.size());
     uint32_t hdr[5];
     if (fread(hdr,1,sizeof hdr,fp.get())!=sizeof hdr || memcmp(hdr,"NXTC",4) ||
-        hdr[1]!=1 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>96*1024*1024) return fail("Unexpected NXTC header");
+        hdr[1]!=2 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>96*1024*1024) return fail("Unexpected NXTC header");
     capacity=hdr[4];
     geometryInit();
     vector<uint8_t> raw,packed;
@@ -410,6 +478,7 @@ bool load(){
         }
     }
     fp.reset();
+    trackDraws.prepare(boxes.size());
     return (cursor==capacity && decoded==hdr[3] && !route.empty() && skies && surfaces && atlas && !meshes.empty())
         || fail("Incomplete Tsukuba pack");
 }
@@ -451,6 +520,16 @@ float orbit=-.78f, orbitPitch=.16f, zoom=7.05f;
 float frameDt=0;
 int64_t last=0;
 void render(const float *p) {
+    const bool measure=bench.active();
+    const bool candidate=measure && bench.candidate();
+    auto &timing=trace::current;
+    int64_t then=measure?drive_ns():0;
+    auto stage=[&](int &field) {
+        if (!measure) return;
+        const int64_t now=drive_ns();
+        field=trace::micros(now-then);
+        then=now;
+    };
     vec3 car(p[0],p[1],p[2]);
     vec3 f(sinf(p[3]),0,cosf(p[3])),right(f.z,0,-f.x),up(0,1,0);
     mat4 body(1.f);
@@ -496,10 +575,15 @@ void render(const float *p) {
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,skies);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,shadow);
-    glDisable(GL_DEPTH_TEST);glBindVertexArray(vao);
-    glUseProgram(skyProgram);
-    set(skyProgram,"eye",eye);set(skyProgram,"sun",sunlight);set(skyProgram,"invVP",inverse(vp));
-    glDrawArrays(GL_TRIANGLES,0,3);
+    stage(timing.setupUs);
+    auto drawSky=[&]() {
+        glBindVertexArray(vao);
+        glUseProgram(skyProgram);
+        set(skyProgram,"eye",eye);set(skyProgram,"sun",sunlight);set(skyProgram,"invVP",inverse(vp));
+        glDrawArrays(GL_TRIANGLES,0,3);
+        stage(timing.skyUs);
+    };
+    if (!candidate) {glDisable(GL_DEPTH_TEST);drawSky();}
     glEnable(GL_DEPTH_TEST);
     glBindVertexArray(geom);
     auto use=[&](GLuint program) {
@@ -518,9 +602,33 @@ void render(const float *p) {
     for(const auto &m:meshes) {
         if (m.group<10 || distance(m.center,eye)>325.f+m.radius) continue;
         bool visible=true;
-        for(auto plane:planes) if (dot(plane,vec4(m.center,1)) < -m.radius) {visible=false;break;}
-        if (visible) draw(m);
+        unsigned mask=0;
+        for (int i=0;i<6;++i) {
+            const vec4 plane=planes[i];
+            // The packed extents enclose every triangle, including strips crossing cell edges.
+            float extent=candidate ? dot(abs(vec3(plane)),m.halfSize)+.01f : m.radius;
+            float d=dot(plane,vec4(m.center,1));
+            if (d < -extent) {visible=false;break;}
+            if (d<extent) mask|=1u<<i;
+        }
+        if (!visible) continue;
+        if (!candidate) {draw(m);continue;}
+        if (!mask || m.count<=chunkIndices) {trackDraws.add(m,0,m.count);continue;}
+        size_t box=m.firstBox;
+        for (int j=0;j<m.count;j+=chunkIndices,++box) {
+            const Box &b=boxes[box];
+            bool keep=true;
+            for (int i=0;i<6;++i) if (mask&(1u<<i)) {
+                const vec4 plane=planes[i];
+                if (dot(plane,vec4(b.center,1)) < -dot(abs(vec3(plane)),b.half)-.01f) {
+                    keep=false;break;
+                }
+            }
+            if (keep) trackDraws.add(m,j,std::min(chunkIndices,m.count-j));
+        }
     }
+    if (candidate) trackDraws.submit();
+    stage(timing.trackUs);
     if (!mode || camera!=2) {
         use(carProgram);
         set(carProgram,"paint",paints[paintIndex]);set(carProgram,"braking",p[10]);
@@ -540,6 +648,16 @@ void render(const float *p) {
             set(carProgram,"model",transform);draw(m);
         }
     }
+    stage(timing.carUs);
+    if (candidate) {
+        // The fullscreen vertex shader emits z=w. Only the untouched far
+        // plane should receive the sky, including holes in alpha-tested fences.
+        glDepthFunc(GL_EQUAL);
+        glDepthMask(GL_FALSE);
+        drawSky();
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+    }
     glDisable(GL_DEPTH_TEST);
     glBindFramebuffer(GL_FRAMEBUFFER,output);glViewport(0,0,1280,720);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,scene);
@@ -547,7 +665,12 @@ void render(const float *p) {
     set(resolveProgram,"pixel",vec2(1.f/width,1.f/height));
     set(resolveProgram,"fade",mode?0.f:1.f);
     glDrawArrays(GL_TRIANGLES,0,3);
+    stage(timing.resolveUs);
+#ifndef __SWITCH__
+    if (bench.test==live::Profile) snapshotComparison();
+#endif
     hud::layout(p,mode,paused,profile,camera);
+    stage(timing.hudUs);
 }
 
 bool initialize() {
@@ -612,8 +735,10 @@ extern "C" int drive_input(float *axes) {
         bench.requested=0;
         bench.resolution=height;
         bench.advance=true;
+        if (bench.test==live::Profile) probes::start();
     }
     if (bench.test && in.back) {
+        probes::stop();
         live::finish(false);
         bench={};
         paused=false;
@@ -622,6 +747,7 @@ extern "C" int drive_input(float *axes) {
         bench.advance=false;
         if (bench.pass==bench.passes()) {
             bench.done=true;
+            probes::stop();
             live::finish(true);
             hud::loading(1.f,"SAVING TEST LOG");
             bench.saved=bench.marked && trace::save();
@@ -643,6 +769,7 @@ extern "C" int drive_input(float *axes) {
         }
     }
     if (bench.test) in={};
+    if (bench.active()) probes::poll();
     int action=0;
     if (in.stats) profile=!profile;
     if (in.quality) {
@@ -670,7 +797,7 @@ extern "C" int drive_input(float *axes) {
     if (action==2 || action==3) {last=0;stats={};dt=0;}
     frameDt=dt;
     axes[0]=dt;axes[1]=in.steer;axes[2]=in.gas;axes[3]=in.brake;axes[4]=in.handbrake?1:0;
-    trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;
+    trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs-trace::current.probeUs;
     return action;
 }
 
@@ -682,7 +809,9 @@ extern "C" void drive_frame(float *p) {
     bench.sample(p);
     int64_t before=drive_ns();
     if (frameDt>0 && !paused) stats.tick(frameDt,p[28]);
+    probes::beginDraw();
     render(p);
+    probes::endDraw();
     const int64_t drawn=drive_ns();
     r.draw=trace::micros(drawn-before); r.calls=batches; r.tris=triangles;
     advanceSound(mode && !paused?p[7]:0,p[9],p[6],p[27]);
@@ -693,11 +822,16 @@ extern "C" void drive_frame(float *p) {
     r.streamUs+=trace::micros(ready-mixed);
     present();
     r.swap=trace::micros(drive_ns()-ready);
+#ifdef __SWITCH__
+    // Keep the result visible without redrawing a frozen lap at full rate.
+    if (bench.done) svcSleepThread(100000000);
+#endif
 }
 
 extern "C" void drive_close(int error){
     stopSound();
     if (opened) {
+        probes::stop();
         live::closeSession();
         if (saveOnExit && !error) {
             hud::loading(1.f,"SAVING FRAME LOG");
