@@ -64,6 +64,23 @@ def surrounding(rows, index):
     return [((row["start_us"] - mark["start_us"])/1e6, row) for row in rows[start:stop+1]]
 
 
+def slowest_second(sample):
+    """For each frame start take the shortest whole-frame window spanning >= 1 s."""
+    end = span = 0
+    worst = None
+    for start, frame in enumerate(sample):
+        while end < len(sample) and span < 1000000:
+            span += sample[end]["frame_us"]
+            end += 1
+        if span < 1000000:
+            break
+        fps = (end-start)*1000000/span
+        if worst is None or fps < worst[0]:
+            worst = (fps, frame["lap_ms"], span)
+        span -= frame["frame_us"]
+    return worst
+
+
 def statistics(sample):
     times = sorted(r["frame_us"] for r in sample)
     span = sum(times)/1e6
@@ -74,6 +91,10 @@ def statistics(sample):
                   over_40ms=sum(t>40000 for t in times),
                   over_120ms=sum(t>120000 for t in times),
                   gc0=sample[-1]["gc0"]-sample[0]["gc0"])
+    worst = slowest_second(sample)
+    result.update(slowest_fps=round(worst[0],3) if worst else None,
+                  slowest_lap_ms=worst[1] if worst else None,
+                  slowest_span_us=worst[2] if worst else None)
     for stage in STAGES:
         values = [r.get(stage+"_us", -1) for r in sample]
         result[stage+"_ms"] = round(mean(values)/1000, 4) if min(values) >= 0 else None
@@ -228,6 +249,9 @@ def report(rows):
         print(f"{device}, pass {run['pass']}{variant}, {run['height']}p, {run['frames']} timed frames, "
               f"{run['fps']:.2f} FPS, P99 {run['p99_ms']:.2f}, max {run['max_ms']:.2f}, "
               f"{run['over_20ms']} over 20 ms, {run['over_40ms']} over 40 ms")
+        if run["slowest_fps"] is not None:
+            print(f"  Slowest rolling second: {run['slowest_fps']:.2f} FPS from "
+                  f"lap {run['slowest_lap_ms']/1000:.3f} s over {run['slowest_span_us']/1e6:.4f} s")
         if run["scenario"] in (5,6,7):
             avg = run["gpu_elapsed_ms"]
             elapsed = f"{avg:.3f} ms" if avg is not None else "unavailable"

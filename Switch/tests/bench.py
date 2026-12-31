@@ -20,6 +20,16 @@ import trace
 directory = Path(sys.argv[1]).resolve()
 
 
+def test_windows():
+    def stream(durations):
+        return [dict(frame_us=dt,lap_ms=i*100) for i,dt in enumerate(durations)]
+    assert trace.slowest_second(stream([999999])) is None
+    assert trace.slowest_second(stream([100000]*10)) == (10.0,0,1000000)
+    assert trace.slowest_second(stream([100000]*10+[250000]*4)) == (4.0,1000,1000000)
+    assert trace.slowest_second(stream([350000]*4)) == (3000000/1050000,0,1050000)
+    assert trace.slowest_second(stream([100000,1100000])) == (1000000/1100000,100,1100000)
+
+
 def check(case, disconnected=False):
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         folder = Path(tmp)
@@ -133,6 +143,7 @@ def check(case, disconnected=False):
               ("offline fallback" if disconnected else "all streamed rows match the local backup"))
 
 
+test_windows()
 check("stills")
 check("aa")
 check("power")
