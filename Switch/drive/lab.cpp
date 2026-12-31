@@ -34,7 +34,7 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
-    if (test==live::RoadGrain || study() || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
+    if (test==live::M5 || test==live::RoadGrain || study() || test==live::Interface || test==live::Climate || test==live::Fleet || test==live::Tour) {
         if (!marked) {trace::mark();marked=true;}
         return;
     }
@@ -120,6 +120,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-guides")) return Guides;
     if (arg && !strcmp(arg,"sg-school")) return School;
     if (arg && !strcmp(arg,"sg-ui")) return Interface;
+    if (arg && !strcmp(arg,"sg-m5")) return M5;
     if (arg && !strcmp(arg,"sg-grid")) return Grid;
     if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
     if (arg && !strcmp(arg,"sg-tour")) return Tour;
@@ -281,6 +282,10 @@ extern "C" void drive_season(int round,int rank,int points,int64_t balance,int x
     char line[128];
     int n=snprintf(line,sizeof line,"@season %d %d %d %lld %d %d\n",round,rank,points,(long long)balance,xp,valid);
     if(n>0 && size_t(n)<sizeof line)append(line,size_t(n));
+}
+void m5Report(int ok,int car,int slot,int balance,int layers,int driver){
+    char line[128];int n=snprintf(line,sizeof line,"@m5 %d %d %d %d %d %d\n",ok,car,slot,balance,layers,driver);
+    if(connected())append(line,size_t(n));
 }
 void inventory(bool success) {
     const char *line=success?"@inventory ok\n":"@inventory failed\n";

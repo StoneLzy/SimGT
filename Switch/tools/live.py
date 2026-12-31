@@ -17,7 +17,7 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20,"ui":21,"school":22,"guides":23,"mastery":24,"roadgrain":25}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15,"enduro":16,"climate":17,"wet":18,"cup":19,"career":20,"ui":21,"school":22,"guides":23,"mastery":24,"roadgrain":25,"m5":26}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
@@ -123,6 +123,8 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
     outputs=[]
     if test=="ui":stills=[(i,540,1) for i in range(1,17)]
     inventory=False
+    m5=None
+    if test=="m5":stills=[(i,540,1) for i in range(1,13)]
     if test in ("grid","fleet"):
         stills=[(i,540,1) for i in range(1,6)]
     classification=[]
@@ -165,6 +167,12 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
                 if venues and venues[0][-1]!=capacity:raise ValueError("Inconsistent geometry allocation")
                 venues.append((int(idx),code,*values))
                 print(f"{code}  {metres} m  {loading/1e6:.3f} seconds to load track  {active/2**20:.1f} MiB active",flush=True)
+                continue
+            if raw.startswith(b"@m5 "):
+                m5=tuple(int(x) for x in raw.split()[1:])
+                if test!="m5" or m5!=(1,6,1,125200,6,8):raise ValueError(f"Invalid isolated M5 reload {m5}")
+                (folder/"m5.txt").write_bytes(raw)
+                print("Driver, independent balance, drift build, slot B and cold reload OK",flush=True)
                 continue
             if raw.startswith(b"@inventory "):
                 if test!="fleet" or inventory: raise ValueError("Unexpected inventory result")
@@ -257,11 +265,11 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
                 output=tuple(map(int,parts[5:7])) if len(parts)==7 else (1280,720)
                 ids=tuple(int(v) for v in parts[1:4])
                 packed=int(parts[4])
-                if test not in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain") or pictures>=len(stills) or ids!=stills[pictures]:
+                if test not in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5") or pictures>=len(stills) or ids!=stills[pictures]:
                     raise ValueError("Unexpected still or wrong order")
                 shot,h,aa=ids
                 name=f"pose-{shot}-{h}p-{'aa' if aa else 'base'}.png"
-                if test in ("grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain"): name=f"{test}-{shot}.png"
+                if test in ("grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5"): name=f"{test}-{shot}.png"
                 write_picture(read_still(stream,packed,output),folder,name,True,output)
                 outputs.append((name,h,*output))
                 print(f"Saved {name}, scene {h}p, output {output[0]}x{output[1]}",flush=True)
@@ -294,7 +302,7 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
             if row["mark"] or row["start_us"]-start>=1000000:
                 out.flush()
                 mode={0:"handheld",1:"docked",-1:"Mac test"}.get(row["docked"],"?")
-                if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain"):
+                if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5"):
                     print(f"{mode}   image comparison   lap {row['lap_ms']/1000:6.3f}s",flush=True)
                     state.clear()
                     continue
@@ -306,12 +314,13 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"roadgrain":[1],"mastery":[1],"guides":[1],"school":[1],"ui":[1],"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
+    expected={"m5":[1],"roadgrain":[1],"mastery":[1],"guides":[1],"school":[1],"ui":[1],"career":[1],"cup":[1],"climate":[1],"wet":[1],"enduro":[1],"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
               "suite":[1,2,3,4], "drive":[1,2,3,4], "auto":[1,2,3,4,5], "laps":[1,2], "save":[1,2], "preview":[1]}
     if outputs:
         with (folder/"screens.csv").open("x") as dst:
             dst.write("file,scene_height,output_width,output_height\n")
             for record in outputs:dst.write(",".join(map(str,record))+"\n")
+    if test=="m5" and m5 is None:raise ValueError("Missing M5 cold reload")
     if test=="ui":
         heights=[o[-1] for o in outputs]
         if not heights or heights!=[heights[0]]*12+[1800-heights[0]]*3+[heights[0]]:
@@ -370,13 +379,16 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
             results.write("driver,model,rank,laps,penalty_ms,total_ms\n")
             for item in places: results.write(",".join(map(str,item))+"\n")
         print(f"Classified all {field} cars. Player P%d, %.3f s."%(classification[0][2],classification[0][5]/1000))
-    if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
+    if test in ("stills","grid","fleet","tour","enduro","climate","cup","career","ui","school","guides","mastery","roadgrain","m5") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
     if test=="preview" and not pictures: raise ValueError("No preview frames received")
     print(f"Completed {count} frames, {pictures} previews. {path}",flush=True)
     return path
 
 
 def run(address, test, rebuild=False, timeout=540):
+    if test=="m5":
+        (folder/"report.txt").write_text("Isolated profile, Unicode fixture, driver gear, catalogue and tuner cancellation/delivery, workshop draft save and fresh DriverBook reload. 12 blocking images, untimed. System keyboard interactive operation is not tested.\n")
+        return folder
     if test=="mastery":timeout=max(timeout,900)
     if rebuild:
         subprocess.run([str(ROOT/"Switch/build.sh"),"Drive-fast" if rebuild=="fast" else "Drive"],check=True,cwd=ROOT)

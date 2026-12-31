@@ -121,6 +121,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern int drive_shelf(int group,int index,int n,byte* labels,int* membership);
     [DllImport(Native)] static extern void drive_catalogue_state(int* state);
     [DllImport(Native)] static extern void drive_player_paint(int encoded);
+    [DllImport(Native)] static extern void drive_m5_result(int ok,int car,int slot,int balance,int layers,int driver);
     static void RegisterShelves(){
         byte* text=stackalloc byte[64*3];int* membership=stackalloc int[Model.All.Length];
         void Add(int group,int row,StockShelf shelf){
@@ -209,7 +210,7 @@ internal static unsafe class Drive
             TunerMenu tuner=null;int lastPaint=-1;var vinylOutput=new VinylOutput();
             Instructor testDriver=null;
             int parkedCar=id,freeRuns=0;bool freeReported=false;
-            bool cupWorkshop=false;
+            bool cupWorkshop=false,m5Reported=false;
             string lastRadio=null;
             var game=new Weekend(road,id,false,tune:book?.Tune,stock:book?.Tyres??0);
             var run=game.Run;
@@ -467,6 +468,15 @@ internal static unsafe class Drive
                     var call=(run.time-run.CallStamp<2.2f?ClubGame.RaceReply(run.LastCall):null)??ClubGame.DriverMessage(e.ai.Intent,e.ai.Order);
                     if(call!=lastRadio){lastRadio=call;SendRadio(call);}
                 }else lastRadio=null;
+                if(launch==11&&scratch&&!m5Reported&&axes[43]>0){
+                    m5Reported=true;book.Checkpoint();var copy=new DriverBook(parkedCar);
+                    int target=Array.FindIndex(Model.All,m=>m.file=="Trueno");
+                    bool good=copy.State==0&&copy.Selected==target&&copy.Vin==0&&copy.Slot==1&&
+                        copy.Balance==125200&&copy.Card.name=="蘇蘭测试"&&copy.Card.number==8&&copy.Card.helmet==1&&
+                        copy.Licensed(Edition.For(target,true))&&copy.Tune.Layers==6&&
+                        WorkshopSession.Same(copy.Tune,Edition.For(target,true).build)&&copy.Races==0&&copy.Copies(target)==1;
+                    drive_m5_result(good?1:0,copy.Selected,copy.Slot,(int)copy.Balance,copy.Tune.Layers,copy.Card.number);
+                }
                 int currentPaint=run.player.car.spec.setup.enamel;
                 if(currentPaint!=lastPaint){drive_player_paint(currentPaint);lastPaint=currentPaint;}
                 vinylOutput.Update(run.player.car.spec.setup);

@@ -21,7 +21,7 @@ for case in sys.argv[2:] or ("ui","school","guides","mastery","fleet","grid","ra
         (out/"circuits.pack").symlink_to(root/"circuits.pack")
         parent,child=socket.socketpair()
         parent.settimeout(25)
-        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="25" if case=="ui" else "17000" if case=="mastery" else "9000" if case=="guides" else "495" if case=="fleet" else "3600" if case=="career" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
+        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="40" if case=="m5" else "25" if case=="ui" else "17000" if case=="mastery" else "9000" if case=="guides" else "495" if case=="fleet" else "3600" if case=="career" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
         with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
                                          pass_fds=[child.fileno()]) as game:
             child.close()
@@ -54,6 +54,13 @@ for case in sys.argv[2:] or ("ui","school","guides","mastery","fleet","grid","ra
                 (root/"personal.csv").write_bytes((out/"personal.csv").read_bytes())
                 print("Guides: 9 screens, official trial, original personal ghost saved and reloaded in free timing.");continue
             print("School: 9 screens including brake and inside-box HUD, 4 physics results, first gold +4900, no second payment, original garage restored.")
+            continue
+        if case=="m5":
+            assert not list(out.glob("check-*")) and not list(out.glob("driver-*.zst")) and not list(trace.measurements(rows))
+            for i in range(1,13):
+                name=f"m5-{i}.png";(root/name).write_bytes((out/name).read_bytes())
+            (root/"m5.txt").write_bytes((out/"m5.txt").read_bytes())
+            print("M5 isolated actual profile, dealer/tuner flow and cold slot B reload: 12 pictures.")
             continue
         if case=="ui":
             assert len(rows)==22 and not list(trace.measurements(rows))

@@ -26,6 +26,7 @@ using std::vector;
 
 namespace {
 Bench bench;
+bool m5Verified=false;
 int savedMarks=0;
 
 GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene;
@@ -534,7 +535,7 @@ void catalogue() {
         text("← → 分类    L3 品牌 / 类别    R3 切换    B 返回",151,652,20,ice);
         return;
     }
-    if (ledger.visible && (!bench.test || bench.test==live::Interface)) {
+    if (ledger.visible && (!bench.test || bench.test==live::Interface || bench.test==live::M5)) {
         const auto &car=models[browseModel()];
         const bool space=remainingSlots>0;
         const bool canBuy=stockModel(browseModel()) && space && ledger.state<2 && ledger.credits>=car.price;
@@ -1894,7 +1895,7 @@ extern "C" int drive_open(const unsigned char *font,int size,const char *dial,in
     bench.requested=live::openSession();
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return bench.requested==live::RoadGrain ? 10 : bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
+    return bench.requested==live::M5 ? 11 : bench.requested==live::RoadGrain ? 10 : bench.requested==live::Mastery ? 9 : bench.requested==live::Guides ? 8 : bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
 }
 
 extern "C" void drive_probe_result(int success) {
@@ -2075,8 +2076,18 @@ extern "C" void drive_identity(int page,int row,int n,const char* labels,const i
     driverIdentity.page=page;driverIdentity.row=row;driverIdentity.n=n;
 }
 extern "C" void drive_identity_name(const char* name){snprintf(driverIdentity.driver,sizeof driverIdentity.driver,"%s",name?name:"");}
+extern "C" void drive_m5_result(int ok,int car,int slot,int balance,int layers,int driver){
+    if(bench.test!=live::M5||!bench.active())return;
+    m5Verified=ok!=0;live::m5Report(ok,car,slot,balance,layers,driver);
+}
 extern "C" int drive_card_text(int field,char* value,int cap){
     if(!value||cap<16||cap>512)return -1;
+    if(bench.active()&&bench.test==live::M5&&field==0){
+        // A deterministic applet-return fixture exercises the same name
+        // filter and original font on real hardware, without opening the
+        // system keyboard during an unattended batch.
+        const char* sample="蘇蘭测试";memcpy(value,sample,strlen(sample)+1);return int(strlen(sample));
+    }
 #ifdef __SWITCH__
     SwkbdConfig keyboard{};if(R_FAILED(swkbdCreate(&keyboard,0)))return -1;
     swkbdConfigMakePresetDefault(&keyboard);swkbdConfigSetType(&keyboard,field?SwkbdType_QWERTY:SwkbdType_Normal);
@@ -2322,6 +2333,45 @@ static void interfaceFrame(){
     if(step==21)bench.advance=true;
 }
 
+static Input m5Input(int step){
+    Input in{};
+    switch(step){
+        case 1:case 10:case 20:case 24:in.back=true;break;
+        case 2:case 9:case 19:case 23:case 25:in.reset=true;break;
+        case 3:case 12:case 15:in.spin=true;break;
+        case 4:case 26:case 31:case 32:in.start=true;break;
+        case 5:in.quality=true;break;
+        case 6:case 8:case 13:case 17:case 18:in.mark=true;break;
+        case 7:in.camera=true;break;
+        case 11:case 27:in.pause=true;break;
+        case 14:in.aa=true;break;
+        case 16:in.power=true;break;
+        case 21:case 28:in.gas=1.f;break;
+        case 22:case 29:in.previous=true;break;
+        case 30:in.demo=true;break;
+    }
+    return in;
+}
+static void m5Frame(){
+    int step=bench.tickWait++;bool valid=true;
+    switch(step){
+        case 3:case 6:valid=driverIdentity.page==1;break;
+        case 8:valid=driverIdentity.page==2;break;
+        case 12:valid=choosing&&browse.view==1&&browse.rows.size()==1;break;
+        case 13:valid=choosing&&browse.rows.empty();break;
+        case 18:valid=choosing&&browse.view==2&&browse.rows.size()==1;break;
+        case 19:valid=buying&&ledger.credits==175000;break;
+        case 22:case 23:valid=tunerPanel.open&&tunerPanel.count==5&&ledger.credits==175000;break;
+        case 26:valid=!tunerPanel.open&&!choosing&&ledger.credits==125200&&hasCustomPaint&&vinyl::active;break;
+        case 31:valid=sheet.count>0&&ledger.credits==125200;break;
+        case 33:valid=m5Verified&&!sheet.count&&activeSlot==1&&ledger.credits==125200&&vinyl::active;break;
+        default:return;
+    }
+    if(!valid){char msg[96];snprintf(msg,sizeof msg,"M5 unexpected state at step %d",step);fail(msg);live::finish(false);bench.done=true;return;}
+    live::still(++bench.shot,height,true);last=0;
+    if(step==33)bench.advance=true;
+}
+
 extern "C" int drive_input(float *axes) {
     axes[9]=axes[10]=0;
     axes[28]=axes[29]=axes[30]=axes[31]=axes[36]=axes[37]=0;
@@ -2356,9 +2406,10 @@ extern "C" int drive_input(float *axes) {
     dt=1.f/30;
 #endif
     int action=0;
-    const bool gallery=bench.active() && bench.test==live::Interface && !bench.advance && !in.back;
+    const bool gallery=bench.active() && (bench.test==live::Interface || bench.test==live::M5) && !bench.advance && !in.back;
+    const bool garageAudit=gallery&&bench.test==live::M5;
     const bool lessonReplay=bench.active() && bench.study() && !bench.advance && !in.back;
-    if(gallery)in=interfaceInput(bench.tickWait);
+    if(gallery){in=garageAudit?m5Input(bench.tickWait):interfaceInput(bench.tickWait);if(garageAudit&&bench.tickWait==33)axes[43]=1.f;}
     if(lessonReplay){
         if(bench.test==live::Mastery){in=masterInput(bench.tickWait);axes[43]=bench.tickWait==7||bench.tickWait==14;}
         else if(bench.test==live::Guides){in=guideInput(bench.tickWait);axes[43]=(bench.tickWait==16||bench.tickWait==19||bench.tickWait==22)?1.f:0.f;}
@@ -2468,8 +2519,8 @@ extern "C" int drive_input(float *axes) {
             if (supersample && bench.test==live::AA) target=1440;
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
-            mode=(bench.calendar() || bench.study() || bench.test==live::Interface || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
-            profile=!bench.race() && !bench.study() && bench.test!=live::Interface && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            mode=(bench.calendar() || bench.study() || bench.test==live::Interface || bench.test==live::M5 || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
+            profile=!bench.race() && !bench.study() && bench.test!=live::Interface && bench.test!=live::M5 && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
@@ -2562,7 +2613,7 @@ extern "C" int drive_input(float *axes) {
         in={};
     }
     if (!mode && (!bench.test || gallery || bench.test==live::Fleet) && (choosing || in.pause)) {
-        comparing=ledger.visible&&!bench.test&&in.brake>.55f;
+        comparing=ledger.visible&&(!bench.test||garageAudit)&&in.brake>.55f;
         if (!choosing) {
             choosing=true;browseRefresh(selectedCar);
         } else if (buying) {
@@ -2572,21 +2623,21 @@ extern "C" int drive_input(float *axes) {
                 axes[9]=1;axes[10]=float(browseModel());
             }
         } else if (in.back || in.pause) choosing=false;
-        else if(ledger.visible && !bench.test && browse.view==2 && in.gas>.95f) {
+        else if(ledger.visible && (!bench.test||garageAudit) && browse.view==2 && in.gas>.95f) {
             choosing=false;axes[9]=8;axes[10]=0;
         }
-        else if (ledger.visible && !bench.test && in.spin) {
+        else if (ledger.visible && (!bench.test||garageAudit) && in.spin) {
             int old=browseModel();browse.view=(browse.view+1)%3;browse.group=0;browse.shelf=0;browseRefresh(old);
-        } else if (ledger.visible && !bench.test && browse.view && in.power) {
+        } else if (ledger.visible && (!bench.test||garageAudit) && browse.view && in.power) {
             int old=browseModel();browse.group=1-browse.group;browse.shelf=0;browseRefresh(old);
-        } else if (ledger.visible && !bench.test && browse.view && (in.mark||in.aa)) {
+        } else if (ledger.visible && (!bench.test||garageAudit) && browse.view && (in.mark||in.aa)) {
             int old=browseModel(),n=int(shelves[browse.group].size());
             if(n){browse.shelf=(browse.shelf+n+(in.mark?1:-1))%n;browseRefresh(old);}
         } else if (!browse.rows.empty()) {
             int id=browseModel(),n=int(browse.rows.size());
-            if (ledger.visible && !bench.test && in.reset) {
+            if (ledger.visible && (!bench.test||garageAudit) && in.reset) {
                 buying=stockModel(id)&&remainingSlots>0&&ledger.state<2&&ledger.credits>=models[id].price;
-            } else if (ledger.visible && !bench.test && in.demo && models[id].copies>1) {
+            } else if (ledger.visible && (!bench.test||garageAudit) && in.demo && models[id].copies>1) {
                 choosing=false;axes[9]=2;axes[10]=float(id);
             } else if (in.start) {
                 choosing=false;
@@ -2727,6 +2778,7 @@ extern "C" void drive_frame(float *p) {
     render(p);
     probes::endDraw();
     if (bench.active() && bench.test==live::Interface)interfaceFrame();
+    if (bench.active() && bench.test==live::M5)m5Frame();
     if (bench.active() && bench.test==live::School)schoolFrame(p);
     if (bench.active() && bench.test==live::Guides)guideFrame(p);
     if (bench.active() && bench.test==live::Mastery)masterFrame(p);
