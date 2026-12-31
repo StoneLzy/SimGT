@@ -21,7 +21,12 @@ NX_REUSE_060=1 caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --te
 "$py" Switch/pad/client.py "$ip" stop
 ```
 
-`school` 在临时档实际走车库→比赛周末→驾校，核对示范、越界失败、两次金牌、奖金唯一性、重读和恢复原车。用 `--test school --park`。
+新增可选用例（全部隔离，不动玩家档，结束可 `--park`）：
+
+- `school`：车库→比赛周末→驾校首课，验证示范、越界失败、两次金牌、奖金不重复与恢复原车。
+- `mastery`：用原规则在 Mac 产生的隔离进度样本进入后段，逐步实际跑完雨地七门与北环末课；读回奖牌、奖金和两份奖车。
+- `guides`：筑波原厂固定基准，然后车库车辆的自由计时，单独保存个人最佳与 SGL4 车影，重进能显示。
+- `roadgrain`：筑波与北环四组固定镜头各取旧版/新版一对；只在该用例临时启用旧着色器。查看 `screens.csv` 和 `roadgrain-1…8.png`，并以 `.work/venv/bin/python Switch/tests/roadgrain.py <现场目录>` 复核。不是性能跑分。
 
 开发包需要保留 `switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro`。资源变动、基础包丢失或移动后，去掉 `NX_REUSE_060=1` 发普通自带资源的版本。两种部署使用不同目录。Dev 入口在名称末尾标出 Dev。`tour` 校验逐站切换，`enduro` 校验四圈八车的进站及完整排名，两者包含阻塞截图。`cup` 使用临时目录完成俱乐部杯首站并读取赛季积分、奖金和车手经验。`career` 核对指挥生涯首站和第二站解锁，同样隔离玩家存档。
 

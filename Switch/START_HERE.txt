@@ -1,5 +1,5 @@
-请接手并继续开发我自己的 SimGT NX，一代 Switch 个人自制移植项目。工作区是 /Users/stonelzy/Personal/Games/SimGT，分支 simgt-nx，开发套件在相邻的 Switch_Games_Devs。先检查 git 状态，阅读 Switch/HANDOFF.md、Switch/ROADMAP.md 和 Switch/BASELINES.md 的 0.7.2 记录，保留现有改动。0.7.2 代码基线 8393673 已通过 Mac 功能回归和掌机 ui、grid、career，最后回到 Park，无需重跑旧版。
+请接手并继续开发我自己的 SimGT NX，一代 Switch 个人自制移植项目。工作区是 /Users/stonelzy/Personal/Games/SimGT，分支 simgt-nx，开发套件在相邻的 Switch_Games_Devs。先核对 HEAD、git 状态与本地 stash，读 Switch/HANDOFF.md、Switch/ROADMAP.md 和 Switch/BASELINES.md 的最新记录，保留现有改动。0.7.6 代码 04335d9（另有验收和文档提交），含驾校、赛道基准、个人自由计时及北环高速柏油取样修复；不要重复已经覆盖的老用例。
 
-请按同分支桌面源码补齐完整中文单机版，优先复用现有规则、资源和测试。先做 M7 标准驾照 N · 01「停在框内」，从菜单、借车、示范到判定、重试、奖励和读档跑通，再扩展标准与大师各 50 课。保持 240 Hz 仿真、独立的 720p／1080p UI 和默认抗锯齿，保护玩家存档。全部单机功能完成后再集中优化画面和性能，最终与同机 GRID Autosport 画质模式对照。PC 互通只记录。
+请按同分支桌面源码补齐完整中文单机版，优先复用现有规则、资源和测试。下一项按 ROADMAP.md 推进 M5 车手资料、车库目录及外观。若已出现较新提交，按新交接为准。保持 240 Hz 仿真、独立的 720p／1080p UI 和默认抗锯齿，保护玩家存档。全部单机功能完成后再集中优化画面和性能，最终与同机 GRID Autosport 画质模式对照。PC 互通只记录。
 
 每项先写验收条件，先在 Mac 做回归，再用隔离档跑必要的实机用例。先确认主机当前地址和页面，按 Switch/pad/README.md 使用已配对的 Sphaira、NXlink 和 Park，整批结束回 Park，不重复跑手柄测试。需要我操作时用助手提问通知，遇到未知画面停止按键。按阶段更新文档，分别报告 Mac、真机和未验证项。

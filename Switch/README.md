@@ -2,7 +2,9 @@
 
 
 **驾照怎么进：** 车库按 **B** → 比赛周末按 **右摇杆（R3）**。上下选课，L/R 换级别，Y 观看示范，A 挑战或在准备页起跑。结算页 A 重试、X 下一课、B 回选课。首课的绿色框要在框内停稳，越过红线即失败。借车、示范和失败不改变车库；只按原版规则发放改善奖牌奖励和证书赠车。[0.7.3 实测范围](BASELINES.md#nx073)
-**0.7.3 驾照版 · 代码 ac3c8c5**　[启动提示词](START_HERE.txt) · [完整交接文档](HANDOFF.md) · [后续功能及验收](ROADMAP.md)。本轮到此停工，等待用户另行启动下一项。
+**赛道基准与个人计时：** 在选课页按 **X**，左右换赛道、上下换基准等级，Y 示范、A 挑战。基准板 **R3** 用自己车和调校自由计时；选课/基准板的 **−** 调整幽灵显示、提前量与分段对齐。普通模式不要按 + 进设置，+ 是退出游戏。
+
+**0.7.6 北环路面修复版** · [实机新旧对照、已测范围](BASELINES.md#nx076) · [启动提示词](START_HERE.txt) · [完整交接](HANDOFF.md) · [后续功能与验收](ROADMAP.md)。
 
 一代 Switch 的个人自制软件移植项目。完整单机功能以当前 [SimGT 桌面源码](../Assets/Scripts/) 为准，每个构建记录提交号。与桌面版共用 [Simulation](../Assets/Scripts/Simulation)，图形、输入、音频和启动层独立。 [开发依据与实机记录](BASELINES.md)
 
@@ -17,7 +19,7 @@
 
 1. 若正在用 Hekate 的 USB 大容量存储，先在访达推出 SD 卷，等卷消失、主机结束 USB 存储，再按平时的方式进入系统。不要在 eMMC 分区里找程序。[Apple 推出设备说明](https://support.apple.com/guide/mac-help/connect-storage-devices-mac-mchl027f1d66/mac)
 2. 按住右肩键 **R** 打开一款已安装、可正常启动的游戏。选择用户期间保持按住，看到 Sphaira 即可松开。Atmosphère 默认用 R 选择应用接管。相册入口通常给小程序内存，驾驶版要求完整应用。若整合包改了快捷键，以 M0 的 `APPLICATION` 为准。[Atmosphère 配置](https://github.com/Atmosphere-NX/Atmosphere/blob/master/config_templates/override_config.ini)
-3. 联机调试时停在自制软件列表。手动玩时选 **SimGT NX - Drive 0.7.2 Dev**。保留同一张卡上 `switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro` 供开发版读取场景。独立包只有一个 NRO，文件夹和文件使用相同名称。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
+3. 联机调试时停在自制软件列表。手动玩时选 **SimGT NX - Drive 0.7.6 Dev**。保留同一张卡上 `switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro` 供开发版读取场景。独立包只有一个 NRO，文件夹和文件使用相同名称。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
 4. 运行时和 ICU 初始化期间可能短暂黑屏，之后显示加载进度。正常进入车库可以按 Y 看示范，按 A 自驾。按 + 退出，Mono 版可能直接回 HOME。普通启动无需网络。只有使用 NXlink 传入测试参数时，程序才尝试连接发起测试的 Mac。相册和 Sphaira 自己可能记录截图和启动历史。
 
 | 场景 | 控制 |
@@ -51,7 +53,7 @@
 
 0.5.0 沿用桌面版[工坊](../Assets/Scripts/Game/WorkshopSession.cs)。A/B/C 是每个车架独立的设置栏，单机直接使用当前设置。借车也能调校，首次购买会保留设置。轮胎费用按车架和配方计一次，同一车架的三套设置可共用已购胎。常规零件和预设沿用原版规则。空力件目前作用于物理，车身显示仍为原厂模型。0.5.0 当时使用格式 3。回退旧版前请备份两个档位，旧版无法读取新格式。
 
-当前 0.7.2 继续使用 0.7.1 的格式 6，含锦标赛、车手、场次和指挥生涯。已验证从 1 至 5 迁移、6 重读及未知版本保护。0.6.0 起可保存 2,048 个圈速组合。比赛周末参数在本次运行保留。
+当前格式 v9：v7 加驾照、v8 加原厂基准、v9 加个人幽灵选项与关联回放。早期的生涯、车库和最佳成绩仍可读取；未知版本不强写。新个人最佳另存逐帧轨迹，备份进度请保留整个 `config/SimGT-NX` 目录，不要只拷两个 `.zst`。0.6.0 起可保存 2,048 个圈速组合。比赛周末参数在本次运行保留。
 
 ## 掌机与底座对照
 
@@ -65,7 +67,7 @@
 
 ## 日常联调
 
-功能阶段优先使用 [Pad 批次流程](pad/README.md)。按本次改动选择 ui、grid、fleet、tour、climate、enduro、cup 或 career。ui 用隔离档依次取 12 张界面图，再取另一个输出尺寸的 3 张图和恢复后的 1 张图，场景始终为 540p。screens.csv 区分场景高度与实际输出。其余性能和录屏指令保留为历史工具，当前不作为默认流程。
+功能阶段优先使用 [Pad 批次流程](pad/README.md)。按本次改动选择 ui、grid、fleet、tour、climate、enduro、cup、career、school、mastery、guides 或 roadgrain。ui 用隔离档依次取 12 张界面图，再取另一个输出尺寸的 3 张图和恢复后的 1 张图，场景始终为 540p。screens.csv 区分场景高度与实际输出。其余性能和录屏指令保留为历史工具，当前不作为默认流程。
 
 已配对时可直接进入 [SimGT NX - Pad test](pad/README.md)，由 Mac 核对测试结果、HOME 焦点和列表，再完成下一次启动。跑圈时程序每 20 秒在前台报告活动，完成后恢复系统的空闲计时。测试等待页最多保活 15 分钟。未改全局亮度和休眠设置。
 
