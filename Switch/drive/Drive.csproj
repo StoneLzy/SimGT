@@ -18,7 +18,8 @@
   <ItemGroup>
     <Compile Include="Drive.cs" />
     <EmbeddedResource Include="../../Assets/Resources/Style/MenuGlyphs.bytes" LogicalName="MenuGlyphs" />
-    <Compile Include="Weekend.cs" />
+    <Compile Include="Weekend.cs;SchoolSession.cs;SchoolStorage.cs;SchoolMenu.cs" />
+    <Compile Include="../../Assets/Scripts/Game/SchoolProgress.cs" />
     <Compile Include="Instruments.cs" />
     <Compile Include="../../Assets/Scripts/Frontend/DriverDisplay.cs" />
     <EmbeddedResource Include="../../Assets/Resources/FX/ShiftDial.cginc" LogicalName="ShiftDial" />
@@ -42,7 +43,7 @@
     <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs" />
     <Compile Include="FrameSampler.cs" />
     <Compile Include="DriveAudio.cs" />
-    <Compile Include="../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/CupTest.cs;../tests/CareerTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
+    <Compile Include="../tests/SchoolTest.cs;../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/CupTest.cs;../tests/CareerTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
     <Compile Include="../../Assets/Scripts/View/ChaseResponse.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/**/*.cs" />
     <EmbeddedResource Include="../../Assets/Resources/Audio/Trackside.bytes" LogicalName="Trackside" />

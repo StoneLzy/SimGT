@@ -5,7 +5,7 @@ using SimGT;
 // single-car pose ABI. All entries use one shared simulation time.
 internal sealed unsafe partial class Weekend
 {
-    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, CommandInfo=Climate+32, CareerInfo=CommandInfo+8, Size=Radar+MapPoints*MapPoints;
+    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, CommandInfo=Climate+32, CareerInfo=CommandInfo+8, SchoolInfo=Radar+MapPoints*MapPoints, Size=SchoolInfo+8;
     internal readonly Session Run;
     readonly int course,round;
     internal readonly int CommandRound;
@@ -77,17 +77,17 @@ internal sealed unsafe partial class Weekend
         for(int i=0;i<samples.Length;i++) samples[i].Capture(Run.field[i],cut);
     }
 
-    internal void Update(int action,float seconds,Command input)
+    internal void Update(int action,float seconds,Command input,Instructor sampledInput=null)
     {
         Steps=0;
         if(action!=0 && notice>0)notice-=seconds;
-        if(action==0 || Run.Classified) return;
+        if(action==0 || SchoolReady || Attempt?.Done==true || Run.Classified) return;
         if(Run.Ended){
             // Score every remaining car without moving the finish camera.
             Run.Classify(12);
             return;
         }
-        if(action==4 && !Run.ComputerDriver && !Run.Forming && remaining<=0){
+        if(action==4 && Attempt==null && !Run.ComputerDriver && !Run.Forming && remaining<=0){
             Run.Reposition(Run.player);
             samples[0].Capture(Run.player,true);
             carry=0;
@@ -103,12 +103,14 @@ internal sealed unsafe partial class Weekend
         carry+=dt*240;
         int ticks=(int)carry;
         carry-=ticks;
-        for(int j=0;j<ticks && !Run.Ended;j++){
-            Run.StepOnce(Run.Forming?default:input);
+        for(int j=0;j<ticks && !Run.Ended && Attempt?.Done!=true;j++){
+            float from=Run.player.car.s;
+            Run.StepOnce(Teacher!=null?Teacher.Drive(Run):sampledInput!=null?sampledInput.Drive(Run):Run.Forming?default:input);
+            Attempt?.Sample(Run,from,SchoolLimit);
             Steps++;
             Capture();
         }
-        if(Run.Ended) carry=1;
+        if(Run.Ended || Attempt?.Done==true) carry=1;
     }
     internal void Write(float* p)
     {
@@ -120,6 +122,7 @@ internal sealed unsafe partial class Weekend
             p[Stops+2*i]=e.stops;p[Stops+2*i+1]=e.penalties.missedStops;
             q[36]=e.rank;q[37]=e.finish;q[38]=e.penalty;q[39]=e.car.spec.setup.car;
         }
+        WriteStudy(p+SchoolInfo);
         InstrumentsFrame(p+Instruments);
         p[Timing]=samples.Length;
         p[Timing+1]=Run.Forming?Math.Max(0,-Run.GreenClock):(float)remaining;

@@ -53,6 +53,7 @@ internal sealed unsafe partial class DriverBook
         }
         WriteSeasons(w);
         WriteTeam(w);
+        WriteSchool(w);
         return stream.ToArray();
     }
 
@@ -66,6 +67,7 @@ internal sealed unsafe partial class DriverBook
             WriteProfile=StoreTuning
         };
         result.RestoreNx(fields[Car],fields[Serial],owned,extra);
+        result.school.Validate();
         if(length==0)return result;
         using var stream=new MemoryStream(raw,0,length,false);
         stream.Position=garageOffset;
@@ -89,6 +91,7 @@ internal sealed unsafe partial class DriverBook
         }
         if(revision>=5)ReadSeasons(r,result);
         if(revision>=6)ReadTeam(r,result);
+        if(revision>=7)ReadSchool(r,result);
         if(stream.Position!=length)throw new InvalidDataException();
         return result;
     }

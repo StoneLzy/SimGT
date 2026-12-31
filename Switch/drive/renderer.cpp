@@ -83,6 +83,11 @@ struct CupPanel {
     char lines[32][64]{};
     int view=0,cursor=0,round=0,flags=0;
 } cups;
+struct AcademyPanel {
+    char lines[24][384]{};int view=0,row=0,flags=0,homeCourse=0;
+    GLuint program=0,vao=0,buffer=0;int vertices=0;
+    bool ready=false;
+} academy;
 bool inCup=false,directing=false,inCareer=false,radioCamera=false;
 char market[6][64]{};
 int activeSlot=0,activePP=0,activeLimit=0;
@@ -563,7 +568,7 @@ void schedule(){
         choice("天气",skiesMenu[draft.sky]);
     }
     text(draft.driverPage?"↑ ↓   选择     ← →   调整     X   赛事":
-         "L / R   赛道     X   驾驶设定     Y   锦标赛     −   指挥生涯",154,637,18,ice);
+         "L / R  赛道    X  驾驶    Y  锦标赛    −  生涯    R3  驾照",154,637,18,ice);
     right("A   应用          B   取消",1124,638,22,teal,1);
 }
 
@@ -764,11 +769,13 @@ void strategy(const float *p,bool demo){
                    phase==4?"自动出站":phase==3?"准备出站":phase==1?"R3   取消":
                    finalLap?"手动进站":"R3   预约进站",925,484,17,teal);
 }
+#include "school_hud.h"
 void layout(const float* p,int mode,bool paused,bool profile,int view) {
     char s[128];
     const int entries=int(p[grid::count]);
     const bool sprint=entries>1;
-    if (mode && !bench.done && p[grid::state]>0) {standings(p,mode);flush();return;}
+    if(!bench.done && (academy.view==1 || academy.view==3)){academyPanel();flush();return;}
+    if (mode && !bench.done && !academy.view && p[grid::state]>0) {standings(p,mode);flush();return;}
     if (mode==0 && cups.view) {calendar();flush();return;}
     if (mode==0 && planning) {schedule();flush();return;}
     if (mode==0 && sheet.count) {workshop();flush();return;}
@@ -849,6 +856,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         key(1149,"+","退出");
     } else {
         instruments(p,profile);
+        if(academy.view==2 && !bench.done)academyDrive(p,paused);
         if(directing && !paused && !bench.done){
             const auto q=p+grid::command;
             plate(354,30,571,80,13,dark);
@@ -877,7 +885,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         if(!paused && !bench.done && (!bench.test || bench.test==live::Enduro) &&
            (p[grid::pit] || p[grid::pit+14]>=0 || (p[grid::pit+2] && p[13]+2>=p[grid::laps] && !p[grid::pit+1]))){
             strategy(p,mode==2);
-        }else if (!bench.test && !paused && !directing) {
+        }else if (!academy.view && !bench.test && !paused && !directing) {
             outline=true;
             if(mode==2)center("观摩     B 返回     R 视角     − 暂停",640,57,17,white,Medium);
             else if(p[30]<6 && p[grid::countdown]<=0)
@@ -1570,6 +1578,12 @@ void render(const float *p,bool beforeHud=false) {
         glDisable(GL_BLEND);
         glDepthMask(GL_TRUE);
     }
+    if(mode && academy.view==2 && academy.vertices){
+        glUseProgram(academy.program);set(academy.program,"VP",vp);
+        glEnable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        glBindVertexArray(academy.vao);glDrawArrays(GL_TRIANGLES,0,academy.vertices);
+        glDisable(GL_BLEND);glDepthMask(GL_TRUE);
+    }
     if(lit && w[25]>.015f && w[30]>.01f){
         const GLuint rain=weather.rain;
         glBindVertexArray(vao);glUseProgram(rain);
@@ -1709,7 +1723,7 @@ extern "C" int drive_open(const unsigned char *font,int size,const char *dial,in
     bench.requested=live::openSession();
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
+    return bench.requested==live::School ? 7 : bench.requested==live::Interface ? 6 : bench.requested==live::Career ? 5 : bench.requested==live::Cup ? 4 : bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
 }
 
 extern "C" void drive_probe_result(int success) {
@@ -1844,6 +1858,36 @@ static bool selectCircuit(int id){
     hud::loading(1,"准备完成");
     return true;
 }
+extern "C" void drive_school(int view,int row,int flags,const char* lines){
+    if(lines && view>0 && view<=3){memcpy(academy.lines,lines,sizeof academy.lines);}
+    if(!academy.view && view==1)academy.homeCourse=venue;
+    if(!view){planning=true;draft.driverPage=false;}
+    academy.row=row;academy.flags=flags;academy.view=view;
+}
+extern "C" int drive_school_scene(int course,int redline,int watch){
+    bool leaving=course<0;
+    if(!selectCircuit(leaving?academy.homeCourse:course))return 0;
+    mode=leaving?0:watch?2:1;
+    paused=inCup=inCareer=directing=false;raceState=0;
+    if(!leaving){paintIndex=0;activeLimit=redline;}
+    academy.ready=!leaving;academy.vertices=0;
+    camera=0;frameDt=0;last=0;stats={};
+    return venue+1;
+}
+extern "C" void drive_school_marks(const float* v,int n){
+    academy.vertices=0;
+    if(!v||n<=0)return;
+    if(!academy.program){
+        academy.program=program("layout(location=0) in vec4 mark; uniform mat4 VP; flat out int idx; void main(){idx=int(mark.w);gl_Position=VP*vec4(mark.xyz,1.);}",
+            "flat in int idx;out vec4 colour;void main(){const vec4 t[6]=vec4[6](vec4(.29,.91,1.,.96),vec4(.35,1.,.71,.94),vec4(1.,.32,.12,.93),vec4(.08,.95,.58,.19),vec4(1.,1.,1.,.89),vec4(.04,.09,.15,.74));colour=t[idx];}");
+        if(!academy.program)return;
+        glGenVertexArrays(1,&academy.vao);glGenBuffers(1,&academy.buffer);
+    }
+    glBindVertexArray(academy.vao);glBindBuffer(GL_ARRAY_BUFFER,academy.buffer);
+    glBufferData(GL_ARRAY_BUFFER,4*sizeof(float)*n,v,GL_DYNAMIC_DRAW);
+    glEnableVertexAttribArray(0);glVertexAttribPointer(0,4,GL_FLOAT,GL_FALSE,0,nullptr);
+    academy.vertices=n;
+}
 extern "C" int drive_round(int course,int paint,int redline){
     if(!selectCircuit(course))return 0;
     options.circuit=venue;
@@ -1853,6 +1897,51 @@ extern "C" int drive_round(int course,int paint,int redline){
 }
 // Short isolated path through the real input handlers. Keys never leave
 // the process. A physical B or + still cancels a run.
+static Input schoolInput(int step){
+    Input in{};
+    if(step==1 || step==18 || step==19 || step==20)in.back=true;
+    if(step==2)in.spin=true;
+    if(step==3)in.camera=true;
+    if(step==5)in.previous=true;
+    if(step==6)in.demo=true;
+    if(step==4 || step==7 || step==9 || step==10 || step==12 || step==13 || step==15 || step==16 || step==21)in.start=true;
+    if(step==11)in.gas=1;
+    return in;
+}
+static void schoolFrame(const float* p){
+    const int n=bench.tickWait;
+    bool ok=true,take=false;
+    switch(n){
+        case 0:ok=ledger.visible && !mode;break;
+        case 1:ok=planning;break;
+        case 2:case 5:ok=academy.view==1 && (academy.flags&2);take=n==2;break;
+        case 3:case 4:ok=academy.view==1 && !(academy.flags&2);break;
+        case 6:ok=academy.view==2 && mode==2 && academy.ready && academy.vertices>0;take=true;break;
+        case 9:case 12:case 15:ok=academy.view==2 && mode==1 && academy.ready;break;
+        case 7:case 10:case 13:case 16:ok=academy.view==2 && !academy.ready && p[grid::school]==1;break;
+        case 8:case 11:case 14:case 17:
+            if(academy.view==2){
+                if(p[30]>75)ok=false;
+                else {
+                    if(n==8 && bench.shot==2 && p[grid::school+5]<32 && p[grid::school+5]>0){
+                        live::still(++bench.shot,height,true);last=0;
+                    }
+                    return;
+                }
+            }else ok=academy.view==3 && int(p[grid::school+2])==(n==11?6:1);
+            take=n!=17;
+            break;
+        case 18:ok=academy.view==1 && !mode && venue==academy.homeCourse && int(p[grid::model])==selectedCar;take=true;break;
+        case 19:ok=!academy.view && planning;break;
+        case 20:ok=!planning && !mode;break;
+        case 21:ok=mode==1 && !academy.view;break;
+    }
+    if(!ok){char msg[96];snprintf(msg,sizeof msg,"School check %d: view %d mode %d flags %d",n,academy.view,mode,academy.flags);
+        live::finish(false);bench.done=true;fail(msg);return;}
+    if(take){live::still(++bench.shot,height,true);last=0;}
+    ++bench.tickWait;
+    if(n==21)bench.advance=true;
+}
 static Input interfaceInput(int frame){
     Input in{};
     switch(frame){
@@ -1891,7 +1980,7 @@ static void interfaceFrame(){
 extern "C" int drive_input(float *axes) {
     axes[9]=axes[10]=0;
     axes[28]=axes[29]=axes[30]=axes[31]=axes[36]=axes[37]=0;
-    for(int i=38;i<43;i++)axes[i]=0;
+    for(int i=38;i<44;i++)axes[i]=0;
     WeekendSettings{}.write(axes);
     if (failure[0]) return -1;
     Input in;
@@ -1923,8 +2012,25 @@ extern "C" int drive_input(float *axes) {
 #endif
     int action=0;
     const bool gallery=bench.active() && bench.test==live::Interface && !bench.advance && !in.back;
+    const bool lessonReplay=bench.active() && bench.test==live::School && !bench.advance && !in.back;
     if(gallery)in=interfaceInput(bench.tickWait);
-    if (!mode && !planning && !choosing && ledger.visible && (!bench.test || gallery) && !bench.requested) {
+    if(lessonReplay){in=schoolInput(bench.tickWait);axes[43]=(bench.tickWait==14||bench.tickWait==17)?1.f:0.f;}
+    if(academy.view && (!bench.test || lessonReplay)){
+        int key=0;
+        if(academy.view==1 || academy.view==3){
+            key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
+                in.previous?5:in.camera?6:in.demo?8:in.reset?9:0;
+            in={};
+        }else if(in.back){key=12;in={};}
+        else if(academy.ready){
+            if(in.start){key=16;academy.ready=false;}
+            in={};
+        }else if((paused && in.start)||in.reset){
+            key=(mode==2&&!paused)?18:17;in={};
+        }
+        if(key){axes[9]=6;axes[10]=key;}
+    }
+    if (!mode && !planning && !choosing && ledger.visible && (!bench.test || gallery || lessonReplay) && !bench.requested) {
         // Open on release so holding L then pressing X still starts the capture test.
         if(sheet.count || cups.view){
             int key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
@@ -1952,7 +2058,7 @@ extern "C" int drive_input(float *axes) {
             bench.test==live::AA || bench.test==live::Drive || bench.race())
             probes::start(bench.test==live::Drive || bench.race());
     }
-    if (bench.test && in.back && !gallery) {
+    if (bench.test && in.back && !gallery && !lessonReplay) {
         probes::stop();
         live::finish(false);
         bench={};
@@ -1998,8 +2104,8 @@ extern "C" int drive_input(float *axes) {
             if (supersample && bench.test==live::AA) target=1440;
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
-            mode=(bench.calendar() || bench.test==live::Interface || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
-            profile=!bench.race() && bench.test!=live::Interface && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            mode=(bench.calendar() || bench.test==live::School || bench.test==live::Interface || bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
+            profile=!bench.race() && bench.test!=live::School && bench.test!=live::Interface && bench.test!=live::Climate && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
@@ -2012,7 +2118,7 @@ extern "C" int drive_input(float *axes) {
             return mode?3:2;
         }
     }
-    if (bench.test && !gallery) in={};
+    if (bench.test && !gallery && !lessonReplay) in={};
     if(bench.active() && bench.calendar() && !mode){
         // Garage -> weekend -> calendar -> B-Spec -> start. Route the
         // same keys to the managed menu on the isolated launch.
@@ -2059,10 +2165,13 @@ extern "C" int drive_input(float *axes) {
         in.start=step==2;
         in.demo=step==3;
     }
-    if(!mode && !choosing && !sheet.count && (!bench.test || gallery || bench.test==live::Tour || bench.calendar()) &&
-       !bench.requested && (planning || in.back)){
+    if(!mode && !choosing && !sheet.count && (!bench.test || gallery || lessonReplay || bench.test==live::Tour || bench.calendar()) &&
+       !academy.view && !bench.requested && (planning || in.back)){
         if(!planning){draft=options;draft.driverPage=false;optionRow=0;planning=true;sheet.openKey=false;}
         else if(in.back)planning=false;
+        else if(in.spin && !draft.driverPage && ledger.visible){
+            planning=false;axes[9]=6;axes[10]=0;
+        }
         else if(in.reset){draft.driverPage=!draft.driverPage;optionRow=0;}
         else if(in.demo && draft.driverPage){draft.autoWet=!draft.autoWet;draft.tyre=-1;}
         else if(in.pause && !draft.driverPage && ledger.visible){
@@ -2190,7 +2299,7 @@ extern "C" int drive_input(float *axes) {
     axes[6]=mode?(inCareer?grid::Career:inCup?grid::Cup:options.kind):grid::Free;
     axes[7]=options.race() ? options.laps : 1;
     if(mode==1 && !bench.test && !raceState && action==1){
-        axes[28]=in.spin;axes[29]=in.power;
+        axes[28]=academy.view?0.f:float(in.spin);axes[29]=academy.view?0.f:float(in.power);
         axes[30]=in.start;axes[31]=in.demo;axes[36]=in.reset;axes[37]=in.previous;
     }
     if(bench.active() && bench.test==live::Career && action==1 && bench.tickWait==5){
@@ -2231,6 +2340,7 @@ extern "C" void drive_frame(float *p) {
     render(p);
     probes::endDraw();
     if (bench.active() && bench.test==live::Interface)interfaceFrame();
+    if (bench.active() && bench.test==live::School)schoolFrame(p);
     if (bench.active() && bench.test==live::Fleet) {
         const int frame=bench.shot;
         const int stage=(frame-1)%7,row=(frame-1)/7;
