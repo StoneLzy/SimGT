@@ -102,7 +102,7 @@ internal sealed unsafe partial class DriverBook
     }
     internal void RefreshCar(){Pick();Show();}
     internal bool Buy(int model){
-        if(readOnly||(uint)model>=Model.All.Length||data[Extras]>=MaxExtra||
+        if(readOnly||(uint)model>=Model.All.Length||Model.All[model].TunerOnly||data[Extras]>=MaxExtra||
            Balance<ShowroomStock.Price(model))return false;
         Checkpoint();
         if(failed||readOnly)return false;

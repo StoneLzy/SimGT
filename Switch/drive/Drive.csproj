@@ -44,7 +44,7 @@
     <Compile Include="../../Assets/Scripts/Game/Collection.cs" />
     <Compile Include="../../Assets/Scripts/Game/TyreInventory.cs" />
     <Compile Include="../../Assets/Scripts/Game/WeekendPlan.cs" />
-    <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs" />
+    <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs;../../Assets/Scripts/Game/ShowroomCatalogue.cs" />
     <Compile Include="FrameSampler.cs" />
     <Compile Include="DriveAudio.cs" />
     <Compile Include="../tests/SchoolTest.cs;../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/CupTest.cs;../tests/CareerTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />

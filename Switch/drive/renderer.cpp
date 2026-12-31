@@ -70,14 +70,37 @@ struct CarAsset {
 static_assert(sizeof(CarAsset::Info)==72);
 struct Listing {
     struct Names {char key[24],make[24],label[40],code[12],driver[16];} names;
-    int asset,year,limit,pp,price,copies;
+    int asset,year,limit,pp,price,copies,hp,mass;
     bool direct;
     float bumperBias;
 } models[maxModels];
 static_assert(sizeof(Listing::Names)==116);
 int modelCount=0,packedCount=0,selectedCar=0,defaultCar=0;
 int order[maxModels],highlight=0;
-bool choosing=false,buying=false;
+struct StockShelf {
+    char labels[3][64]{};
+    int membership[maxModels]{};
+};
+vector<StockShelf> shelves[2];
+struct Browse {
+    int view=0,group=0,shelf=0;
+    vector<int> rows;
+} browse;
+void browseRefresh(int prefer){
+    browse.rows.clear();
+    for(int i=0;i<modelCount;i++){
+        int id=order[i];
+        if(browse.view==0){browse.rows.push_back(id);continue;}
+        if(shelves[browse.group].empty())continue;
+        int flag=shelves[browse.group][browse.shelf].membership[id];
+        if(browse.view==1?(flag&1)&&models[id].copies>0:(flag&2))browse.rows.push_back(id);
+    }
+    const auto it=std::find(browse.rows.begin(),browse.rows.end(),prefer);
+    highlight=it==browse.rows.end()?0:int(it-browse.rows.begin());
+}
+int browseModel(){return browse.rows.empty()?-1:browse.rows[highlight];}
+bool stockModel(int id){return id>=0&&!shelves[0].empty()&&(shelves[0][0].membership[id]&2);}
+bool choosing=false,buying=false,comparing=false;
 int serial=0,remainingSlots=0;
 struct Sheet {
     char labels[32][48]{};
@@ -472,21 +495,27 @@ void catalogue() {
     rect(0,0,1280,720,vec4(.005,.019,.035,.73));
     rect(108,37,1064,647,vec4(.012,.034,.054,.97));
     rect(108,37,1064,5,teal);
-    text("选择车辆",151,106,50,white,1);
+    const char* headings[]={"选择车辆","我的车库","汽车展厅"};
+    text(headings[browse.view],151,106,50,white,1);
+    if(browse.view!=0&&!shelves[browse.group].empty()){
+        const auto& filter=shelves[browse.group][browse.shelf];
+        text(filter.labels[0],480,106,25,teal,Medium);
+        if(filter.labels[2][0])text(filter.labels[2],480,129,16,ice,Medium);
+    }
     if (ledger.visible) {
         snprintf(s,sizeof s,"%lld CR",ledger.credits);
         right(s,878,100,23,white,1);
     }
-    snprintf(s,sizeof s,"%02d   /   %02d     车型",highlight+1,modelCount);
+    snprintf(s,sizeof s,"%02d   /   %02d     车型",browse.rows.empty()?0:highlight+1,int(browse.rows.size()));
     right(s,1133,100,20,teal);
     text("品牌",174,155,16,ice);
     text("车型",416,155,16,ice);
     right("年份",977,155,16,ice);
     right("PP",1108,155,16,ice);
     int start=highlight/pageSize*pageSize;
-    for (int j=0;j<pageSize && j+start<modelCount;++j) {
+    for (int j=0;j<pageSize && j+start<int(browse.rows.size());++j) {
         int row=start+j;
-        const auto &m=models[order[row]];
+        const auto &m=models[browse.rows[row]];
         float y=166+j*53;
         vec4 c=row==highlight ? teal : white;
         if (row==highlight) {rect(147,y,987,52,vec4(.018,.203,.221,1));rect(147,y,4,52,teal);}
@@ -495,12 +524,37 @@ void catalogue() {
         text(m.names.label,416,y+36,26,c,1);
         snprintf(s,sizeof s,"%d",m.year);right(s,977,y+35,22,c);
         snprintf(s,sizeof s,"%d",m.pp);right(s,1108,y+35,24,c,1);
-        if (order[row]==selectedCar) rect(1119,y+23,7,7,teal);
+        if (browse.rows[row]==selectedCar) rect(1119,y+23,7,7,teal);
+    }
+    if(browse.rows.empty()){
+        center("没有符合条件的车辆",640,345,28,ice,Medium);
+        text("← → 分类    L3 品牌 / 类别    R3 切换    B 返回",151,652,20,ice);
+        return;
     }
     if (ledger.visible && (!bench.test || bench.test==live::Interface)) {
-        const auto &car=models[order[highlight]];
+        const auto &car=models[browseModel()];
         const bool space=remainingSlots>0;
-        const bool canBuy=space && ledger.state<2 && ledger.credits>=car.price;
+        const bool canBuy=stockModel(browseModel()) && space && ledger.state<2 && ledger.credits>=car.price;
+        if(comparing&&!buying){
+            rect(0,0,1280,720,vec4(.002,.01,.019,.72));
+            rect(172,139,936,434,vec4(.011,.034,.055,1));rect(172,139,936,4,teal);
+            text("车辆对比",212,208,35,white,Headline);
+            text("当前车辆 · 已选调校",212,251,18,ice,Medium);
+            text("候选车辆 · 原厂",690,251,18,ice,Medium);
+            const auto &current=models[selectedCar];const char* names[]={current.names.label,car.names.label};
+            for(int j=0;j<2;j++){int x=j?690:212;const char* name=names[j];
+                text(name,x,290,fitSize(name,387,28,Headline),white,Headline);}
+            rect(640,235,1,259,rule);
+            snprintf(s,sizeof s,"%d",activePP?activePP:current.pp);text("PP",216,333,19,ice);right(s,603,333,25,teal,Headline);
+            snprintf(s,sizeof s,"%d",car.pp);text("PP",692,333,19,ice);right(s,1068,333,25,teal,Headline);
+            text("马力",216,379,20,ice,Medium);text("质量",216,425,20,ice,Medium);
+            right(market[3][0]?market[3]:"—",603,379,25,white,Headline);right(market[4][0]?market[4]:"—",603,425,25,white,Headline);
+            snprintf(s,sizeof s,"%d hp",car.hp);text("马力",692,379,20,ice,Medium);right(s,1068,379,25,white,Headline);
+            snprintf(s,sizeof s,"%d kg",car.mass);text("质量",692,425,20,ice,Medium);right(s,1068,425,25,white,Headline);
+            snprintf(s,sizeof s,"%d CR",car.price);text("原厂售价",692,476,20,ice,Medium);right(s,1068,476,25,white,Headline);
+            text("松开 ZL 返回",216,540,20,teal,Medium);
+            return;
+        }
         if (buying) {
             rect(0,0,1280,720,vec4(.003,.01,.018,.74));
             rect(300,205,680,310,vec4(.012,.034,.054,1));
@@ -517,10 +571,11 @@ void catalogue() {
             snprintf(s,sizeof s,"%d Cr.    /    已收藏 %d 辆",car.price,car.copies);
             text(s,156,621,19,white);
             text(ledger.state>=2 ? saveNote() : !space ? "车库已满" :
-                 (canBuy?"X    购买":"余额不足"),156,655,18,canBuy?teal:red);
+                 (!stockModel(browseModel())?"改装车商店专售":canBuy?"X    购买":"余额不足"),156,655,18,canBuy?teal:red);
             if (car.copies>1) text("Y    下一辆",467,655,18,teal);
-            right("L / R   翻页",1123,621,17,ice);
-            right("A   选择          B   返回",1122,655,21,teal);
+            if(browse.view==0)right("L / R 翻页    R3 切换车库 / 展厅",1123,621,17,ice);
+            else right("L / R 翻页    ← → 分类    L3 品牌 / 类别    R3 切换",1123,621,17,ice);
+            right(browse.view==2&&car.copies==0?"ZL 对比    A 试车    B 返回":"ZL 对比    A 选择    B 返回",1122,655,20,teal);
         }
         return;
     }
@@ -1813,13 +1868,25 @@ extern "C" void drive_probe_result(int success) {
     live::inventory(success!=0);
 }
 
+extern "C" int drive_shelf(int group,int index,int n,const char* labels,const int* membership){
+    if(group<0||group>1||index!=int(shelves[group].size())||index>48||n!=modelCount||!labels||!membership)return 0;
+    StockShelf shelf;
+    memcpy(shelf.labels,labels,sizeof shelf.labels);
+    for(int i=0;i<n;i++){if(membership[i]<0||membership[i]>3||membership[i]==2)return 0;shelf.membership[i]=membership[i];}
+    shelves[group].push_back(shelf);return 1;
+}
+extern "C" void drive_catalogue_state(int* state){
+    if(!state)return;const int id=browseModel();
+    state[0]=choosing;state[1]=browse.view;state[2]=browse.group;state[3]=browse.shelf;
+    state[4]=int(browse.rows.size());state[5]=id;state[6]=stockModel(id);state[7]=buying;
+}
 extern "C" void drive_balance(int64_t credits,int wins,int starts,float best,int award,int status) {
     ledger={credits,wins,starts,award,status,best,true};
 }
 
 // Model IDs belong to the simulation, independent of asset order and
 // alphabetical presentation. Both LODs must be present for every model.
-extern "C" int drive_car(int id,int count,const char *text,int year,int limit,int pp,int direct,int initial,float bumperBias) {
+extern "C" int drive_car(int id,int count,const char *text,int year,int limit,int pp,int direct,int initial,float bumperBias,int hp,int mass) {
     if (count*2!=packedCount || id!=modelCount || id<0 || id>=count ||
         initial<0 || initial>=count || !text) return fail("Bad model catalogue");
     Listing &m=models[id];
@@ -1833,7 +1900,7 @@ extern "C" int drive_car(int id,int count,const char *text,int year,int limit,in
     }
     if (m.asset<0) return fail("Missing car model");
     for (int k=0;k<id;k++) if (models[k].asset==m.asset) return fail("Duplicate model ID");
-    m.year=year;m.limit=limit;m.pp=pp;m.direct=direct!=0;m.bumperBias=bumperBias;
+    m.year=year;m.limit=limit;m.pp=pp;m.direct=direct!=0;m.bumperBias=bumperBias;m.hp=hp;m.mass=mass;
     order[modelCount++]=id;
     if (modelCount==count) {
         std::sort(order,order+modelCount,[](int a,int b){
@@ -2292,6 +2359,7 @@ extern "C" int drive_input(float *axes) {
         bench.requested=in.handbrake?live::Capture:live::Laps;
     if (bench.requested) {
         bench.test=bench.requested;
+        browse.view=browse.group=browse.shelf=0;
         bench.requested=0;
         bench.resolution=height;
         bench.advance=true;
@@ -2442,31 +2510,38 @@ extern "C" int drive_input(float *axes) {
         in={};
     }
     if (!mode && (!bench.test || gallery || bench.test==live::Fleet) && (choosing || in.pause)) {
+        comparing=ledger.visible&&!bench.test&&in.brake>.55f;
         if (!choosing) {
-            choosing=true;
-            highlight=int(std::find(order,order+modelCount,selectedCar)-order);
+            choosing=true;browseRefresh(selectedCar);
         } else if (buying) {
             if (in.back || in.pause) buying=false;
-            else if (in.start) {
+            else if (in.start && browseModel()>=0) {
                 buying=choosing=false;
-                axes[9]=1;axes[10]=float(order[highlight]);
+                axes[9]=1;axes[10]=float(browseModel());
             }
         } else if (in.back || in.pause) choosing=false;
-        else if (ledger.visible && !bench.test && in.reset) {
-            buying=remainingSlots>0 && ledger.state<2 && ledger.credits>=models[order[highlight]].price;
-        } else if (ledger.visible && !bench.test && in.demo && models[order[highlight]].copies>1) {
-            choosing=false;
-            axes[9]=2;axes[10]=float(order[highlight]);
-        } else if (in.start) {
-            choosing=false;
-            if (selectedCar!=order[highlight]) {
-                selectedCar=order[highlight];action=2;paintIndex=0;orbit=-.78f;
+        else if (ledger.visible && !bench.test && in.spin) {
+            int old=browseModel();browse.view=(browse.view+1)%3;browse.group=0;browse.shelf=0;browseRefresh(old);
+        } else if (ledger.visible && !bench.test && browse.view && in.power) {
+            int old=browseModel();browse.group=1-browse.group;browse.shelf=0;browseRefresh(old);
+        } else if (ledger.visible && !bench.test && browse.view && (in.mark||in.aa)) {
+            int old=browseModel(),n=int(shelves[browse.group].size());
+            if(n){browse.shelf=(browse.shelf+n+(in.mark?1:-1))%n;browseRefresh(old);}
+        } else if (!browse.rows.empty()) {
+            int id=browseModel(),n=int(browse.rows.size());
+            if (ledger.visible && !bench.test && in.reset) {
+                buying=stockModel(id)&&remainingSlots>0&&ledger.state<2&&ledger.credits>=models[id].price;
+            } else if (ledger.visible && !bench.test && in.demo && models[id].copies>1) {
+                choosing=false;axes[9]=2;axes[10]=float(id);
+            } else if (in.start) {
+                choosing=false;
+                if (selectedCar!=id) {selectedCar=id;action=2;paintIndex=0;orbit=-.78f;}
+            } else {
+                if (in.stats) highlight=(highlight+n-1)%n;
+                if (in.quality) highlight=(highlight+1)%n;
+                if ((!browse.view && in.mark)||in.camera) highlight=std::min(n-1,highlight+pageSize);
+                if ((!browse.view && in.aa)||in.previous) highlight=std::max(0,highlight-pageSize);
             }
-        } else {
-            if (in.stats) highlight=(highlight+modelCount-1)%modelCount;
-            if (in.quality) highlight=(highlight+1)%modelCount;
-            if (in.mark || in.camera) highlight=std::min(modelCount-1,highlight+pageSize);
-            if (in.aa || in.previous) highlight=std::max(0,highlight-pageSize);
         }
         in={};
     }

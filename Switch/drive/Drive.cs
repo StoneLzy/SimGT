@@ -24,7 +24,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern void drive_season(int round,int rank,int points,long balance,int xp,int valid);
     [DllImport(Native)] static extern int drive_words(int group,int count,byte* captions);
     [DllImport(Native)] static extern int drive_compound(int row,int id,int count,byte* code);
-    [DllImport(Native)] static extern int drive_car(int id,int count,byte* text,int year,int limit,int pp,int direct,int initial,float bumperBias);
+    [DllImport(Native)] static extern int drive_car(int id,int count,byte* text,int year,int limit,int pp,int direct,int initial,float bumperBias,int hp,int mass);
     [DllImport(Native)] static extern int drive_input(float* axes);
     [DllImport(Native)] static extern void drive_frame(float* pose);
     [DllImport(Native)] static extern void drive_close(int error);
@@ -114,8 +114,22 @@ internal static unsafe class Drive
             Label(text+88,12,m.code);
             Caption(text+100,16,i==0?"自己":i<Session.RosterSize?Session.DriverName(i):"");
             if(drive_car(i,Model.All.Length,text,m.year,(int)spec.limit,(int)MathF.Round(spec.PP),
-                         m.Direct?1:0,initial,m.BumperBias)==0) throw new InvalidOperationException("Unmatched vehicle assets");
+                         m.Direct?1:0,initial,m.BumperBias,(int)MathF.Round(spec.hp),(int)MathF.Round(spec.mass))==0) throw new InvalidOperationException("Unmatched vehicle assets");
         }
+    }
+
+    [DllImport(Native)] static extern int drive_shelf(int group,int index,int n,byte* labels,int* membership);
+    [DllImport(Native)] static extern void drive_catalogue_state(int* state);
+    static void RegisterShelves(){
+        byte* text=stackalloc byte[64*3];int* membership=stackalloc int[Model.All.Length];
+        void Add(int group,int row,StockShelf shelf){
+            Caption(text,64,shelf.title);Caption(text+64,64,shelf.subtitle);Caption(text+128,64,shelf.country);
+            for(int i=0;i<Model.All.Length;i++)membership[i]=(shelf.Matches(i)?1:0)|(shelf.Includes(i)?2:0);
+            if(drive_shelf(group,row,Model.All.Length,text,membership)!=1)throw new InvalidOperationException("Catalogue shelf mismatch");
+        }
+        for(int i=0;i<ShowroomCatalogue.classes.Length;i++)Add(0,i,ShowroomCatalogue.classes[i]);
+        Add(1,0,ShowroomCatalogue.all);int row=1;
+        foreach(var region in ShowroomCatalogue.brands)foreach(var shelf in region)Add(1,row++,shelf);
     }
 
     static int Open(){
@@ -181,7 +195,7 @@ internal static unsafe class Drive
             if(launch==1 && Environment.GetEnvironmentVariable("NX_DRIVER_DIR")!=null)book=new DriverBook(id);
 #endif
             if(book!=null)id=book.Selected;
-            RegisterCars(id);
+            RegisterCars(id);RegisterShelves();
             WeatherView.Upload();
             book?.Register();if(book!=null)DriverMenu.Name(book);
             using var sound = new DriveAudio(id,Data);
@@ -207,6 +221,8 @@ internal static unsafe class Drive
             bool weekend=Environment.GetEnvironmentVariable("NX_WEEKEND_TEST")!=null;
             bool tuning=Environment.GetEnvironmentVariable("NX_TUNE_TEST")!=null;
             bool identityTest=Environment.GetEnvironmentVariable("NX_IDENTITY_TEST")!=null;
+            bool catalogueTest=Environment.GetEnvironmentVariable("NX_CATALOGUE_TEST")!=null;
+            int* catalogueState=stackalloc int[8];
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
             int frame = 0;
 #endif
@@ -450,6 +466,10 @@ internal static unsafe class Drive
                 if(tuning){
                     var setup=run.player.car.spec.setup;
                     Console.WriteLine($"tune {++frame} {action} {book.Slot} {book.Balance} {setup.ecu} {setup.tyre} {run.ticks} {book.Paint} {book.State} {run.mode}");
+                }
+                if(catalogueTest){
+                    var v=catalogueState;drive_catalogue_state(v);
+                    Console.WriteLine($"catalogue {++frame} {v[0]} {v[1]} {v[2]} {v[3]} {v[4]} {v[5]} {v[6]} {v[7]} {book.Selected} {book.Vin} {book.Balance}");
                 }
                 if(identityTest){
                     var c=book.Card;

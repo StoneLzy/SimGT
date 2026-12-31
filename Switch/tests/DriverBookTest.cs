@@ -172,6 +172,19 @@ internal static class DriverBookTest
         }
         // V10 card writes use the same journal as tuning and results.
         var cardBook=new DriverBook(id);
+        int tunerOnly=Array.FindIndex(Model.All,x=>x.TunerOnly);
+        Check(tunerOnly>=0&&!ShowroomCatalogue.all.Includes(tunerOnly)&&ShowroomCatalogue.all.Matches(tunerOnly),"Tuner-only garage/retail distinction");
+        long catalogueBalance=cardBook.Balance;
+        Check(!cardBook.Buy(tunerOnly)&&cardBook.Balance==catalogueBalance,"Tuner-only model sold through ordinary dealer");
+        int ordinary=0;
+        for(int model=0;model<Model.All.Length;model++){
+            int memberships=0;
+            foreach(var region in ShowroomCatalogue.brands)for(int i=1;i<region.Length;i++)if(region[i].Includes(model))memberships++;
+            Check(memberships==(Model.All[model].TunerOnly?0:1),"Exact brand membership "+model);
+            if(memberships>0)ordinary++;
+        }
+        Check(ordinary==66,"Dealer roster");
+        Console.WriteLine("Shared dealer catalogue: all 66 retail models exactly one brand; tuner-only model excluded from direct purchase.");
         var card=cardBook.Card.Copy();card.name="TEST 71";card.number=71;
         card.plate=new Registration{style=4,region=2,text="1234"};card.helmet=3;card.decoration=4;card.ink=9;
         long cardBalance=cardBook.Balance;int cardVin=cardBook.Vin;
