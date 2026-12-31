@@ -14,10 +14,14 @@ ip=192.168.1.10
 "$py" Switch/pad/client.py "$ip" status
 # 只改了比赛逻辑通常只跑 race
 caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test race --park
+# 同一台保留原始 0.6.0 完整包的主机，场景不变时可只发 Dev 版
+NX_REUSE_060=1 caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test enduro --park
 # 车型、比赛和抗锯齿一起变化才需下列整批
 caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test fleet race quality stills --park
 "$py" Switch/pad/client.py "$ip" stop
 ```
+
+开发包需要保留 `switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro`。资源变动、基础包丢失或移动后，去掉 `NX_REUSE_060=1` 发普通自带资源的版本。两种部署使用不同目录。Dev 入口在名称末尾标出 Dev。`tour` 校验逐站切换，`enduro` 校验四圈八车的进站及完整排名，两者包含阻塞截图。帧率用 `race` 独立计时。
 
 从 Sphaira 列表直接开始时去掉 `--from-standby`。每项单独启动 NRO，每次核对结果再回列表。批内不进 Park。任一画面不匹配、帧流或图片不完整均停下检查。
 
