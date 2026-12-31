@@ -102,6 +102,7 @@ def read_stream(stream,folder,test):
     pictures=0
     stills=[(n,h,a) for n in (1,2,3) for h in (540,720) for a in (0,1)]
     fleet={}
+    inventory=False
     if test in ("grid","fleet"):
         stills=[(i,540,1) for i in range(1,6)]
     classification=[]
@@ -126,6 +127,12 @@ def read_stream(stream,folder,test):
                 coverage=tuple(map(int,raw.split()[1:]))
                 (folder/"coverage.txt").write_text(raw.decode("ascii"))
                 print("MSAA sample count at 540p and 720p",coverage,flush=True)
+                continue
+            if raw.startswith(b"@inventory "):
+                if test!="fleet" or inventory: raise ValueError("Unexpected inventory result")
+                inventory=raw==b"@inventory ok\n"
+                (folder/"inventory.txt").write_bytes(raw)
+                print("Isolated purchase, duplicate, paint and reload", "OK" if inventory else "FAILED",flush=True)
                 continue
             if raw.startswith(b"@car "):
                 tag,idx,key,steps=raw.decode("ascii").split()
@@ -204,6 +211,7 @@ def read_stream(stream,folder,test):
     if test in ("stills","quality") and coverage!=(2,2):
         raise ValueError(f"2x MSAA unavailable, actual samples {coverage}")
     if test=="fleet":
+        if not inventory: raise ValueError("Missing or failed on-device inventory check")
         names={p.name.removesuffix("Field.sgmesh") for p in (ROOT/"Assets/Resources/Models").glob("*Field.sgmesh")}
         if {v[0] for v in fleet.values()}!=names or set(fleet)!=set(range(len(names))):
             raise ValueError("Incomplete vehicle check")

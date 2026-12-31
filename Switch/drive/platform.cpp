@@ -151,6 +151,15 @@ bool beforeStart() { return true; }
 void loadingPresent() {}
 bool poll(Input &s) {
     ++frame;
+    if (getenv("NX_SHOP_TEST")) {
+        s.pause=frame==2||frame==10||frame==14;
+        s.reset=frame==4 || frame==7;
+        s.back=frame==6;
+        s.start=frame==8;
+        s.color=frame==9;
+        s.demo=frame==11||frame==15;
+        return frame<=60;
+    }
     if (getenv("NX_EVENT_TEST")) {
         // Use the garage and controls a player uses, without any nxlink plan.
         s.camera=frame==2 || frame==130 || frame==154 || frame==180 || frame==210 || frame==240;

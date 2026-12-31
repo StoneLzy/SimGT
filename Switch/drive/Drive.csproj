@@ -18,6 +18,9 @@
     <Compile Include="Drive.cs" />
     <Compile Include="Weekend.cs" />
     <Compile Include="DriverBook.cs" />
+    <Compile Include="NxGarage.cs" />
+    <Compile Include="../../Assets/Scripts/Game/Collection.cs" />
+    <Compile Include="../../Assets/Scripts/Game/TyreInventory.cs" />
     <Compile Include="../../Assets/Scripts/Game/WeekendPlan.cs" />
     <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs" />
     <Compile Include="FrameSampler.cs" />

@@ -57,13 +57,14 @@ struct CarAsset {
 static_assert(sizeof(CarAsset::Info)==72);
 struct Listing {
     struct Names {char key[24],make[24],label[40],code[12],driver[16];} names;
-    int asset,year,limit,pp;
+    int asset,year,limit,pp,price,copies;
     bool direct;
 } models[maxModels];
 static_assert(sizeof(Listing::Names)==116);
 int modelCount=0,packedCount=0,selectedCar=0,defaultCar=0;
 int order[maxModels],highlight=0;
-bool choosing=false;
+bool choosing=false,buying=false;
+int serial=0,remainingSlots=0;
 constexpr int pageSize=8;
 const vec3 liveries[grid::maxCars]={{0,0,0},{.86f,.56f,.012f},{.78f,.044f,.012f},{.8f,.82f,.87f},
     {.058f,.092f,.17f},{.015f,.25f,.34f},{.55f,.52f,.43f},{.11f,.40f,.14f}};
@@ -315,6 +316,10 @@ void catalogue() {
     rect(108,37,1064,647,vec4(.012,.034,.054,.97));
     rect(108,37,1064,5,teal);
     text("CHOOSE A CAR",151,106,50,white,1);
+    if (ledger.visible) {
+        snprintf(s,sizeof s,"%lld CR",ledger.credits);
+        right(s,878,100,23,white,1);
+    }
     snprintf(s,sizeof s,"%02d   /   %02d     MODELS",highlight+1,modelCount);
     right(s,1133,100,20,teal);
     text("MAKE",174,155,16,ice);
@@ -335,6 +340,33 @@ void catalogue() {
         snprintf(s,sizeof s,"%d",m.pp);right(s,1108,y+35,24,c,1);
         if (order[row]==selectedCar) rect(1119,y+23,7,7,teal);
     }
+    if (ledger.visible && !bench.test) {
+        const auto &car=models[order[highlight]];
+        const bool space=remainingSlots>0;
+        const bool canBuy=space && ledger.state<2 && ledger.credits>=car.price;
+        if (buying) {
+            rect(0,0,1280,720,vec4(.003,.01,.018,.74));
+            rect(300,205,680,310,vec4(.012,.034,.054,1));
+            rect(300,205,680,5,teal);
+            text("CONFIRM PURCHASE",342,265,34,white,1);
+            text(car.names.label,342,318,29,ice,1);
+            snprintf(s,sizeof s,"%d CR",car.price);
+            right(s,935,374,36,teal,1);
+            text("PRICE",342,372,21,ice);
+            snprintf(s,sizeof s,"BALANCE AFTER PURCHASE       %lld CR",ledger.credits-car.price);
+            text(s,342,417,20,white);
+            text("A   BUY              B   CANCEL",342,477,22,teal);
+        } else {
+            snprintf(s,sizeof s,"%d CR    /    %d OWNED",car.price,car.copies);
+            text(s,156,621,19,white);
+            text(ledger.state>=2 ? saveNote() : !space ? "GARAGE FULL" :
+                 (canBuy?"X    BUY":"INSUFFICIENT CREDIT"),156,655,18,canBuy?teal:red);
+            if (car.copies>1) text("Y    NEXT COPY",467,655,18,teal);
+            right("L / R   PAGE",1123,621,17,ice);
+            right("A   CHOOSE          B   BACK",1122,655,21,teal);
+        }
+        return;
+    }
     text("UP / DOWN    SELECT       LEFT / RIGHT    PAGE",157,644,19,ice);
     right("A   CHOOSE          B   BACK",1122,644,22,teal);
 }
@@ -351,7 +383,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         right("TSUKUBA CIRCUIT    /    JAPAN      " SIMGT_NX_VERSION,1230,59,18,white);
         if (ledger.visible) {
             char best[32];clockText(ledger.best,best);
-            rect(48,93,326,85,dark,7);
+            rect(48,93,326,115,dark,7);
             snprintf(s,sizeof s,"%lld CR",ledger.credits);
             text(s,66,126,29,teal,1);
             if (ledger.state) right(saveNote(),355,124,16,ledger.state==1?ice:red);
@@ -361,6 +393,9 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             }
             text("PERSONAL BEST",66,157,16,ice);
             right(best,355,158,22,white,1);
+            if (models[selectedCar].copies) snprintf(s,sizeof s,"OWNED    /    VIN %04d",serial);
+            else strcpy(s,"LOAN CAR");
+            text(s,66,190,17,teal);
         }
         rect(699,486,528,53,dark,7);rect(699,486,4,53,teal,7);
         text("R    EVENT",720,520,20,teal);
@@ -1074,7 +1109,12 @@ extern "C" int drive_open(){
     bench.requested=live::openSession();
     if (bench.requested==live::Stills || bench.requested==live::Quality)
         live::coverage(lowAA.samples,highAA.samples);
-    return bench.requested ? 2 : 1;
+    return bench.requested==live::Fleet ? 3 : bench.requested ? 2 : 1;
+}
+
+extern "C" void drive_probe_result(int success) {
+    ledger={};
+    live::inventory(success!=0);
 }
 
 extern "C" void drive_balance(int64_t credits,int wins,int starts,float best,int award,int status) {
@@ -1110,7 +1150,18 @@ extern "C" int drive_car(int id,int count,const char *text,int year,int limit,in
     return 1;
 }
 
+extern "C" void drive_offer(int id,int price,int copies) {
+    if (id<0 || id>=modelCount) return;
+    models[id].price=price;models[id].copies=copies;
+}
+extern "C" void drive_pick(int id,int vin,int hue,int freeSlots) {
+    if (id<0 || id>=modelCount || hue<0 || hue>=4) return;
+    selectedCar=id;serial=vin;paintIndex=hue;remainingSlots=freeSlots;
+    buying=false;
+}
+
 extern "C" int drive_input(float *axes) {
+    axes[9]=axes[10]=0;
     if (failure[0]) return -1;
     Input in;
     const int64_t now=trace::begin();
@@ -1222,8 +1273,19 @@ extern "C" int drive_input(float *axes) {
         if (!choosing) {
             choosing=true;
             highlight=int(std::find(order,order+modelCount,selectedCar)-order);
+        } else if (buying) {
+            if (in.back || in.pause) buying=false;
+            else if (in.start) {
+                buying=choosing=false;
+                axes[9]=1;axes[10]=float(order[highlight]);
+            }
         } else if (in.back || in.pause) choosing=false;
-        else if (in.start) {
+        else if (ledger.visible && !bench.test && in.reset) {
+            buying=remainingSlots>0 && ledger.state<2 && ledger.credits>=models[order[highlight]].price;
+        } else if (ledger.visible && !bench.test && in.demo && models[order[highlight]].copies>1) {
+            choosing=false;
+            axes[9]=2;axes[10]=float(order[highlight]);
+        } else if (in.start) {
             choosing=false;
             if (selectedCar!=order[highlight]) {
                 selectedCar=order[highlight];action=2;paintIndex=0;orbit=-.78f;
@@ -1253,7 +1315,10 @@ extern "C" int drive_input(float *axes) {
     }
     if (!mode) {
         if (in.camera) eventChoice=(eventChoice+1)%5;
-        if (in.color) paintIndex=(paintIndex+1)%4;
+        if (in.color) {
+            paintIndex=(paintIndex+1)%4;
+            if (ledger.visible && !bench.test) {axes[9]=3;axes[10]=float(paintIndex);}
+        }
         if (in.spin) autoRotate=!autoRotate;
         if (fabsf(in.steer)+fabsf(in.x)+fabsf(in.y)>.10f) autoRotate=false;
         orbit+=dt*(autoRotate?.18f:1.8f*(in.steer+in.x));

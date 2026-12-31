@@ -231,6 +231,10 @@ void preview(GLint output) {
     pump();
 }
 
+void inventory(bool success) {
+    const char *line=success?"@inventory ok\n":"@inventory failed\n";
+    if (connected()) append(line,strlen(line));
+}
 void coverage(int low,int high) {
     if (!connected()) return;
     char line[48];

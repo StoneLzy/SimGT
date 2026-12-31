@@ -12,6 +12,8 @@ internal static unsafe class Drive
     const string Native = "simdrive";
 #endif
     [DllImport(Native)] static extern int drive_open();
+    [DllImport(Native)] static extern int drive_scratch(int begin);
+    [DllImport(Native)] static extern void drive_probe_result(int success);
     [DllImport(Native)] static extern int drive_car(int id,int count,byte* text,int year,int limit,int pp,int direct,int initial);
     [DllImport(Native)] static extern int drive_input(float* axes);
     [DllImport(Native)] static extern void drive_frame(float* pose);
@@ -80,18 +82,28 @@ internal static unsafe class Drive
             // A remote test always uses the factory selection and never
             // opens the user's records, even after aborting to the garage.
             DriverBook book=null;
+            if(launch==3){
+                bool passed=false;
+                if(drive_scratch(1)==1){
+                    try {passed=DriverBook.Probe(id);}
+                    catch(Exception){passed=false;}
+                    finally {if(drive_scratch(0)!=1)passed=false;}
+                }
+                drive_probe_result(passed?1:0);
+            }
 #if SWITCH_NX
             if(launch==1)book=new DriverBook(id);
 #else
             if(launch==1 && Environment.GetEnvironmentVariable("NX_DRIVER_DIR")!=null)book=new DriverBook(id);
 #endif
-            if(book!=null){id=book.Selected;book.Show();}
+            if(book!=null)id=book.Selected;
             RegisterCars(id);
+            book?.Register();
             using var sound = new DriveAudio(id,Data);
             var game=new Weekend(road,id,false);
             var run=game.Run;
             float* pose=stackalloc float[Weekend.Size];
-            float* axes=stackalloc float[9];
+            float* axes=stackalloc float[11];
 #if !SWITCH_NX
             bool trace = Environment.GetEnvironmentVariable("NX_INPUT_TEST") != null;
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
@@ -106,6 +118,16 @@ internal static unsafe class Drive
 #endif
                 if (action < 0){book?.Checkpoint();break;}
                 long start = drive_ns();
+                if(book!=null && axes[9]!=0){
+                    int request=(int)axes[9],value=(int)axes[10];
+                    if(request==3)book.PaintCar(value);
+                    else {
+                        if(request==2)book.Next(value);
+                        else if(!book.Buy(value))book.Show();
+                        axes[8]=book.Selected;
+                        action=2;
+                    }
+                }
                 if(action==2 || action==3){
                     book?.Checkpoint();
                     id=(int)axes[8];

@@ -51,6 +51,13 @@ internal static class DriverBookTest
         Check(safe.State==1&&safe.Balance==book.Balance,"Did not fall back");
         safe.Begin(0);safe.Checkpoint();
         Check(new DriverBook(id).Selected==0&&new DriverBook(id).Best(id)==79.125f&&safe.Best(0)==0,"Recovery lost record");
+        long before=safe.Balance;
+        Check(!safe.Buy(3)&&before==safe.Balance,"Overdraft");
+        // Block the next inactive slot with a directory, leave the active slot intact.
+        File.Move(a,a+".old");Directory.CreateDirectory(a);
+        Check(!safe.Buy(1)&&safe.Copies(1)==0&&safe.Balance==before&&safe.State==3,"Write failure charged credits");
+        Directory.Delete(a);File.Move(a+".old",a);
+        Check(new DriverBook(id).Balance==before,"Failed order replaced good save");
         File.WriteAllBytes(a,new byte[]{1});File.WriteAllBytes(b,new byte[]{2});
         var locked=new DriverBook(id);locked.Begin(0);locked.Checkpoint();
         Check(locked.State==2&&File.ReadAllBytes(a)[0]==1&&File.ReadAllBytes(b)[0]==2,"Damaged files replaced");

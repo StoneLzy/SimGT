@@ -10,6 +10,7 @@ void record(unsigned sequence,const trace::Frame &frame);
 void preview(GLint output);
 bool still(int shot,int height,bool aa);
 void vehicle(int id,const char *key,int ticks);
+void inventory(bool success);
 void coverage(int low,int high);
 void classification(const float *p);
 void finish(bool complete);
