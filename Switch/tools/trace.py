@@ -48,13 +48,20 @@ def fmt(us):
     return f"{us/1000:.2f}" if us >= 0 else "-"
 
 
+def adaptive(row):
+    return row.get("scenario")==10 and row.get("pass") in (2,4)
+
+
 def surrounding(rows, index):
     # Stop at a mode change, a new marker, session restart, or camera /
     # resolution switch. Never borrow frames from an adjacent run.
     mark = rows[index]
-    config = ("mode", "view", "height", "docked", "pass", "scenario", "variant")
+    config = ("mode", "view", "docked", "pass", "scenario", "variant")
+    heights = (540,720) if adaptive(mark) else (mark["height"],)
+    if mark["height"] not in heights:
+        raise ValueError("invalid adaptive render height")
     def same(row):
-        return not row["mark"] and all(row.get(k) == mark.get(k) for k in config)
+        return not row["mark"] and row["height"] in heights and all(row.get(k) == mark.get(k) for k in config)
 
     start = stop = index
     while start > 0 and same(rows[start-1]) and rows[start-1]["lap_ms"] <= rows[start]["lap_ms"]:
@@ -95,6 +102,12 @@ def statistics(sample):
     result.update(slowest_fps=round(worst[0],3) if worst else None,
                   slowest_lap_ms=worst[1] if worst else None,
                   slowest_span_us=worst[2] if worst else None)
+    if sample[0].get("scenario")==10:
+        native = sum(r["height"]==720 for r in sample)
+        changes = [r for prev,r in zip(sample,sample[1:]) if prev["height"]!=r["height"]]
+        result.update(frames_720p=native, native_frame_pct=round(100*native/n,2),
+                      resolution_changes=len(changes),
+                      transition_over_20ms=sum(r["frame_us"]>20000 for r in changes))
     for stage in STAGES:
         values = [r.get(stage+"_us", -1) for r in sample]
         result[stage+"_ms"] = round(mean(values)/1000, 4) if min(values) >= 0 else None
@@ -143,7 +156,9 @@ def verified_power(lap):
         7: ((540,1,0x20003,-1), (540,2,0x20003,-1), (720,1,0x92220007,0),
             (720,2,0x92220007,0), (540,2,0x92220007,0), (720,2,0x20003,0)),
         9: ((540,2,0x20003,-1), (540,2,0x92220007,0), (720,2,0x92220007,0),
-            (540,2,0x20003,0))
+            (540,2,0x20003,0)),
+        10: ((540,2,0x92220007,0), (0,2,0x92220007,0), (720,2,0x92220007,0),
+             (0,2,0x92220007,0), (540,2,0x20003,0))
     }.get(lap["scenario"])
     if (not targets or lap["window"] != "lap" or not 1 <= lap["pass"] <= len(targets)
             or lap["clock_samples"] < 2 or lap["clock_missing_frames"]):
@@ -175,6 +190,8 @@ def measurements(rows):
         info = {k:mark.get(k) for k in ("scenario", "pass", "docked", "mode", "view", "height",
                                       "mark", "lap_ms", "station_dm", "capture_rc")}
         info["saved_message_s"] = round(notices[0], 6) if notices else None
+        if adaptive(mark):
+            info["height"] = 0  # Variable height, preserved per frame in the raw log.
         # The crossing frame already carries the NEXT lap time. Exclude it
         # and the standing start. A partial lap must not be reported as full.
         last = nearby[-1][1]["frame"]-rows[0]["frame"]
@@ -194,7 +211,7 @@ def write_summary(rows, path):
     if not data:
         raise ValueError("no marks remaining in the trace buffer")
     with path.open("x", newline="") as out:
-        writer = csv.DictWriter(out, fieldnames=list(data[0]), lineterminator="\n")
+        writer = csv.DictWriter(out, fieldnames=list(dict.fromkeys(k for row in data for k in row)), lineterminator="\n")
         writer.writeheader()
         writer.writerows(data)
 
@@ -248,18 +265,22 @@ def report(rows):
             continue
         device = {0:"handheld", 1:"docked", -1:"Mac synthetic"}.get(run["docked"], "?")
         variant = {0:" A",1:" B",2:" B+AA"}.get(run.get("variant"),"")
-        print(f"{device}, pass {run['pass']}{variant}, {run['height']}p, {run['frames']} timed frames, "
+        height = "AUTO" if adaptive(run) else f"{run['height']}p"
+        print(f"{device}, pass {run['pass']}{variant}, {height}, {run['frames']} timed frames, "
               f"{run['fps']:.2f} FPS, P99 {run['p99_ms']:.2f}, max {run['max_ms']:.2f}, "
               f"{run['over_20ms']} over 20 ms, {run['over_40ms']} over 40 ms")
         if run["slowest_fps"] is not None:
             print(f"  Slowest rolling second: {run['slowest_fps']:.2f} FPS from "
                   f"lap {run['slowest_lap_ms']/1000:.3f} s over {run['slowest_span_us']/1e6:.4f} s")
-        if run["scenario"] in (5,6,7):
+        if adaptive(run):
+            print(f"  720p {run['native_frame_pct']:.2f}% of frames, {run['resolution_changes']} changes, "
+                  f"{run['transition_over_20ms']} change frames over 20 ms")
+        if run["scenario"] in (5,6,7,10):
             avg = run["gpu_elapsed_ms"]
             elapsed = f"{avg:.3f} ms" if avg is not None else "unavailable"
             print(f"  {run['mean_tris']} triangles/frame, GL time {elapsed} "
                   f"({run['gpu_samples']} samples), mean probe cost {run['probe_ms']:.3f} ms")
-        if run["scenario"] in (6,7,9):
+        if run["scenario"] in (6,7,9,10):
             print(f"  APM mode {run['apm_mode']}, config {run['apm_config']}, rc {run['apm_rc']}, "
                   f"GPU {run['min_gpu_khz']}..{run['max_gpu_khz']} kHz, "
                   f"EMC {run['min_emc_khz']}..{run['max_emc_khz']} kHz, "
@@ -303,7 +324,7 @@ def report(rows):
               + f"  steps {peak['steps']}  draws {peak['draws']}  used KiB {peak['used_kib']}")
         if peak.get("scenario") and peak["scenario"]!=9 and "setup_us" in peak:
             print("  Draw breakdown: " + "  ".join(f"{s} {fmt(peak[s+'_us'])}" for s in DRAW_STAGES))
-        if peak.get("scenario") in (5,6,7):
+        if peak.get("scenario") in (5,6,7,10):
             clocks = "  ".join(f"{k} {peak[k] if peak[k]>0 else '-'}" for k in CLOCKS)
             print(f"  GL elapsed {fmt(peak.get('gpu_elapsed_us',-1))} ms  {clocks}  "
                   f"clock age {peak['clock_age_ms']} ms")

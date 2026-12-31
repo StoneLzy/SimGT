@@ -1,5 +1,6 @@
 """Compile the user's SimGT meshes and surface inputs into independently checked GPU blocks."""
 import collections
+import ctypes
 import struct
 import sys
 from pathlib import Path
@@ -18,6 +19,30 @@ CAR = dict(Paint=20, Factory=20, Glass=21, Mirror=21, SideMirror=21, Metal=22,
 MAPS = ["asphalt_track.jpg", "grass_ground.jpg", "sandy_gravel.jpg", "asphalt_pit_lane.jpg",
         "Grove.png", "Spectators.png", "CanopyGrove.png"]
 CHUNK_TRIANGLES = 512
+
+
+def terrain_order(vertices, faces):
+    """Group nearby triangles before taking 512-triangle visibility bounds."""
+    import meshoptimizer as opt
+    from meshoptimizer.simplifier import lib
+
+    # The project wheel exposes this official C entry point without a Python
+    # wrapper. Keep the vertex stream intact, including seams and normals.
+    index = np.ascontiguousarray(faces, dtype=np.uint32).ravel()
+    positions = np.ascontiguousarray(vertices["xyz"], dtype=np.float32)
+    ordered = np.empty_like(index)
+    spatial = lib.meshopt_spatialSortTriangles
+    ptr, size = ctypes.c_void_p, ctypes.c_size_t
+    spatial.argtypes = [ptr, ptr, size, ptr, size, size]
+    spatial.restype = None
+    spatial(ordered.ctypes.data, index.ctypes.data, index.size,
+            positions.ctypes.data, len(positions), positions.strides[0])
+    remap = np.empty(len(vertices), dtype=np.uint32)
+    count = opt.optimize_vertex_fetch_remap(remap, ordered, vertex_count=len(vertices))
+    result = np.empty(count, dtype=vertices.dtype)
+    used = remap < count
+    result[remap[used]] = vertices[used]
+    return result, remap[ordered].reshape(-1,3)
 
 
 def groups(parts, car=False):
@@ -41,13 +66,16 @@ def groups(parts, car=False):
                 wheel += 4
             buckets[wheel].append((v, p.faces))
             continue
+        if p.material == "Field" and "landscape" in p.name:
+            # Keep the original outer extent for the distance test. A smaller
+            # cell here would remove distant terrain visible on the horizon.
+            buckets[(0,-100000)].append(terrain_order(v,p.faces))
+            continue
         # Keep all triangles belonging to a road strip exact. Only spatially
         # index their draw ranges. A cell may extend beyond its nominal bounds.
         center = p.xyz[:,[0,2]][p.faces].mean(1)
         cell = np.floor(center / 72).astype(int)
         keys = cell[:,0]*256+cell[:,1]
-        if p.material == "Field" and "landscape" in p.name:
-            keys.fill(-100000)
         order = np.argsort(keys, kind="stable")
         for indices in np.split(order, np.nonzero(np.diff(keys[order]))[0]+1):
             used, remap = np.unique(p.faces[indices].ravel(), return_inverse=True)

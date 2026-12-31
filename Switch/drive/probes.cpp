@@ -8,7 +8,7 @@ constexpr unsigned capacity=16;
 GLuint queries[capacity]{};
 int submitted[capacity];
 unsigned head, pending;
-bool running, timers, measuring, drivingTest;
+bool running, timers, measuring, drivingTest, standalone;
 #ifdef __SWITCH__
 Power power,play;
 bool clockService, resumeAutoSleep;
@@ -47,8 +47,22 @@ static void startTimers() {
     }
 }
 
+static void stopTimers() {
+    if (timers) glDeleteQueries(capacity,queries);
+    timers=measuring=standalone=false;
+    head=pending=0;
+}
+
+void adaptiveTiming(bool enabled) {
+    if (running || enabled==standalone) return;
+    if (!enabled) {stopTimers();return;}
+    standalone=true;
+    startTimers();
+}
+
 void start(bool driving) {
     if (running) return;
+    adaptiveTiming(false);
     running=true;
     drivingTest=driving;
     head=pending=0;
@@ -104,7 +118,7 @@ void playPower(bool requested) {
 }
 
 void poll() {
-    if (!running) return;
+    if (!running && !standalone) return;
     auto &f=trace::current;
     int64_t start=drive_ns();
     // Read at most one older result. Never ask for its value while unavailable.
@@ -124,8 +138,8 @@ void poll() {
         }
     }
 #ifdef __SWITCH__
-    power.sample(start,f);
-    if (clockService) {
+    if (running) power.sample(start,f);
+    if (running && clockService) {
         if (!sampledAt || start-sampledAt>=100000000) {
             cpu.read();gpu.read();emc.read();
             sampledAt=start;
@@ -154,10 +168,9 @@ void endDraw() {
 
 void stop() {
     playPower(false);
+    stopTimers();
     if (!running) return;
-    if (timers) glDeleteQueries(capacity,queries);
-    timers=measuring=running=drivingTest=false;
-    head=pending=0;
+    running=drivingTest=false;
 #ifdef __SWITCH__
     power.stop();
     if (clockService) {

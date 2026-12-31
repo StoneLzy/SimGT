@@ -36,7 +36,7 @@ def check(case, disconnected=False):
         (folder/"tsukuba.pack").symlink_to(directory/"tsukuba.pack")
         parent, child = socket.socketpair()
         parent.settimeout(30)
-        expected = {"drive": [540,540,720,540], "stills": [540], "aa": [540,540,720,720,540,720],
+        expected = {"auto": [540,0,720,0,540], "drive": [540,540,720,540], "stills": [540], "aa": [540,540,720,720,540,720],
                     "power": [720, 720, 720, 540, 720],
                     "profile": [540, 540, 720, 720, 540, 540],
                     "suite": [540, 720, 540, 540], "preview": [540],
@@ -65,7 +65,7 @@ def check(case, disconnected=False):
         rows = trace.read_log(backup)
         marks = [r for r in rows if r["mark"]]
         assert len(rows) == 2271*len(expected)
-        assert [m["height"] for m in marks] == expected
+        assert all(m["height"] in ((540,720) if not h else (h,)) for m,h in zip(marks,expected))
         assert [m["pass"] for m in marks] == list(range(1, len(expected)+1))
         assert all(r["docked"] == -1 and r["scenario"] == live.TESTS[case] for r in rows)
         assert all(m["tail_mpx"] > 0 and m["mark"] == m["pass"] for m in marks)
@@ -107,8 +107,18 @@ def check(case, disconnected=False):
                     base,aa=render("base"),render("aa")
                     assert base[:80,:,2].mean()>base[-80:,:,2].mean()
                     assert .01<np.abs(aa-base).mean()<12
-        if case in ("drive","laps","preview"):
+        if case in ("auto","drive","laps","preview"):
             assert all(r["variant"] == 2 and r["capture_rc"] == -1 for r in rows)
+        if case == "auto":
+            # A change of target inside an adaptive lap preserves the lap.
+            # The same event in a fixed baseline invalidates that lap.
+            for r in rows:
+                if r["pass"] in (1,2) and 32000 < r["lap_ms"] < 42000:
+                    r["height"]=720
+            changed = [m for m in trace.measurements(rows) if m["window"]=="lap"]
+            assert [m["pass"] for m in changed]==[2,3,4,5]
+            assert changed[0]["resolution_changes"]==2 and 13<changed[0]["native_frame_pct"]<15
+            trace.write_summary(rows,folder/"summary.csv")
         if case == "drive":
             assert all(r["gpu_us"] == r["gpu_frame"] == -1 for r in rows)
             assert all(r[k+"_us"]==0 for r in rows for k in trace.DRAW_STAGES)
@@ -151,6 +161,7 @@ def check(case, disconnected=False):
 
 
 test_windows()
+check("auto")
 check("drive")
 check("stills")
 check("aa")

@@ -28,7 +28,7 @@ def inputs():
 def fingerprint(assembly, image):
     digest = hashlib.sha256()
     for value in (image, platform.python_version(),
-                  *(importlib.metadata.version(m) for m in ("numpy", "Pillow", "zstandard"))):
+                  *(importlib.metadata.version(m) for m in ("numpy", "Pillow", "zstandard", "meshoptimizer"))):
         digest.update(value.encode()+b"\0")
     for path in [assembly, *inputs()]:
         digest.update(str(path.relative_to(ROOT) if path != assembly else path.name).encode()+b"\0")

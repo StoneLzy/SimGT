@@ -17,7 +17,7 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
@@ -136,13 +136,13 @@ def read_stream(stream,folder,test):
                 print(f"{mode}   pass {row['pass']}   {row['height']}p   lap {row['lap_ms']/1000:6.3f}s   "
                       +summary(state)
                       +(f"   GPU {row['gpu_khz']/1000:.1f}  EMC {row['emc_khz']/1000:.1f} MHz"
-                        f"   APM {row['apm_config']:#x} rc={row['apm_rc']}" if test in ("power","aa","drive") else "")
+                        f"   APM {row['apm_config']:#x} rc={row['apm_rc']}" if test in ("power","aa","drive","auto") else "")
                       +(f"   MARK {row['mark']} rc={row['capture_rc']}" if row["mark"] else ""),flush=True)
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
     expected={"stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
-              "suite":[1,2,3,4], "drive":[1,2,3,4], "laps":[1,2], "save":[1,2], "preview":[1]}
+              "suite":[1,2,3,4], "drive":[1,2,3,4], "auto":[1,2,3,4,5], "laps":[1,2], "save":[1,2], "preview":[1]}
     if marks!=expected[test]:
         raise ValueError(f"Incomplete test. Markers received in passes {marks}")
     if test=="stills" and pictures!=len(stills): raise ValueError("Incomplete image comparison")
@@ -185,7 +185,7 @@ def run(address, test, rebuild=False, timeout=540):
         (folder/"report.txt").write_text("12 pre-HUD renders from 3 poses. Blocking readback. Exclude from timing.\n")
         return folder
     analysis=[sys.executable,str(ROOT/"Switch/tools/trace.py"),str(log),"--summary",str(folder/"summary.csv")]
-    if test in ("profile","power","aa","drive"):
+    if test in ("profile","power","aa","drive","auto"):
         analysis.extend(["--perfetto",str(folder/"timeline.json")])
     report=subprocess.check_output(analysis,text=True)
     (folder/"report.txt").write_text(report)
@@ -197,7 +197,7 @@ if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("ip",type=private,help="Sphaira IPv4. Only the supplied device is addressed.")
     cli.add_argument("--test",choices=TESTS,default="laps",
-                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing.")
+                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing. auto = fixed 540p, adaptive, fixed 720p, adaptive, restored power 540p. No video.")
     builds=cli.add_mutually_exclusive_group()
     builds.add_argument("--build",action="store_const",const="full",help="full build before sending")
     builds.add_argument("--fast",dest="build",action="store_const",const="fast",help="reuse verified assets and AOT if unchanged")

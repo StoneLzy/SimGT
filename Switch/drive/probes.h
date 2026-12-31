@@ -6,6 +6,7 @@ namespace probes {
 void start(bool driving);
 void powerPass(int pass);
 void playPower(bool requested);
+void adaptiveTiming(bool enabled);
 void poll();
 void beginDraw();
 void endDraw();

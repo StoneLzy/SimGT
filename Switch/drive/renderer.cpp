@@ -2,6 +2,7 @@
 #include "lab.h"
 #include "version.h"
 #include "probes.h"
+#include "resolution.h"
 #include "shaders.h"
 #include <zstd.h>
 #include <vector>
@@ -20,7 +21,14 @@ namespace {
 Bench bench;
 int savedMarks=0;
 
-GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene, depthBuffer;
+GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene;
+struct Target {GLuint fbo=0,color=0,depth=0;};
+Target low, high;
+#ifndef __SWITCH__
+Target reference;
+#endif
+AdaptiveResolution resolution;
+bool automatic=false;
 GLuint skyProgram, worldProgram, solidProgram, wireProgram, carProgram, depthProgram, resolveProgram, hudProgram;
 GLint output;
 int width=960, height=540, batches=0, triangles=0;
@@ -232,10 +240,11 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         const char *choice=trace::current.dock==1?"DOCKED     SYSTEM POWER":
             (fastPlay?"L3   HANDHELD     FAST":"L3   HANDHELD     STANDARD");
         text(choice,719,570,18,white,0,.6f);
-        snprintf(s,sizeof s,"DOWN   %dp     AA %s",height,manualAA?"ON":"OFF");
+        if (automatic) snprintf(s,sizeof s,"DOWN   AUTO     AA %s",manualAA?"ON":"OFF");
+        else snprintf(s,sizeof s,"DOWN   %dp     AA %s",height,manualAA?"ON":"OFF");
         right(s,1207,570,17,ice);
         rect(699,590,528,32,dark,7);
-        text("X   AUTO 540 / 720       L + X   TEST VIDEO SAVE",719,612,18,teal,0,.6f);
+        text("X   TEST 540 / 720       L + X   TEST VIDEO SAVE",719,612,18,teal,0,.6f);
         rect(49,499,4,97,teal);
         text("NISSAN     /     2000     /     BNR34",70,521,18,teal,0,1);
         text("SKYLINE GT-R",66,593,86,white,1);
@@ -318,7 +327,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             rect(326,428,626,1,vec4(.30,.40,.44,.58));
             if (bench.test==live::Stills)
                 text("Image comparison only. Timing disabled.",326,467,20,ice);
-            if (bench.test==live::Power || bench.test==live::Drive || bench.test==live::AA)
+            if (bench.test==live::Power || bench.test==live::Drive || bench.test==live::AA || bench.test==live::Auto)
                 text("Check measured clocks in the log.",326,467,20,ice);
             if (bench.capturePair())
                 text(bench.captureResult==0?"Clip requested. Check the Album to verify.":
@@ -352,7 +361,9 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     }
     if (profile && !bench.done) {
         rect(38,187,318,154,dark);rect(38,187,4,154,teal);
-        snprintf(s,sizeof s,"%d x %d    /    %.1f FPS%s",width,height,stats.fps,trace::current.variant==2?"   AA":"");
+        if (automatic && !bench.test)
+            snprintf(s,sizeof s,"AUTO %dp   /   %.1f FPS%s",height,stats.fps,manualAA?"   AA":"");
+        else snprintf(s,sizeof s,"%d x %d    /    %.1f FPS%s",width,height,stats.fps,trace::current.variant==2?"   AA":"");
         text(s,54,215,21,teal);
         snprintf(s,sizeof s,"Frame   %.2f ms   max %.2f",stats.mean,stats.peak);
         text(s,54,243,18,white);
@@ -387,18 +398,45 @@ void surface(GLuint &id,int w,int h,const void *data,bool mono=false,bool mip=tr
     if (mip) glGenerateMipmap(GL_TEXTURE_2D);
 }
 
-bool renderTarget(){
-    if (!framebuffer) {glGenFramebuffers(1,&framebuffer); glGenRenderbuffers(1,&depthBuffer);}
-    if (scene) glDeleteTextures(1,&scene);
+bool prepareTarget(Target &target,int h){
+    if (target.fbo) return true;
+    const int w=h*16/9;
+    glGenFramebuffers(1,&target.fbo);
+    glGenRenderbuffers(1,&target.depth);
     glActiveTexture(GL_TEXTURE0);
-    surface(scene,width,height,nullptr,false,false);
+    surface(target.color,w,h,nullptr,false,false);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-    glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,scene,0);
-    glBindRenderbuffer(GL_RENDERBUFFER,depthBuffer);
-    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,width,height);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depthBuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER,target.fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target.color,0);
+    glBindRenderbuffer(GL_RENDERBUFFER,target.depth);
+    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,w,h);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,target.depth);
     return glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+}
+
+// Allocate each size once. Switching between them never reallocates storage
+// or filters pixels outside the active image. HUD and output stay at 720p.
+bool renderTarget(){
+    Target *target=height==540 ? &low : height==720 ? &high : nullptr;
+#ifndef __SWITCH__
+    if (height==1440 && supersample) target=&reference;
+#endif
+    if (!target || !prepareTarget(*target,height)) return false;
+    framebuffer=target->fbo;
+    scene=target->color;
+    return true;
+}
+
+bool selectHeight(int h) {
+    if (h==height) return true;
+    height=h;
+    width=height*16/9;
+    return renderTarget();
+}
+
+bool adapt(float dt) {
+    const auto &f=trace::current;
+    return selectHeight(resolution.update(int(trace::sequence()),f.gpuFrame,f.gpuUs,dt>.020f));
 }
 
 void geometryInit(){
@@ -784,7 +822,7 @@ bool initialize() {
     depthProgram=program(shader::depth,shader::depthFrag);
     if (!(skyProgram && worldProgram && solidProgram && wireProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
     hud::loading(.94f,"SUN & SHADOWS");
-    if (!renderTarget()) return fail("Display target failed");
+    if (!renderTarget() || !prepareTarget(high,720)) return fail("Display target failed");
     if (!lightMap()) return false;
     hud::loading(.98f,"PREPARING GRID");
     glFinish(); // One-time upload barrier, never on the driving path.
@@ -831,7 +869,8 @@ extern "C" int drive_input(float *axes) {
         bench.requested=0;
         bench.resolution=height;
         bench.advance=true;
-        if (bench.test==live::Profile || bench.test==live::Power ||
+        probes::adaptiveTiming(false);
+        if (bench.test==live::Profile || bench.test==live::Power || bench.test==live::Auto ||
             bench.test==live::AA || bench.test==live::Drive)
             probes::start(bench.test==live::Drive);
     }
@@ -871,16 +910,18 @@ extern "C" int drive_input(float *axes) {
                 if (bench.pass==3) probes::powerPass(3);
                 if (bench.pass==6) probes::powerPass(5);
             }
+            if (bench.test==live::Auto) {
+                if (bench.pass==1) {probes::powerPass(1);probes::powerPass(3);}
+                if (bench.pass==5) probes::powerPass(5);
+            }
+            resolution.select(int(trace::sequence()),540);
             int target=bench.targetHeight();
 #ifndef __SWITCH__
             if (supersample && bench.test==live::AA) target=1440;
 #endif
-            if (height!=target) {
-                height=target;width=height*16/9;
-                if (!renderTarget()) {fail("Test resolution switch failed");return -1;}
-            }
+            if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
             mode=2;camera=0;paused=false;
-            profile=bench.test!=live::Stills && bench.test!=live::Drive;
+            profile=bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
@@ -894,6 +935,7 @@ extern "C" int drive_input(float *axes) {
         if (bench.test==live::Drive) probes::playPower(bench.pass==2 || bench.pass==3);
         if (bench.test==live::Laps) probes::playPower(fastPlay);
         probes::poll();
+        if (bench.adaptive() && !adapt(dt)) {fail("Adaptive target failed");return -1;}
     }
     int action=0;
     if (in.stats) profile=!profile;
@@ -902,13 +944,12 @@ extern "C" int drive_input(float *axes) {
         const int display=trace::current.dock==1?1:0;
         int &selected=display?consoleHeight:portableHeight;
         if (!mode && in.power && !display) fastPlay=!fastPlay;
-        if (in.quality) selected=selected==540?720:540;
-        if (in.quality || display!=lastDisplay || height!=selected) {
+        if (in.quality) selected=selected==540 ? 720 : selected==720 ? 0 : 540;
+        automatic=selected==0;
+        if (in.quality || display!=lastDisplay || (!automatic && height!=selected)) {
             lastDisplay=display;
-            if (height!=selected) {
-                height=selected;width=height*16/9;
-                if (!renderTarget()) {fail("Resolution switch failed");return -1;}
-            }
+            resolution.select(int(trace::sequence()),540);
+            if (!selectHeight(automatic?540:selected)) {fail("Resolution switch failed");return -1;}
             stats={};
         }
     }
@@ -928,7 +969,17 @@ extern "C" int drive_input(float *axes) {
         else if (paused && in.start) {paused=false;action=mode+1;}
         else if (!paused) action=in.reset?4:1;
     }
-    if (!bench.test) probes::playPower(mode && !paused && fastPlay);
+    if (!bench.test) {
+        const bool driving=mode && !paused;
+        probes::playPower(driving && fastPlay);
+        probes::adaptiveTiming(driving && automatic);
+        if (automatic && driving) {
+            if (action>=2 || in.camera || in.pause || in.aa)
+                resolution.select(int(trace::sequence()),540);
+            probes::poll();
+            if (!adapt(dt)) {fail("Adaptive target failed");return -1;}
+        }
+    }
     // Reset before displaying the new mode, without integrating menu time.
     if (action==2 || action==3) {last=0;stats={};dt=0;}
     frameDt=dt;
