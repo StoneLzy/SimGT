@@ -336,6 +336,8 @@ HIGH 达到均值和 P99 条件，但护网目标未达，长于 20 毫秒的帧
 - [21 点暴雨](tests/wet-0.6.3.csv)八车筑波，掌机 FAST、540p、标准抗锯齿，5,299 计时帧。平均 56.55 FPS，最慢连续一秒 42.29 FPS，P99 33.37 ms，328 帧超过 20 ms，无超过 40 ms 的帧。[八车排名](tests/wet-results-0.6.3.csv)和 Mac 一致，最大时间差 2 ms。
 - [晴天正午](tests/sprint-0.6.3.csv)相同设备和档位，4,649 计时帧。平均 59.41 FPS，最慢连续一秒 51.15 FPS，P99 33.32 ms，49 帧超过 20 ms，无超过 40 ms 的帧。718 次时钟采样完整，结束回到 0x20003。[全部八车成绩](tests/results-0.6.3.csv)和 0.5.0 逐字节一致。三项顺序完成后回 Park 并断开虚拟手柄。开发包及记录在本机 Builds/NX/0.6.3/，基于 cae4937。
 
+<a id="nx070"></a>
+
 ### 0.7.0　锦标赛和 B-Spec
 
 - 接入 [原版四站规则](../Assets/Scripts/Game/WeekendPlan.cs)、[各杯赛进度](../Assets/Scripts/Game/SeasonProgress.cs) 和 [车手成长](../Assets/Scripts/Simulation/TeamBook.cs)。报名记住车辆、车架、调校槽及难度。工坊保留借车试调。车手成长只在整场结算时写入。真实玩家驾驶记录与指挥分开。
@@ -348,3 +350,16 @@ HIGH 达到均值和 P99 条件，但护网目标未达，长于 20 毫秒的帧
 - [指挥生涯](../Assets/Scripts/Game/CommandSeason.cs)和 NX 共用 WeekendPlan.ForCommand，由原版 [TeamCareer](../Assets/Scripts/Simulation/TeamCareer.cs) 决定 15 站的目标、解锁和晋级。按桌面版加载分赛道的参考速度和专业走线，正式比赛按场次调用 BriefDrivers。固定示范不消耗场次。存档 v6 包含场次和独立的生涯进度，支持 v1 到 v5 迁移。
 - Mac 从新档连续完成 15 站，每站重读，获得 42 / 45 个目标并升到 5 级。首站重跑不再发首次奖金。另验证未解锁场次、临时无线电干预和松开恢复、中途退出、工坊和杯赛。原版单独的指挥规则测试 178 项通过，桌面脚本编译无错误，保留 ListeningRoom.cs 既有未赋值警告。
 - 真机运行第一站并发送了一次追击指令。筑波 6 车，[完赛排名](tests/career-classification-0.7.1.csv)与相同 Mac 脚本一致，前五辆用时逐毫秒相同，末车多 1 ms。[临时档重读](tests/career-season-0.7.1.csv)验证了 3 个目标、4,500 CR 奖励、余额 188,900 CR、47 XP、第二站解锁、第三站仍锁定。统计 5,798 帧及 3 张图，不用于帧率分析。构建 1719192 和实机记录保存在本机 Builds/NX/0.7.1/。
+
+<a id="nx072"></a>
+
+### 0.7.2　中文仪表和独立界面输出
+
+2026-12-31，分支 `simgt-nx`，构建提交 `8393673d67519d2ead2832d2f2cb002c30cd2fa1`。本轮验收范围是菜单、独立输出、比赛结算和生涯读档。原件在本机 `Builds/NX/0.7.2/`。接班流程见[交接文档](HANDOFF.md)。
+
+- **代码与构建**。两端共用 [DriverDisplay.cs](../Assets/Scripts/Frontend/DriverDisplay.cs)、[ShiftDial.cginc](../Assets/Resources/FX/ShiftDial.cginc) 和桌面字形图集。Mac 的 `Switch/tests/mac.sh --features` 退出码 0。桌面脚本引用 Unity 程序集编译为 0 错误，1 个既有警告 `ListeningRoom.cs` 的 CS0649。没有在本轮完整构建 Unity Player 或通过 Unity 重编全部着色器。Drive、Dev 两个 NRO 均通过打包检查，实机从 Dev 版启动三次，使用卡上原版 0.6.0 的场景。
+- **Mac 覆盖**。16 个布局各八车完赛，计 128 条记录。67 款车通过选车、短试及返回。核对 42 种天气和时段起步组合、十组气象画面、四圈耐力赛与八车停站、18 组杯赛发车和一个四站赛季逐站读档。指挥生涯跑完 15 站、42 / 45 项目标、等级 5，重跑未重复发首次奖金。旧档 v1–v5 到 v6、重读、未知版本保护、损坏回退通过。受测中文页面开启缺字检查。两种输出起始顺序均恢复到原尺寸。
+- **实机界面**。掌机 `ui` 22 条记录，[16 张原始图片尺寸](tests/ui-screens-0.7.2.csv)。前 12 张依次为车库、选车、工坊两页、周末、驾驶、杯赛、积分、训练、生涯、驾驶 HUD、暂停，均为 1280×720。第 13–15 张为驾驶、车库、周末，均为 1920×1080。第 16 张恢复 1280×720。全程 3D 为 540p。用 [platform.cpp](drive/platform.cpp) 释放并重建 EGL 窗口表面、保留上下文，依据为 [libnx 窗口尺寸检查](https://github.com/switchbrew/libnx/blob/master/nx/source/display/native_window.c#L113-L123) 和 [devkitPro Mesa 窗口缓冲生命周期](https://github.com/devkitPro/pacman-packages/blob/master/switch/mesa/switch-mesa-20.1.0-5.patch#L548-L648)。在应用内变更输出尺寸只验证渲染路径，本批没有接入真实底座、电视或切换底座时钟。
+- **八车冲刺**。`grid` 收到 5,098 条记录和 5 张图。筑波一圈，示范车 P5，82.089 秒。[实机八车成绩](tests/grid-classification-0.7.2.csv)与 Mac 同版本 `mac/all-laps.csv` 的 TC 组按名次对齐，逐车车手、车型、圈数、罚时、排名和毫秒成绩全部相同。
+- **指挥生涯**。`career` 收到 5,750 条记录和 3 张图。首站 P1，90.233 秒。[六车成绩](tests/career-classification-0.7.2.csv)和 Mac 的名次、车手、车型、圈数、罚时一致。按排名的实机减 Mac 总时间差为 0、0、0、0、0、+1 毫秒。[临时档回读](tests/career-season-0.7.2.csv)与 Mac 相同，3 个目标、188,900 CR、47 XP，回读标记为 1。玩家正式档未参与。
+- **结束状态**。一批 `ui grid career`，收齐 10,870 条连续帧记录和 24 张有效 PNG。三次 `Confirmed result`，最后虚拟手柄断开并 `Confirmed standby`，脚本退出码 0。全部记录 `docked=0`、`capture_rc=-1`，测试含阻塞图像回读，未触发系统录像，不用这组记录推算帧率、功耗或声效表现。后续框架及待验项见[单机路线](ROADMAP.md)。

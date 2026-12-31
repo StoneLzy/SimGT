@@ -12,18 +12,20 @@
 py=.work/nx/remote/venv/bin/python
 ip=192.168.1.10
 "$py" Switch/pad/client.py "$ip" status
-# 只改了比赛逻辑通常只跑 race
-caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test race --park
+# 只改比赛逻辑时用 grid 核对比赛与结算，不测帧率
+caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test grid --park
 # 同一台保留原始 0.6.0 完整包的主机，场景不变时可只发 Dev 版
 NX_REUSE_060=1 caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test enduro --park
-# 车型、比赛和抗锯齿一起变化才需下列整批
-caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test fleet race quality stills --park
+# 0.7.2 的完整功能验收批次。按以后改动范围缩减
+NX_REUSE_060=1 caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test ui grid career --park
 "$py" Switch/pad/client.py "$ip" stop
 ```
 
 开发包需要保留 `switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro`。资源变动、基础包丢失或移动后，去掉 `NX_REUSE_060=1` 发普通自带资源的版本。两种部署使用不同目录。Dev 入口在名称末尾标出 Dev。`tour` 校验逐站切换，`enduro` 校验四圈八车的进站及完整排名，两者包含阻塞截图。`cup` 使用临时目录完成俱乐部杯首站并读取赛季积分、奖金和车手经验。`career` 核对指挥生涯首站和第二站解锁，同样隔离玩家存档。
 
 `climate` 连续检查十组气象样本并取图。`wet` 和 `race` 分别在暴雨夜间和晴天正午独立计时，不在途中截图。
+
+界面检查（ui）用 22 个记录帧完成 12 个页面检查和 4 次输出复核。保持场景 540p，另一个输出尺寸只在程序内部短暂启用，不模拟真实底座或改变硬件档位。回传 PNG 分辨率与场景分开记录。Park 菜单识别走独立的系统 JPEG 通道，仍需 1280×720。遇到不同尺寸、识别失败或未知页面即停，先人工确认。仅在初配、修改输入接口或排障时单测手柄。
 
 从 Sphaira 列表直接开始时去掉 `--from-standby`。每项单独启动 NRO，每次核对结果再回列表。批内不进 Park。任一画面不匹配、帧流或图片不完整均停下检查。
 
