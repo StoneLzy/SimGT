@@ -21,7 +21,7 @@ Bench bench;
 int savedMarks=0;
 
 GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene, depthBuffer;
-GLuint skyProgram, worldProgram, wireProgram, carProgram, depthProgram, resolveProgram, hudProgram;
+GLuint skyProgram, worldProgram, solidProgram, wireProgram, carProgram, depthProgram, resolveProgram, hudProgram;
 GLint output;
 int width=960, height=540, batches=0, triangles=0;
 char failure[1024];
@@ -72,7 +72,7 @@ struct TrackDraws {
                                       GLsizei(counts.size()),bases.data());
         counts.clear();bases.clear();offsets.clear();
     }
-} trackDraws, wireDraws;
+} trackDraws, solidDraws, wireDraws;
 bool manualAA=false;
 #ifndef __SWITCH__
 const bool supersample=getenv("NX_AA_REFERENCE")!=nullptr;
@@ -295,8 +295,12 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 const float y=250+i*32;
                 text(bench.label(i+1),326,y,21,white);
 #ifdef __SWITCH__
-                snprintf(s,sizeof s,"%.1f",q.fps());right(s,575,y,22,teal);
-                snprintf(s,sizeof s,"%.1f",q.peak*.001);right(s,696,y,22,q.peak>40000?red:white);
+                if (bench.test==live::Stills) {
+                    right("-",575,y,22,ice);right("-",696,y,22,ice);
+                } else {
+                    snprintf(s,sizeof s,"%.1f",q.fps());right(s,575,y,22,teal);
+                    snprintf(s,sizeof s,"%.1f",q.peak*.001);right(s,696,y,22,q.peak>40000?red:white);
+                }
 #else
                 right("-",575,y,22,ice);right("-",696,y,22,ice);
 #endif
@@ -305,6 +309,8 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 snprintf(s,sizeof s,"%d",q.frames);right(s,952,y,22,white);
             }
             rect(326,428,626,1,vec4(.30,.40,.44,.58));
+            if (bench.test==live::Stills)
+                text("Image comparison only. Timing disabled.",326,467,20,ice);
             if (bench.test==live::Power)
                 text("Check measured clocks in the log.",326,467,20,ice);
             if (bench.capturePair())
@@ -323,7 +329,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         }
         if (bench.active()) {
             rect(385,34,499,47,dark,9);
-            const char *stage=bench.capturePair() || bench.test==live::Preview || bench.test==live::Power || bench.test==live::AA ? bench.label(bench.pass) :
+            const char *stage=bench.capturePair() || bench.test==live::Preview || bench.test==live::Power || bench.test==live::AA || bench.test==live::Stills ? bench.label(bench.pass) :
                               bench.test==live::Profile ? (bench.candidate()?"TEST B":"BASE A") : "RESOLUTION";
             snprintf(s,sizeof s,"%d / %d    %s    %dp    %s",bench.pass,bench.passes(),stage,height,live::connected()?"LIVE":"LOCAL");
             text(s,408,65,21,teal);
@@ -484,6 +490,7 @@ bool load(){
     }
     fp.reset();
     trackDraws.prepare(boxes.size());
+    solidDraws.prepare(boxes.size());
     wireDraws.prepare(boxes.size());
     return (cursor==capacity && decoded==hdr[3] && !route.empty() && skies && surfaces && atlas && !meshes.empty())
         || fail("Incomplete Tsukuba pack");
@@ -525,7 +532,7 @@ bool paused=false, profile=false, autoRotate=true;
 float orbit=-.78f, orbitPitch=.16f, zoom=7.05f;
 float frameDt=0;
 int64_t last=0;
-void render(const float *p) {
+void render(const float *p,bool beforeHud=false) {
     const bool measure=bench.active();
     const bool candidate=!measure || bench.candidate();
     auto &timing=trace::current;
@@ -598,8 +605,14 @@ void render(const float *p) {
         set(program,"VP",vp);set(program,"eye",eye);set(program,"sun",sunlight);
         set(program,"car",car);set(program,"sunVP",lightVP);
     };
-    use(worldProgram);
-    set(worldProgram,"model",mat4(1));set(worldProgram,"forward",vec2(f.x,f.z));
+    // Both visibility paths use exactly the same per-material shader.
+    GLuint activeGround=0;
+    auto ground=[&](GLuint program) {
+        if (activeGround==program) return;
+        use(program);
+        set(program,"model",mat4(1));set(program,"forward",vec2(f.x,f.z));
+        activeGround=program;
+    };
     vec4 planes[6]; mat4 tp=transpose(vp);
     for(int i=0;i<6;++i) {
         vec4 plane=tp[3]+(i%2?1.f:-1.f)*tp[i/2];
@@ -610,7 +623,7 @@ void render(const float *p) {
         if (m.group<10 || distance(m.center,eye)>325.f+m.radius) continue;
         const bool wire=filtered && m.group==12;
         if (wire && distance(m.center,eye)>52.f+m.radius) continue;
-        auto &list=wire ? wireDraws : trackDraws;
+        auto &list=wire ? wireDraws : m.group==10 ? solidDraws : trackDraws;
         bool visible=true;
         unsigned mask=0;
         for (int i=0;i<6;++i) {
@@ -622,7 +635,11 @@ void render(const float *p) {
             if (d<extent) mask|=1u<<i;
         }
         if (!visible) continue;
-        if (!candidate) {draw(m);continue;}
+        if (!candidate) {
+            ground(m.group==10?solidProgram:worldProgram);
+            draw(m);
+            continue;
+        }
         if (!mask || m.count<=chunkIndices) {list.add(m,0,m.count);continue;}
         size_t box=m.firstBox;
         for (int j=0;j<m.count;j+=chunkIndices,++box) {
@@ -637,7 +654,12 @@ void render(const float *p) {
             if (keep) list.add(m,j,std::min(chunkIndices,m.count-j));
         }
     }
-    if (candidate) trackDraws.submit();
+    if (candidate) {
+        // The pack stores opaque geometry first. Keep that order while
+        // removing fragment discard from the opaque shader for early Z.
+        if (!solidDraws.counts.empty()) {ground(solidProgram);solidDraws.submit();}
+        if (!trackDraws.counts.empty()) {ground(worldProgram);trackDraws.submit();}
+    }
     stage(timing.trackUs);
     if (!mode || camera!=2) {
         use(carProgram);
@@ -685,7 +707,7 @@ void render(const float *p) {
     glBindVertexArray(vao);glUseProgram(resolveProgram);
     set(resolveProgram,"pixel",vec2(1.f/width,1.f/height));
     set(resolveProgram,"fade",mode?0.f:1.f);
-    int filterMode=filtered?1:0;
+    int filterMode=filtered?(height==540?3:1):0;
 #ifndef __SWITCH__
     if (supersample && bench.test==live::AA) filterMode=2;
 #endif
@@ -696,8 +718,36 @@ void render(const float *p) {
     if (bench.test==live::Profile) snapshotComparison();
     if (bench.test==live::AA) snapshotEdges();
 #endif
+    if (beforeHud) return;
     hud::layout(p,mode,paused,profile,camera);
     stage(timing.hudUs);
+}
+
+// All four views of a pose use exactly the same vehicle, camera and sun.
+// Return to the usual target before continuing the untimed demo.
+bool comparePose(const float *p) {
+    static constexpr int at[]={4500,24000,54500};
+    if (bench.shot>=3 || trace::current.lap<at[bench.shot] || !live::connected()) return true;
+    const int originalHeight=height;
+    const auto frame=trace::current;
+    ++bench.shot;
+    for (int h:{540,720}) {
+        if (!live::connected()) break;
+        if (height!=h) {
+            height=h;width=height*16/9;
+            if (!renderTarget()) return false;
+        }
+        for (int filter=0;filter<=1;++filter) {
+            trace::current.variant=filter+1;
+            render(p,true);
+            if (!live::still(bench.shot,height,filter!=0)) break;
+        }
+    }
+    trace::current=frame;
+    last=0;
+    if (height==originalHeight) return true;
+    height=originalHeight;width=height*16/9;
+    return renderTarget();
 }
 
 bool initialize() {
@@ -711,11 +761,12 @@ bool initialize() {
     std::string common=shader::common;
     skyProgram=program(shader::screen,common+shader::sky);
     worldProgram=program(shader::geometry,common+shader::varyings+shader::ground);
+    solidProgram=program(shader::geometry,"#define SOLID\n"+common+shader::varyings+shader::ground);
     wireProgram=program(shader::geometry,common+shader::varyings+shader::wire);
     carProgram=program(shader::geometry,common+shader::varyings+shader::body);
     resolveProgram=program(shader::screen,shader::resolve);
     depthProgram=program(shader::depth,shader::depthFrag);
-    if (!(skyProgram && worldProgram && wireProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
+    if (!(skyProgram && worldProgram && solidProgram && wireProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
     hud::loading(.94f,"SUN & SHADOWS");
     if (!renderTarget()) return fail("Display target failed");
     if (!lightMap()) return false;
@@ -740,6 +791,7 @@ extern "C" int drive_open(){
 }
 
 extern "C" int drive_input(float *axes) {
+    if (failure[0]) return -1;
     Input in;
     const int64_t now=trace::begin();
     unsigned seq;
@@ -809,7 +861,7 @@ extern "C" int drive_input(float *axes) {
                 height=target;width=height*16/9;
                 if (!renderTarget()) {fail("Test resolution switch failed");return -1;}
             }
-            mode=2;camera=0;paused=false;profile=true;paintIndex=0;
+            mode=2;camera=0;paused=false;profile=bench.test!=live::Stills;paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
             axes[5]=1;
@@ -860,7 +912,13 @@ extern "C" void drive_frame(float *p) {
     r.clockMs=int(p[30]*1000);
     bench.sample(p);
     int64_t before=drive_ns();
-    if (frameDt>0 && !paused) stats.tick(frameDt,p[28]);
+    if (frameDt>0 && !paused && bench.test!=live::Stills) stats.tick(frameDt,p[28]);
+    if (bench.active() && bench.test==live::Stills && !comparePose(p)) {
+        fail("Image comparison target failed");
+        live::finish(false);
+        bench.done=true;
+        return;
+    }
     probes::beginDraw();
     render(p);
     probes::endDraw();

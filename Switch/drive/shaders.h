@@ -109,6 +109,7 @@ void main(){
             c*=sampleColor*sampleColor*vec3(1.2,1.18,.95);
         } else if(material==3)c*=sampleColor*sampleColor*1.45;
         else c*=.22+sampleColor*sampleColor;
+#ifndef SOLID
     } else if(material>=5 && material<=7){
         vec4 leaf=texture(surfaces,vec3(tex,float(material-1)));
         if(leaf.a<.42)discard;
@@ -119,6 +120,7 @@ void main(){
         vec2 gap=abs(fract(grid)-.5);
         if(dist>52. || min(gap.x,gap.y)>.041)discard;
         c*=.56;
+#endif
     } else if(material==9)c=mix(c,vec3(.13,.19,.24),.63);
     else if(material==10)c=vec3(.13,.25,.29);
     else if(material==13)c+=.32;
@@ -223,6 +225,13 @@ vec3 resolveEdge(vec3 center){
     float c=luma(center),n=luma(up),s=luma(down),w=luma(left),e=luma(right);
     float hi=max(c,max(max(n,s),max(w,e))),lo=min(c,min(min(n,s),min(w,e)));
     float contrast=hi-lo;
+    // Linear upsampling already blends edges at 540p. Limit the second
+    // filter there to isolated, high-contrast features using the five taps.
+    if(filterMode==3) {
+        float steep=smoothstep(.045,.38,contrast);
+        float isolated=clamp(abs(c-luma(avg))/max(contrast,.01),0.,1.);
+        return mix(center,avg,.48*steep*sqrt(isolated));
+    }
     if(contrast<max(.045,hi*.135)) return center;
 
     float nw=intensity(uv-dx+dy),ne=intensity(uv+dx+dy);
@@ -248,7 +257,7 @@ vec3 resolveEdge(vec3 center){
     if(abs(b)<threshold) db=8.;
     float offset=(da<db?a:b)*delta>0. ? .5-min(da,db)/(da+db) : 0.;
     float thin=smoothstep(.22,.92,abs(luma(avg)-c)/contrast);
-    return mix(readScene(uv+across*offset),avg,.58*thin);
+    return mix(readScene(uv+across*offset),avg,.29+.4118*thin);
 }
 void main(){
     vec3 c=readScene(uv);

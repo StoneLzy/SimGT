@@ -127,7 +127,7 @@ def verified_power(lap):
 def measurements(rows):
     """Keep each event independent, even for multiple tests in one SD backup."""
     for index, mark in enumerate(rows):
-        if not mark["mark"]:
+        if not mark["mark"] or mark.get("scenario")==8:
             continue
         nearby = surrounding(rows, index)
         notices = [t for t, r in nearby if t >= 0 and r["applet"] == 93]
@@ -195,7 +195,10 @@ def write_perfetto(rows, path):
 
 
 def report(rows):
-    markers = [i for i, row in enumerate(rows) if row["mark"]]
+    markers = [i for i, row in enumerate(rows) if row["mark"] and row.get("scenario")!=8]
+    if not markers and any(r.get("scenario")==8 for r in rows):
+        print("Image run with blocking readback. Excluded from performance reports.")
+        return
     if not markers:
         raise ValueError("no marks remaining in the trace buffer")
     print("All times in ms except windows (s). CPU thread time overlaps the wall-clock stages.")

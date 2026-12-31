@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
+#include <memory>
+#include <new>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <poll.h>
@@ -99,6 +101,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-profile")) return Profile;
     if (arg && !strcmp(arg,"sg-power")) return Power;
     if (arg && !strcmp(arg,"sg-aa")) return AA;
+    if (arg && !strcmp(arg,"sg-stills")) return Stills;
     return Off;
 }
 }
@@ -143,6 +146,34 @@ void record(unsigned seq,const trace::Frame &r) {
     if (n<1 || size_t(n)>=sizeof line) { disconnect();return; }
     append(line,size_t(n));
     if (r.mark || trace::current.start>=nextSend || tail-head>=8192) pump();
+}
+
+// Explicit, untimed image run only. The instrumented performance tests
+// never allocate this staging memory, wait for a socket or read a framebuffer.
+bool still(int shot,int height,bool aa) {
+    if (!connected()) return false;
+    constexpr size_t length=1280*720*4;
+    std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[length]);
+    if (!data) {disconnect();return false;}
+    glReadPixels(0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,data.get());
+    if (glGetError()!=GL_NO_ERROR) {disconnect();return false;}
+    char tag[64];
+    int n=snprintf(tag,sizeof tag,"@still %d %d %d\n",shot,height,int(aa));
+    if (!append(tag,size_t(n))) return false;
+    const int64_t end=drive_ns()+5000000000LL;
+    size_t offset=0;
+    while (connected() && drive_ns()<end) {
+        if (tail==head && offset==length) return true;
+        if (tail==head) {
+            size_t part=std::min(length-offset,sizeof pending);
+            if (!append(reinterpret_cast<char*>(data.get()+offset),part)) return false;
+            offset+=part;
+        }
+        pollfd p{fd,POLLOUT,0};
+        if (::poll(&p,1,10)>0) pump();
+    }
+    disconnect();
+    return false;
 }
 
 void preview(GLint output) {

@@ -26,7 +26,7 @@ def check(case, disconnected=False):
         (folder/"tsukuba.pack").symlink_to(directory/"tsukuba.pack")
         parent, child = socket.socketpair()
         parent.settimeout(30)
-        expected = {"aa": [540,540,720,720,540,720], "power": [720, 720, 720, 540, 720],
+        expected = {"stills": [540], "aa": [540,540,720,720,540,720], "power": [720, 720, 720, 540, 720],
                     "profile": [540, 540, 720, 720, 540, 540],
                     "suite": [540, 720, 540, 540], "preview": [540],
                     "laps": [540, 720], "save": [540, 540]}[case]
@@ -60,7 +60,7 @@ def check(case, disconnected=False):
         assert all(m["tail_mpx"] > 0 and m["mark"] == m["pass"] for m in marks)
         measures = list(trace.measurements(rows))
         laps = [item for item in measures if item["window"] == "lap"]
-        assert [item["height"] for item in laps] == expected
+        assert [item["height"] for item in laps] == ([] if case=="stills" else expected)
         assert all(item["frames"] == 2166 for item in laps)  # After start, before next lap
         if case == "suite":
             trace.write_summary(rows, folder/"summary.csv")
@@ -85,6 +85,17 @@ def check(case, disconnected=False):
                 assert image.size == (320, 180) and min(ImageStat.Stat(image).stddev[:3]) > 10
         else:
             assert not (folder/"latest.png").exists()
+        if case == "stills":
+            assert len(list(folder.glob("pose-*.png")))==12
+            for shot in range(1,4):
+                for h in (540,720):
+                    def render(name):
+                        with Image.open(folder/f"pose-{shot}-{h}p-{name}.png") as im:
+                            assert im.size == (1280,720)
+                            return np.asarray(im.convert("RGB"),dtype=np.float32)
+                    base,aa=render("base"),render("aa")
+                    assert base[:80,:,2].mean()>base[-80:,:,2].mean()
+                    assert .01<np.abs(aa-base).mean()<12
         if case == "aa":
             assert [m["variant"] for m in marks] == [1,2,1,2,2,2]
             assert all(m["capture_rc"] == -1 and m["apm_mode"] == -1 for m in marks)
@@ -122,6 +133,7 @@ def check(case, disconnected=False):
               ("offline fallback" if disconnected else "all streamed rows match the local backup"))
 
 
+check("stills")
 check("aa")
 check("power")
 check("profile")
