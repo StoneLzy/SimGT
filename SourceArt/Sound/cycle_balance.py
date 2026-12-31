@@ -1,8 +1,9 @@
 """Suppress excess repeating amplitude sidebands in measured engine grains.
 
-Keep the exact integer 720-degree orders (including unequal combustion
-pulses), phase and row RMS. Between these lines attenuate only the
-sidebands immediately surrounding a firing harmonic. The runtime then
+Retain integer 720-degree orders (including unequal combustion
+pulses), phase and row RMS. Attenuate the repeating sidebands near
+firing harmonics. Preserve the measured energy around the first firing
+carrier locally so suppression does not thin the low engine note. The runtime then
 changes the residual detail at crank-synchronous boundaries, not rpm.
 This is specific to the three diagnosed takes, not a fleet-wide EQ.
 """
@@ -26,7 +27,18 @@ def balance(name, pcm, events, period):
     sideband = (k % period != 0) & near
     weight = np.where(sideband, .15, 1.)
     x = pcm / 32768.
-    y = np.fft.irfft(np.fft.rfft(x, axis=-1)*weight, n=n, axis=-1)
+    original = np.fft.rfft(x, axis=-1)
+    filtered = original*weight
+    # Preserve the energy of the measured first firing group. Transferring
+    # suppressed sideband energy into its own existing firing line avoids
+    # boosting unrelated upper orders with only a whole-grain RMS gain.
+    # Keep the actual carrier phase and cap gain where that line is weak.
+    carrier = events*period
+    group = sideband & (abs(k-carrier) <= period/2)
+    removed = (abs(original[:,group])**2-abs(filtered[:,group])**2).sum(axis=1)
+    compensation = np.sqrt(1+removed/np.maximum(1e-20,abs(original[:,carrier])**2))
+    filtered[:,carrier] *= np.minimum(1.8,compensation)
+    y = np.fft.irfft(filtered,n=n,axis=-1)
     # Match each original grain's RMS, without digital clipping.
     gain = np.sqrt((x*x).sum(axis=-1, keepdims=True)/(y*y).sum(axis=-1, keepdims=True))
     y *= np.minimum(gain, .9999/abs(y).max(axis=-1, keepdims=True))
