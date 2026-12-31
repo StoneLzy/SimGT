@@ -27,7 +27,7 @@ int savedMarks=0;
 
 GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene;
 struct Conditions {
-    GLuint sky=0,solid=0,world=0,wire=0,car=0,air=0,front=0,rain=0;
+    GLuint sky=0,solid=0,world=0,wire=0,car=0,staff=0,air=0,front=0,rain=0;
     GLuint lamps=0;
     vec4 layout{},tone{};
     int shadowKey=0;
@@ -42,7 +42,7 @@ Target reference;
 AdaptiveResolution resolution;
 bool automatic=false;
 GLuint previousAsphalt[2]{};bool inspectOldAsphalt=false;
-GLuint skyProgram, worldProgram, solidProgram, wireProgram, carProgram, depthProgram, resolveProgram, hudProgram;
+GLuint skyProgram, worldProgram, solidProgram, wireProgram, carProgram, staffProgram, depthProgram, resolveProgram, hudProgram;
 GLint output;
 int width=960, height=540, batches=0, triangles=0;
 char failure[1024];
@@ -69,6 +69,7 @@ struct Listing {
     struct Names {char key[24],make[24],label[40],code[12],driver[16];} names;
     int asset,year,limit,pp,price,copies;
     bool direct;
+    float bumperBias;
 } models[maxModels];
 static_assert(sizeof(Listing::Names)==116);
 int modelCount=0,packedCount=0,selectedCar=0,defaultCar=0;
@@ -142,7 +143,7 @@ struct TrackDraws {
                                       GLsizei(counts.size()),bases.data());
         counts.clear();bases.clear();offsets.clear();
     }
-} trackDraws, solidDraws, wireDraws;
+} trackDraws, solidDraws, wireDraws, staffDraws;
 int manualAA=2; // 1 legacy, 2 standard AA, 3 multisample + spatial AA
 bool fastPlay=false;
 bool highSupported(){return lowAA.samples==2 && highAA.samples==2;}
@@ -1119,17 +1120,17 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
         surface(atlas,1024,768,data+sizeof(hud::advance),true);
     } else if (type==1 && size==2048*1024*4){
         surface(skies,2048,1024,data);
-    } else if (type==2 && key<7 && size==1024*1024*4){
+    } else if (type==2 && key<9 && size==1024*1024*4){
         if (key==0) {
             glGenTextures(1,&surfaces);
             glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
-            glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA8,1024,1024,7,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+            glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA8,1024,1024,9,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
             glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
             glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         }
         glBindTexture(GL_TEXTURE_2D_ARRAY,surfaces);
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,key,1024,1024,1,GL_RGBA,GL_UNSIGNED_BYTE,data);
-        if (key==6) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+        if (key==8) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     } else if (type==4 && size && size%sizeof(vec2)==0){
         route.resize(size/sizeof(vec2));memcpy(route.data(),data,size);
     } else if (type==6 && key<maxModels*2 && size==sizeof(CarAsset::Info)){
@@ -1139,7 +1140,7 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
         if (!info.key[0] || info.key[23]) return fail("Bad model key");
         packedCount=std::max(packedCount,int(key)+1);
     } else if (type==5 && size>=32){
-        const bool track=key>=10 && key<=12;
+        const bool track=key>=10 && key<=14;
         const unsigned slot=key/16;
         if (!track && (slot>=maxModels*2 || key%16>8)) return fail("Bad vehicle section");
         struct Section {uint32_t vertices,indices;vec3 lo,hi;} h;
@@ -1197,7 +1198,7 @@ bool readSegment(FILE *fp,const SectionIndex &part,bool common,float base,float 
         } else if (type==5) {
             unsigned mask=key>>8;
             key&=255;
-            if(key<10 || key>12 || mask>7 || (mask && venue<13))return fail("Unexpected track geometry");
+            if(key<10 || key>14 || mask>7 || (mask && venue<13))return fail("Unexpected track geometry");
             // Upload every section once. Omit the inactive Eifel layers from the draw list.
             if(mask && !(mask&(1u<<(venue-13))))inactive=true;
         } else return fail("Bad track segment");
@@ -1206,7 +1207,7 @@ bool readSegment(FILE *fp,const SectionIndex &part,bool common,float base,float 
         decoded+=size;
         if (drive_ns()>=next && atlas) {
             if (!beforeStart()) return false;
-            hud::loading(base+span*decoded/hdr[3],type<=2?"正在加载天气与路面":type<5?"赛道":(key>=10 && key<=12)?"正在加载赛道":"正在准备发车");
+            hud::loading(base+span*decoded/hdr[3],type<=2?"正在加载天气与路面":type<5?"赛道":(key>=10 && key<=14)?"正在加载赛道":"正在准备发车");
             next=drive_ns()+65000000;
         }
     }
@@ -1238,6 +1239,7 @@ bool readTrack(int id,bool boot){
     trackDraws.prepare(boxes.size());
     solidDraws.prepare(boxes.size());
     wireDraws.prepare(boxes.size());
+    staffDraws.prepare(boxes.size());
     loadUs=(drive_ns()-start)/1000;
     return true;
 }
@@ -1311,7 +1313,7 @@ bool lightMap(vec3 light=sunlight,int key=0) {
     glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.6f,2);
     glUseProgram(depthProgram);set(depthProgram,"sunVP",lightVP);
     glBindVertexArray(geom);
-    for (auto &m:meshes) if (m.group==10) draw(m);
+    for (auto &m:meshes) if (m.group==10 || m.group==14) draw(m);
     glDisable(GL_POLYGON_OFFSET_FILL);glDeleteFramebuffers(1,&fb);
     return glGetError()==GL_NO_ERROR || fail("Shadow pass failed");
 }
@@ -1346,9 +1348,10 @@ bool loadWeather(int n,int m,int k,const unsigned char *air,const unsigned char 
     weather.world=program(track.c_str(),common+shader::varyings+shader::cutout);
     weather.solid=program(track.c_str(),common+shader::varyings+shader::ground);
     weather.wire=program(track.c_str(),common+shader::varyings+shader::wire);
+    weather.staff=program(track.c_str(),std::string("#define NX_STAFF\n")+common+shader::varyings+shader::ground);
     weather.car=program(shader::geometry,common+shader::varyings+shader::body);
     weather.rain=program(shader::rainVertex,shader::rainFragment);
-    return weather.sky && weather.world && weather.solid && weather.wire && weather.car &&
+    return weather.sky && weather.world && weather.solid && weather.wire && weather.staff && weather.car &&
            weather.rain && glGetError()==GL_NO_ERROR;
 }
 
@@ -1375,7 +1378,7 @@ void render(const float *p,bool beforeHud=false) {
         if(!previous)return;
         groundPass=previous;
     }
-    GLuint foliagePass=lit?weather.world:worldProgram,wirePass=lit?weather.wire:wireProgram;
+    GLuint foliagePass=lit?weather.world:worldProgram,wirePass=lit?weather.wire:wireProgram,staffPass=lit?weather.staff:staffProgram;
     GLuint carPass=lit?weather.car:carProgram;
     const bool measure=bench.active() && bench.test!=live::Drive && !bench.race();
     const bool candidate=!measure || bench.candidate();
@@ -1410,7 +1413,8 @@ void render(const float *p,bool beforeHud=false) {
         target=eye+vec3(body[2])*16.f-up*.77f;
         fov=65;
     } else {
-        float speed=clamp(p[6]*.005f,0.f,1.f);
+        const float t=clamp((p[6]/3.6f-8.f)/62.f,0.f,1.f);
+        const float speed=t*t*(3.f-2.f*t);
         // FrameSampler supplies the desktop boom lag (degrees), height and
         // pitch (radians) at the same interpolation fraction as the body.
         const float heading=p[3]-radians(p[31]);
@@ -1418,11 +1422,26 @@ void render(const float *p,bool beforeHud=false) {
         const vec3 forward=dir*cosf(p[33])+up*sinf(p[33]);
         const vec3 vertical=up*cosf(p[33])-dir*sinf(p[33]);
         const vec3 pivot(car.x,p[32],car.z);
-        eye=pivot-forward*((camera?8.1f:6.3f)+speed*.45f)+vertical*(camera?3.38f:2.09f);
-        target=pivot+forward*3.f+vertical*.78f+vec3(dir.z,0,-dir.x)*(.0075f*clamp(p[31],-16.f,16.f));
-        fov=(camera?49.f:47.f)+speed*6.f;
+        // Original Director: Chase then Near, same chassis-relative
+        // camera and vertical FOV at the same physical speed.
+        const bool far=camera==0;
+        const float bias=models[int(p[grid::model])].bumperBias;
+        eye=pivot+forward*(-((far?6.13f:4.93f)+.226f*speed)+bias)+vertical*(far?1.94f:1.481f);
+        target=pivot+forward*(far?3.046f:2.552f)+vertical*(far?.637f:.599f)+vec3(dir.z,0,-dir.x)*(.0075f*clamp(p[31],-16.f,16.f));
+        fov=(far?51.5f:52.61f)+speed*5.241f;
+#ifndef NX_SCENERY_FIXTURE
+        // Keep the previously qualified road-grain regression's exact
+        // framing, on both its historically broken and corrected images.
+        // This branch is not accessible to a normal player.
+        if(bench.active()&&bench.test==live::RoadGrain){
+            const float oldSpeed=clamp(p[6]*.005f,0.f,1.f);
+            eye=pivot-forward*((camera?8.1f:6.3f)+oldSpeed*.45f)+vertical*(camera?3.38f:2.09f);
+            target=pivot+forward*3.f+vertical*.78f+vec3(dir.z,0,-dir.x)*(.0075f*clamp(p[31],-16.f,16.f));
+            fov=(camera?49.f:47.f)+oldSpeed*6.f;
+        }
+#endif
     }
-    mat4 projection=perspective(radians(fov),16.f/9.f,.16f,680.f);
+    mat4 projection=perspective(radians(fov),16.f/9.f,.16f,venue==10?4110.f:680.f);
     projection[0][0]*=-1; // SimGT uses +Z forward, +X right.
     mat4 vp=projection*lookAt(eye,target,up);
     if(mode)hud::raceMatrix=vp;
@@ -1485,7 +1504,7 @@ void render(const float *p,bool beforeHud=false) {
     auto ground=[&](GLuint program) {
         if (activeGround==program) return;
         use(program);
-        if (program==groundPass) {
+        if (program==groundPass || program==staffPass) {
             set(program,"forward",vec2(f.x,f.z));
             vec4 footprints[grid::maxCars];
             for (int i=1;i<entries;++i) {
@@ -1495,6 +1514,7 @@ void render(const float *p,bool beforeHud=false) {
             glUniform1i(glGetUniformLocation(program,"rivals"),entries-1);
             if (entries>1) glUniform4fv(glGetUniformLocation(program,"footprint[0]"),entries-1,value_ptr(footprints[0]));
             set(program,"pixelX",pixelX);set(program,"pixelY",pixelY);
+            if(program==staffPass)glUniform1f(glGetUniformLocation(program,"staffMagnify"),projection[1][1]);
         }
         activeGround=program;
     };
@@ -1505,10 +1525,14 @@ void render(const float *p,bool beforeHud=false) {
     }
     batches=triangles=0;
     for(const auto &m:meshes) {
-        if (m.group<10 || distance(m.center,eye)>325.f+m.radius) continue;
+        // Extend the authored Tokyo skyline, not the costly nearby detail.
+        // Garage staff retain the desktop apparent-height fade in their own pass.
+        const bool staff=m.group==13,opaque=m.group==10||m.group==14;
+        const float range=m.group==14?4110.f:staff?325.f:(venue==10&&opaque?750.f:325.f);
+        if (m.group<10 || distance(m.center,eye)>range+m.radius) continue;
         const bool wire=filtered && m.group==12;
         if (wire && distance(m.center,eye)>52.f+m.radius) continue;
-        auto &list=wire ? wireDraws : m.group==10 ? solidDraws : trackDraws;
+        auto &list=staff ? staffDraws : wire ? wireDraws : opaque ? solidDraws : trackDraws;
         bool visible=true;
         unsigned mask=0;
         for (int i=0;i<6;++i) {
@@ -1521,7 +1545,7 @@ void render(const float *p,bool beforeHud=false) {
         }
         if (!visible) continue;
         if (!candidate) {
-            ground(m.group==10?groundPass:foliagePass);
+            ground(staff?staffPass:opaque?groundPass:foliagePass);
             draw(m);
             continue;
         }
@@ -1544,6 +1568,7 @@ void render(const float *p,bool beforeHud=false) {
         // removing fragment discard from the opaque shader for early Z.
         if (!solidDraws.counts.empty()) {ground(groundPass);solidDraws.submit();}
         if (!trackDraws.counts.empty()) {ground(foliagePass);trackDraws.submit();}
+        if (!staffDraws.counts.empty()) {ground(staffPass);staffDraws.submit();}
     }
     stage(timing.trackUs);
     if (entries>1 || !mode || camera!=2) {
@@ -1709,10 +1734,11 @@ bool initialize(const unsigned char *font,int size,const char *dial,int length) 
     worldProgram=program(trackVertex.c_str(),common+shader::varyings+shader::cutout);
     solidProgram=program(trackVertex.c_str(),common+shader::varyings+shader::ground);
     wireProgram=program(trackVertex.c_str(),common+shader::varyings+shader::wire);
+    staffProgram=program(trackVertex.c_str(),std::string("#define NX_STAFF\n")+common+shader::varyings+shader::ground);
     carProgram=program(shader::geometry,common+shader::varyings+shader::body);
     resolveProgram=program(shader::screen,shader::resolve);
     depthProgram=program(shader::depth,shader::depthFrag);
-    if (!(skyProgram && worldProgram && solidProgram && wireProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
+    if (!(skyProgram && worldProgram && solidProgram && wireProgram && staffProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
     hud::loading(.94f,"正在准备光照");
     if (!renderTarget() || !prepareTarget(high,720)) return fail("Display target failed");
     prepareMultisample(lowAA,540);
@@ -1781,7 +1807,7 @@ extern "C" void drive_balance(int64_t credits,int wins,int starts,float best,int
 
 // Model IDs belong to the simulation, independent of asset order and
 // alphabetical presentation. Both LODs must be present for every model.
-extern "C" int drive_car(int id,int count,const char *text,int year,int limit,int pp,int direct,int initial) {
+extern "C" int drive_car(int id,int count,const char *text,int year,int limit,int pp,int direct,int initial,float bumperBias) {
     if (count*2!=packedCount || id!=modelCount || id<0 || id>=count ||
         initial<0 || initial>=count || !text) return fail("Bad model catalogue");
     Listing &m=models[id];
@@ -1795,7 +1821,7 @@ extern "C" int drive_car(int id,int count,const char *text,int year,int limit,in
     }
     if (m.asset<0) return fail("Missing car model");
     for (int k=0;k<id;k++) if (models[k].asset==m.asset) return fail("Duplicate model ID");
-    m.year=year;m.limit=limit;m.pp=pp;m.direct=direct!=0;
+    m.year=year;m.limit=limit;m.pp=pp;m.direct=direct!=0;m.bumperBias=bumperBias;
     order[modelCount++]=id;
     if (modelCount==count) {
         std::sort(order,order+modelCount,[](int a,int b){

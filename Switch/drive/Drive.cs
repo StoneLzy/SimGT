@@ -24,7 +24,7 @@ internal static unsafe class Drive
     [DllImport(Native)] static extern void drive_season(int round,int rank,int points,long balance,int xp,int valid);
     [DllImport(Native)] static extern int drive_words(int group,int count,byte* captions);
     [DllImport(Native)] static extern int drive_compound(int row,int id,int count,byte* code);
-    [DllImport(Native)] static extern int drive_car(int id,int count,byte* text,int year,int limit,int pp,int direct,int initial);
+    [DllImport(Native)] static extern int drive_car(int id,int count,byte* text,int year,int limit,int pp,int direct,int initial,float bumperBias);
     [DllImport(Native)] static extern int drive_input(float* axes);
     [DllImport(Native)] static extern void drive_frame(float* pose);
     [DllImport(Native)] static extern void drive_close(int error);
@@ -114,7 +114,7 @@ internal static unsafe class Drive
             Label(text+88,12,m.code);
             Caption(text+100,16,i==0?"自己":i<Session.RosterSize?Session.DriverName(i):"");
             if(drive_car(i,Model.All.Length,text,m.year,(int)spec.limit,(int)MathF.Round(spec.PP),
-                         m.Direct?1:0,initial)==0) throw new InvalidOperationException("Unmatched vehicle assets");
+                         m.Direct?1:0,initial,m.BumperBias)==0) throw new InvalidOperationException("Unmatched vehicle assets");
         }
     }
 

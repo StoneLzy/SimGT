@@ -136,18 +136,88 @@ uniform vec2 forward;
 uniform int rivals;
 uniform vec4 footprint[7];
 uniform vec3 pixelX,pixelY;
+#ifdef NX_STAFF
+uniform float staffMagnify;
+#endif
+// Original CityFacade.cginc's structural window bounds, family tags,
+// screen-space integral and measured roof/window locations. Light-weight
+// facade shading omits the desktop ray-marched room interiors and probes.
+float bayCoverage(vec2 p,vec2 b,vec2 width){
+    vec2 d=clamp((b-abs(p))/width+.5,0.,1.);return d.x*d.y;
+}
+float roomKey(vec2 p){
+    vec3 a=fract(p.xyx*vec3(.1031,.1030,.0973));
+    a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);
+}
+vec3 cityFacadeLite(inout vec3 colour,vec2 bay,vec3 n,vec3 view,float power){
+    bool curtain=material==15;
+    float family=floor(bay.y/128.);
+    bay.y-=family*128.+(family>.5?2.:0.);
+    vec2 coord=fract(bay)-.5,stepXY=max(vec2(.0004),fwidth(bay)),grid=floor(bay);
+    float seed=floor(.5+dot(colour,vec3(211.21,426.17,127.33)))+53.*family;
+    float tenancy=roomKey(vec2(seed+1.,.425));
+    bool house=family==5.||family==8.,depot=family==6.;
+    vec2 room=curtain?vec2(.462,.387):vec2(.372,.295);
+    if(family==2.)room=vec2(.362,.416);
+    if(family==3.)room=vec2(.471,.246);
+    if(family==4.)room=vec2(.296,.317);
+    if(house)room=family==8.?vec2(.253,.263):vec2(.352,.345);
+    if(depot)room=vec2(.429,.197);
+    if(family==7.)room=vec2(.412,.342);
+    room+=(tenancy-.5)*vec2(.022,.051);
+    vec2 bevel=min(vec2(.499),room+vec2(.019,.041)),trim=min(vec2(.5),room+vec2(.032,.061));
+    float window=bayCoverage(coord,room,stepXY),border=bayCoverage(coord,bevel,stepXY)-window;
+    float frame=bayCoverage(coord,trim,stepXY)-window-border;
+    float farGate=smoothstep(.35,1.318,max(stepXY.x,stepXY.y));
+    float stock=4.*room.x*room.y,trimStock=4.*bevel.x*bevel.y;
+    window=mix(window,stock,farGate);border=mix(border,trimStock-stock,farGate);
+    frame=mix(frame,4.*trim.x*trim.y-trimStock,farGate);
+    float lit=roomKey(grid+seed),block=roomKey(vec2(floor((grid.x+2.)/floor(2.+3.*tenancy)),grid.y)+seed);
+    float floorKey=roomKey(vec2(grid.y+seed,seed+.155));
+    float mullion=bayCoverage(coord,vec2(house?.021:.013,room.y),stepXY);
+    float transom=bayCoverage(coord-vec2(0.,.48*room.y),vec2(room.x,.014),stepXY);
+    float divider=max(mullion*(curtain?.193:(family==3.?.06:.772)),transom*((family==4.||family==7.)?.84:depot?.59:0.));
+    float glass=window*(1.-divider*(1.-farGate));
+    float nv=clamp(dot(n,view),0.,1.),edge=pow(1.-nv,4.);
+    vec3 tint=curtain?vec3(.573,.734,.846):vec3(.566,.634,.701);
+    vec3 reflected=clamp(environment(reflect(-view,n),2.14+1.72*farGate),vec3(0.),vec3(1.5));
+    vec3 emission=glass*reflected*tint*(.12+.36*edge)*(.86+.14*lit)*(1.-.84*power);
+    float occ=smoothstep(.392,.68,.481*block+.197*floorKey+.322*lit-(curtain?.006:.021));
+    vec3 roomLight=mix(vec3(.743,.984,1.154),vec3(1.349,.852,.524),smoothstep(.447,.753,.45*floorKey+.35*block+.20*lit));
+    emission+=power*glass*roomLight*(.05+.15*occ)*(.7+.3*block)*(1.-.49*edge);
+    vec3 backing=colour*.96;
+    colour=mix(backing,mix(vec3(.018,.023,.028),colour*(curtain?.39:.214),.49),window);
+    colour=mix(colour,backing*.697,divider*window*(1.-farGate));
+    colour=mix(colour,vec3(.064,.071,.079),border)+.063*frame;
+    return emission;
+}
 // Match World.shader's world-metre rotation and pitch for asphalt aggregate.
 // tex.y is the packed longitudinal station. After 2 km successive metres
 // can round to the same half float and must not set the grain's pitch.
 vec2 roadGrain(vec2 p){return (p.x*vec2(.69,.724)+p.y*vec2(-.724,.69))*.236;}
 void main(){
-    vec3 n=normalize(N);
+    vec3 n=dot(N,N)>1.e-8?normalize(N):vec3(0.,1.,0.);
+    // Desktop World.shader is two sided and orients the normal to the lens.
+    if(dot(n,eye-world)<-.002)n=-n;
     float light=max(0.,dot(n,sun));
     float shade=visibility();
     vec3 c=vcolor;
     float indirect=.24+.15*n.y;
     vec3 delta=world-eye;
     float dist=length(delta);
+#ifdef NX_STAFF
+    // Same screen-height threshold as SGSTAFF. Keep the discard entirely
+    // out of the ordinary asphalt / opaque pass.
+    float visible=smoothstep(.0049,.0102,.895*staffMagnify/max(dist,.01));
+    float threshold=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+    if(visible<=threshold)discard;
+#endif
+    vec3 emission=vec3(0.);
+#ifdef WEATHER_VIEW
+    float power=weather[7].x;
+#else
+    float power=0.;
+#endif
     if(material>=1 && material<=4){
         vec2 st=world.xz*.19;
 #ifdef NX_GRAIN_REFERENCE
@@ -170,6 +240,8 @@ void main(){
 #endif
         vec3 sampleColor=textureGrad(surfaces,vec3(st,float(material-1)),sx,sy).rgb;
         if(material==1){
+#ifdef NX_GRAIN_REFERENCE
+            // Preserve the historical broken shader exactly for RoadGrain.
             float center=abs(tex.x);
             float track=1.-.13*exp(-pow(abs(center-1.5)*.32,2.));
             float asphalt=dot(sampleColor,vec3(.29,.52,.19));
@@ -177,17 +249,61 @@ void main(){
             float line=exp(-abs(center-1.15)*1.12);
             c*=1.-line*.14;
             c+=.053*pow(max(0.,1.-abs(dot(n,delta/dist))),5.);
+#else
+            // Original two-scale asphalt material, in scene-linear space.
+            // Both fine aggregate and coarse variation use world metres;
+            // never reintroduce the half-float station UV streak.
+            vec3 coarseMap=textureGrad(surfaces,vec3(world.xz*.0793,3.),dx*.0793,dy*.0793).rgb;
+            float fine=dot(sampleColor*sampleColor,vec3(.265,.58,.155));
+            float coarse=dot(coarseMap*coarseMap,vec3(.27,.6,.13));
+            float value=.0226+fine*1.782+coarse*.382;
+            c=value*vec3(.979,.985,1.013);
+            // Match the desktop binder's rough diffuse base; no invented
+            // tire-line placement or station-dependent texture discontinuity.
+            c*=.839/(1.+2.87*max(0.,value-.023));
+            // The lightweight NX diffuse pass has no desktop pavement BRDF
+            // or aggregate ambient probe. Keep the original texture colour
+            // and compensate its missing mean diffuse response rather than
+            // darkening the entire track (seven frozen PC camera references).
+            vec3 chroma=clamp(sampleColor*sampleColor/max(fine,.004),vec3(.64),vec3(1.58));
+            c*=1.55*mix(vec3(1.),chroma,.40);
+            c+=.027*pow(max(0.,1.-abs(dot(n,delta/max(dist,.001)))),5.);
+#endif
         } else if(material==2){
             c*=sampleColor*sampleColor*vec3(1.2,1.18,.95);
         } else if(material==3)c*=sampleColor*sampleColor*1.45;
         else c*=.22+sampleColor*sampleColor;
-    } else if(material==9)c=mix(c,vec3(.13,.19,.24),.63);
+    } else if(material==9||material==33)c=mix(c,vec3(.13,.19,.24),.63);
     else if(material==10)c=vec3(.13,.25,.29);
     else if(material==13)c+=.32;
+    else if(material==15||material==16)emission=cityFacadeLite(c,tex,n,-delta/max(dist,.01),power);
+    else if(material==17){
+        // Actual Japanese/English gantry and shop lettering atlas.
+        vec3 ink=texture(surfaces,vec3(tex,7.)).rgb;
+        c=ink*ink*.91;emission=c*power*.24;
+    } else if(material==18){
+        emission=sqrt(c)*vec3(1.88,.521,.144)*power*mix(.22,1.,smoothstep(16.,85.,world.y))*(.74+.25*cos(world.y*.185));
+    } else if(material==19){
+        emission=c*(mix(.722,.273,power)+2.22*step(c.r,.056)*step(.39,c.g));
+        c*=.09;
+    } else if(material==30){
+        emission=c*(power*.187+.018);
+    } else if(material==31){
+        // Light lenses are separate from the bezel and should not turn
+        // every Tokyo edge marker into an equally bright rectangle.
+        float face=clamp(-n.y,0.,1.);c*=.076+.406*face;emission+=vec3(1.,.86,.68)*power*face*.8;
+    } else if(material==32){
+        // Original concrete texture in world-coordinate wall metres.
+        // Avoid discontinuous large half-float station UV on Tokyo walls.
+        vec2 axis=normalize(vec2(n.z,-n.x)+vec2(.000001));
+        vec2 wall=abs(n.y)>.74?world.xz:vec2(dot(world.xz,axis),world.y);
+        vec3 fleck=texture(surfaces,vec3(wall*vec2(.497,.523),8.)).rgb;
+        c*=.43+1.12*fleck*fleck;
+    }
 #ifdef WEATHER_VIEW
-    vec3 lit=c*(indirect*skyLight+light*shade*directLight);
+    vec3 lit=c*(indirect*skyLight+light*shade*directLight)+emission;
 #else
-    vec3 lit=c*(indirect*vec3(.84,.97,1.2)+light*shade*vec3(1.02,.95,.81));
+    vec3 lit=c*(indirect*vec3(.84,.97,1.2)+light*shade*vec3(1.02,.95,.81))+emission;
 #endif
 #ifdef WEATHER_VIEW
     vec3 floodLight=fixtures(world);

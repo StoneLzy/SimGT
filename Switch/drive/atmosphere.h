@@ -35,6 +35,9 @@ uniform float exposure;
 #define water weather[6].z
 #define lamps weather[0].w
 float rainFog(float dist){
+    // Tokyo uses the original desktop weather extinction (linear path).
+    // Other layouts retain the existing qualified weather behavior.
+    if(weather[7].w<.02)return 1.-exp2(-max(0.,dist-3.)*weather[7].w);
     return 1.-exp(-(.000007+.000009*cloudDeck+.000040*weather[6].w)*dist*dist);
 }
 vec3 airRadiance(vec3 dir){

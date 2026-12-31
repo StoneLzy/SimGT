@@ -17,12 +17,15 @@ from mesh import ASSETS, mesh, vehicle
 # The vertex shader reads the fourth byte of the packed normal as the material ID.
 VERTEX = np.dtype([("xyz","<3f"),("normal","3i1"),("mat","u1"),("rgba","4u1"),("uv","<2f2")])
 WORLD = dict(Asphalt=1, Field=2, Gravel=3, Paddock=4, Grove=5, Crowd=6, Branch=7,
-             Mesh=8, Window=9, Water=10, Strait=10, Mark=11, Kerb=12, Light=13, LampGlass=13)
+             Mesh=8, Window=9, Water=10, Strait=10, Mark=11, Kerb=12, Light=13,
+             Uniform=14, CurtainWall=15, CityWall=16, MetroPanel=17, Landmark=18,
+             Batten=19, Reflector=30, LampGlass=31, Concrete=32, SuiteGlass=33,
+             Turf=2, Escarpment=3)
 CAR = dict(Paint=20, Factory=20, Glass=21, Mirror=21, SideMirror=21, Metal=22,
            Rim=22, RoundStop=23, FogRear=23, Clear=24, Projector=24, Rubber=25,
            Carbon=26, Indicator=27, Number=28)
 MAPS = ["asphalt_track.jpg", "grass_ground.jpg", "sandy_gravel.jpg", "asphalt_pit_lane.jpg",
-        "Grove.png", "Spectators.png", "CanopyGrove.png"]
+        "Grove.png", "Spectators.png", "CanopyGrove.png", "CityLetters.png", "concrete_wall_004.jpg"]
 CHUNK_TRIANGLES = 512
 
 def roster():
@@ -75,14 +78,72 @@ def terrain_order(vertices, faces):
     return result, remap[ordered].reshape(-1,3)
 
 
+def fit_access_roads(p):
+    """Same authored quad rejection and anchored-join repair as AccessRoads.Fit.
+
+    Only scenery Paddock parts named Access roads. The coordinates, triangle
+    winding, UVs, and real simulation contact surface are never changed.
+    """
+    if p.material != "Paddock" or not p.name.endswith("Access roads"):
+        return p
+    n=len(p.xyz)
+    if n%4 or n>65535 or len(p.faces)!=n//2:
+        return p
+    f=p.faces.reshape(-1,6)
+    if not np.array_equal(f>>2,np.broadcast_to(np.arange(n//4)[:,None],f.shape)):
+        return p
+    x=p.xyz.reshape(-1,4,3)
+    a,b,c,d=x.transpose(1,0,2)
+    def grade(v,limit):
+        return v[...,1]**2<=limit*limit*(v[...,0]**2+v[...,2]**2)
+    good=grade(a-b,.207)&grade(c-d,.207)&grade(a-d,.323)&grade(b-c,.323)
+    if good.all() or not good.any():return p
+    j=1
+    while j<len(good)-1:
+        if not good[j-1] or good[j]:
+            j+=1;continue
+        end=j
+        while end<len(good) and not good[end]:end+=1
+        if end==len(good):break
+        anchored=end-j<=4
+        for i in range(j,end+1):
+            if not anchored:break
+            anchored=(np.sum((d[i-1]-a[i])**2)<.0001 and
+                      np.sum((c[i-1]-b[i])**2)<.0001)
+            if i==end:break
+            anchored=anchored and (grade(a[i]-b[i],.262) and grade(c[i]-d[i],.262)
+                and grade(a[i]-d[i],.323) and grade(b[i]-c[i],.323)
+                and grade(a[i]+b[i]-(c[i]+d[i]),.224))
+        if anchored:good[j:end]=True
+        j=end+1
+    if good.all():return p
+    used=np.repeat(good,4)
+    faces=((f[good]&3)+4*np.arange(good.sum())[:,None]).reshape(-1,3)
+    return p._replace(xyz=p.xyz[used],normals=p.normals[used],color=p.color[used],
+                      uv=p.uv[used],faces=faces.astype(p.faces.dtype))
+
+def world_kind(p):
+    mat=p.material
+    if mat=="Field" and p.name.endswith("Runoff turf"):mat="Turf"
+    if mat=="Light":
+        if p.name.endswith("Guide markers"):mat="LampGlass"
+        elif p.name.endswith("light guides"):mat="Batten"
+        elif p.name.endswith("Edge studs") or "Ramp delineators" in p.name:mat="Reflector"
+    return WORLD.get(mat,0)
+
+def city_distance(p,kind):
+    # Only the authored Tokyo skyline, skyline structures and podiums get
+    # the far-cull range. The full-resolution garage/crowd/trees stay local.
+    return kind in (15,16,18) or any(s in p.name for s in
+        ("Ward ", "Ward •", "Azabu ", "Akabanebashi •", "Furukawa •","Tokyo Tower"))
+
 def groups(parts, car=False):
     buckets = collections.defaultdict(list)
     for p in parts:
-        kind = (CAR.get(p.material, 19) if car else WORLD.get(p.material, 0))
+        if not car:p=fit_access_roads(p)
+        kind = CAR.get(p.material,19) if car else world_kind(p)
         # Most dashboard geometry is invisible from the three exterior views.
         if car and p.material in ("Dials", "Telemetry", "Number"):
-            continue
-        if not car and p.material == "Uniform":
             continue
         v = np.empty(len(p.xyz), VERTEX)
         v["xyz"] = p.xyz + p.pivot
@@ -109,7 +170,11 @@ def groups(parts, car=False):
         order = np.argsort(keys, kind="stable")
         for indices in np.split(order, np.nonzero(np.diff(keys[order]))[0]+1):
             used, remap = np.unique(p.faces[indices].ravel(), return_inverse=True)
-            buckets[(2 if kind==8 else int(kind in (5,6,7)), int(keys[indices[0]]))].append((v[used], remap.reshape(-1,3)))
+            # People use their own fading pass (no discard in road shading).
+            # The city skyline stays visible without extending the costly
+            # near-detail draw range on every layout.
+            layer=3 if kind==14 else 4 if city_distance(p,kind) else 2 if kind==8 else int(kind in (5,6,7))
+            buckets[(layer,int(keys[indices[0]]))].append((v[used], remap.reshape(-1,3)))
     for key, entries in sorted(buckets.items()):
         vv, ii, n = [], [], 0
         for v, f in entries:

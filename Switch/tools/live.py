@@ -87,7 +87,7 @@ def summary(rows):
             f"p99 {times[math.ceil(len(times)*.99)-1]/1000:6.2f} ms   max {max(times)/1000:6.2f} ms")
 
 
-def read_stream(stream,folder,test):
+def read_stream(stream,folder,test,*,roadgrain_shots=8):
     path=folder/"frames.csv"
     header=f"SimGT-NX/{VERSION} {TESTS[test]}".encode()
     for _ in range(64):
@@ -110,7 +110,7 @@ def read_stream(stream,folder,test):
     if test=="climate":stills=[(i,540,1) for i in range(1,1+len(forecasts))]
     stops=[]
     if test=="enduro":stills=[(i,540,1) for i in range(1,5)]
-    if test=="roadgrain":stills=[(i,540,1) for i in range(1,9)]
+    if test=="roadgrain":stills=[(i,540,1) for i in range(1,roadgrain_shots+1)]
     master=[]
     if test=="mastery":stills=[(i,540,1) for i in range(1,7)]
     guide=None

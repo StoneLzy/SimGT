@@ -95,5 +95,18 @@ internal static unsafe class WeatherView
         // Same dimmer schedule as NightRig.Dim.
         q[28]=MathF.Max(w.night,MathF.Max(.83f*w.heavy,.416f*SMath.Sat((8.5f-w.altitude)/4.9f)));
         q[29]=v.flood;q[30]=1-run.road.Roof(v.s,e.Guided);
+        if(run.road.code=="TK"){
+            // Original LightingRig.AdvanceSky, preset 2. Preserve a
+            // positive activation flag; on Tokyo its value is extinction
+            // per metre, not a fog factor per squared metre.
+            float rainAir=SMath.Smooth(MathF.Max(w.shower,SMath.Sat((w.overcast-.41f)/.555f)));
+            float fine=(1-w.night)*(1-w.evening)*SMath.Sat((.527f-w.cloud)*3.18f);
+            float density=.000294f+.000381f*w.haze+.00013f*w.evening+.00025f*w.night;
+            density+=.00062f*w.shower+.00109f*w.heavy;
+            density*=1-.131f*fine;
+            density+=.00212f*w.shower+.00211f*w.heavy+.0001f*w.shower*w.night;
+            density*=1+w.airMass*SMath.Lerp(.259f,.166f,rainAir);
+            q[31]=MathF.Max(.00001f,density);
+        }
     }
 }
