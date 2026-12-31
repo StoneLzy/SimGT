@@ -7,13 +7,13 @@
 1. **稳定的单机版**。在初代 Switch 上稳定运行，保留核心驾驶体验。最终实机比赛画面以初代 Switch 版《GRID Autosport》为基准，见[视觉对照方法](BASELINES.md#单机版的画面目标)。
 2. **与 PC 版互通的联机版**。Switch 和 PC 玩家可以加入同一场比赛。
 
-2026-12-31 记录。目前优先推进单机驾驶和实机验证。联机目标暂不做可行性评估或技术选型。
+2026-12-31 记录。目前优先推进单机驾驶和实机验证。联机目标暂不做可行性评估或技术选型。性能测量与开发并行。在声音、输入和实机回归之后，优先对比车身轮廓、护栏和远处白线的抗锯齿与运动闪烁，见[评测口径](BASELINES.md#帧节奏和抗锯齿)。
 
 ## 在主机上启动
 
 1. 若正在用 Hekate 的 USB 大容量存储，先在访达推出 SD 卷，等卷消失、主机结束 USB 存储，再按平时的方式进入系统。不要在 eMMC 分区里找程序。[Apple 推出设备说明](https://support.apple.com/guide/mac-help/connect-storage-devices-mac-mchl027f1d66/mac)
 2. 按住右肩键 **R** 打开一款已安装、可正常启动的游戏。选择用户期间保持按住，看到 Sphaira 即可松开。Atmosphère 默认用 R 选择应用接管。相册入口通常给小程序内存，驾驶版要求完整应用。若整合包改了快捷键，以 M0 的 `APPLICATION` 为准。[Atmosphère 配置](https://github.com/Atmosphere-NX/Atmosphere/blob/master/config_templates/override_config.ini)
-3. 联机调试时停在自制软件列表。本次已在主机实测 **SimGT NX - Tsukuba 0.2.2**，路径为 `switch/SimGT-NX-Drive-022/SimGT-NX-Drive-022.nro`。分支新构建为 **0.2.3**，首次发送后手动启动选它，路径为 `switch/SimGT-NX-Drive-023/SimGT-NX-Drive-023.nro`。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
+3. 联机调试时停在自制软件列表。已在主机实测 **SimGT NX - Tsukuba 0.2.3**，路径为 `switch/SimGT-NX-Drive-023/SimGT-NX-Drive-023.nro`。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
 4. 运行时和 ICU 初始化期间可能短暂黑屏，之后显示加载进度。正常进入车库可以按 Y 看示范，按 A 自驾。按 + 退出，Mono 版可能直接回 HOME。普通启动无需网络。只有使用 NXlink 传入测试参数时，程序才尝试连接发起测试的 Mac。相册和 Sphaira 自己可能记录截图和启动历史。
 
 | 场景 | 控制 |
@@ -115,4 +115,4 @@ Switch/tools/symbolize.sh Builds/NX/SD-0.2.0/SimGT-NX-Drive.elf 0xb7c0
 
 ## 回归与状态
 
-[Mac 离屏测试](tests/mac.sh) 使用相同的 C# 物理、C++ 绘制代码和 GLSL，经 CGL 生成帧。用固定 1/30 秒的模拟间隔检查完整示范圈、两档分辨率、三视角、手动输入、暂停、复位、标记导出和异常资源包。另测六组渲染节奏下的跟车稳定性。输出在 .work/nx/mac。固定步长的 30 FPS 标记只描述测试输入。M0/M1 已实测，驾驶版 0.2.0 收到 AI 和手动两段实机视频。0.2.1 用同机视频复核了发夹弯。0.2.2 用 NXlink 在掌机模式自动跑完四圈。见[分辨率与保存实测](BASELINES.md#022-掌机自动测试)。0.2.3 已完成 Mac 对照、回传和构建检查，详见[六圈对照](BASELINES.md#023-六圈对照)，待实机。
+[Mac 离屏测试](tests/mac.sh) 使用相同的 C# 物理、C++ 绘制代码和 GLSL，经 CGL 生成帧。用固定 1/30 秒的模拟间隔检查完整示范圈、两档分辨率、三视角、手动输入、暂停、复位、标记导出和异常资源包。另测六组渲染节奏下的跟车稳定性。输出在 .work/nx/mac。固定步长的 30 FPS 标记只描述测试输入。M0/M1 已实测，驾驶版 0.2.0 收到 AI 和手动两段实机视频。0.2.1 用同机视频复核了发夹弯。0.2.2 用 NXlink 在掌机模式自动跑完四圈。见[分辨率与保存实测](BASELINES.md#022-掌机自动测试)。0.2.3 在同机跑完[六圈对照](BASELINES.md#023-六圈对照)，收齐 21,818 帧，Mac 重放和 SD 日志复核通过。
