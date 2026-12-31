@@ -25,7 +25,11 @@ for correct in (lap(1,720,0x20003,-1,307200,1331200),
                 lap(3,720,0x92220007,0,460800,1600000,7,1),
                 lap(4,720,0x92220007,0,460800,1600000,7,2),
                 lap(5,540,0x92220007,0,460800,1600000,7,2),
-                lap(6,720,0x20003,0,307200,1331200,7,2)):
+                lap(6,720,0x20003,0,307200,1331200,7,2),
+                lap(1,540,0x20003,-1,307200,1331200,9,2),
+                lap(2,540,0x92220007,0,460800,1600000,9,2),
+                lap(3,720,0x92220007,0,460800,1600000,9,2),
+                lap(4,540,0x20003,0,307200,1331200,9,2)):
     assert trace.verified_power(correct)
     for override in (dict(min_gpu_khz=76800), dict(min_cpu_khz=None), dict(max_emc_khz=0),
                      dict(apm_config=None), dict(apm_mode=1),dict(apm_rc=-2),dict(docked=1),
@@ -38,4 +42,4 @@ for correct in (lap(1,720,0x20003,-1,307200,1331200),
     for override in (dict(apm_mode=0),dict(docked=0),dict(apm_config=0x92220007),
                      dict(apm_rc=0),dict(min_gpu_khz=460800),dict(clock_missing_frames=1)):
         assert not trace.verified_power({**dock,**override})
-print("Synthetic power and AA profiles passed. Missing samples and mixed clocks rejected.")
+print("Synthetic power, AA and driving profiles passed. Missing samples and mixed clocks rejected.")

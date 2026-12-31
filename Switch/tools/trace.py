@@ -103,7 +103,7 @@ def statistics(sample):
         result["mean_tris"] = round(mean(r["tris"] for r in sample))
         for stage in (*DRAW_STAGES, "probe"):
             result[stage+"_ms"] = (round(mean(r[stage+"_us"] for r in sample)/1000, 4)
-                                  if sample[0]["scenario"] else None)
+                                  if sample[0]["scenario"] and (sample[0]["scenario"]!=9 or stage=="probe") else None)
         gpu = [r["gpu_elapsed_us"] for r in sample if "gpu_elapsed_us" in r]
         result["gpu_samples"] = len(gpu)
         result["gpu_elapsed_ms"] = round(mean(gpu)/1000, 4) if gpu else None
@@ -141,7 +141,9 @@ def verified_power(lap):
         6: ((720,1,0x20003,-1), (720,1,0x92220008,0), (720,1,0x92220007,0),
             (540,1,0x92220007,0), (720,1,0x20003,0)),
         7: ((540,1,0x20003,-1), (540,2,0x20003,-1), (720,1,0x92220007,0),
-            (720,2,0x92220007,0), (540,2,0x92220007,0), (720,2,0x20003,0))
+            (720,2,0x92220007,0), (540,2,0x92220007,0), (720,2,0x20003,0)),
+        9: ((540,2,0x20003,-1), (540,2,0x92220007,0), (720,2,0x92220007,0),
+            (540,2,0x20003,0))
     }.get(lap["scenario"])
     if (not targets or lap["window"] != "lap" or not 1 <= lap["pass"] <= len(targets)
             or lap["clock_samples"] < 2 or lap["clock_missing_frames"]):
@@ -257,7 +259,7 @@ def report(rows):
             elapsed = f"{avg:.3f} ms" if avg is not None else "unavailable"
             print(f"  {run['mean_tris']} triangles/frame, GL time {elapsed} "
                   f"({run['gpu_samples']} samples), mean probe cost {run['probe_ms']:.3f} ms")
-        if run["scenario"] in (6,7):
+        if run["scenario"] in (6,7,9):
             print(f"  APM mode {run['apm_mode']}, config {run['apm_config']}, rc {run['apm_rc']}, "
                   f"GPU {run['min_gpu_khz']}..{run['max_gpu_khz']} kHz, "
                   f"EMC {run['min_emc_khz']}..{run['max_emc_khz']} kHz, "
@@ -299,7 +301,7 @@ def report(rows):
         print(f"Peak +{peak_t:.3f}s  frame {peak['frame']}  {fmt(peak['frame_us'])} ms  "
               + "  ".join(f"{s} {fmt(peak.get(s+'_us',-1))}" for s in STAGES)
               + f"  steps {peak['steps']}  draws {peak['draws']}  used KiB {peak['used_kib']}")
-        if peak.get("scenario") and "setup_us" in peak:
+        if peak.get("scenario") and peak["scenario"]!=9 and "setup_us" in peak:
             print("  Draw breakdown: " + "  ".join(f"{s} {fmt(peak[s+'_us'])}" for s in DRAW_STAGES))
         if peak.get("scenario") in (5,6,7):
             clocks = "  ".join(f"{k} {peak[k] if peak[k]>0 else '-'}" for k in CLOCKS)

@@ -51,9 +51,14 @@ out vec2 tex;
 out vec3 projected;
 flat out int material;
 void main(){
+#ifdef STATIC_TRACK
+    vec4 p=vec4(pos,1.);
+    N=normal;
+#else
     vec4 p=model*vec4(pos,1.);
-    world=p.xyz;
     N=mat3(model)*normal;
+#endif
+    world=p.xyz;
     tex=uv;
     material=int(id+.5);
     vcolor=tint.rgb*tint.rgb;
@@ -80,6 +85,31 @@ float visibility(){
     return texture(shadows,vec3(projected.xy,projected.z-.00022));
 }
 )glsl";
+
+// Pack groups 11 (vegetation and spectators) and 12 (unfiltered wire)
+// have no asphalt, vehicle contact or surface-gradient calculations.
+static const char *cutout = R"glsl(
+uniform sampler2DArray surfaces;
+void main(){
+    vec3 c=vcolor;
+    if(material==8){
+        vec2 gap=abs(fract(tex*vec2(11.,12.))-.5);
+        if(min(gap.x,gap.y)>.041 || length(world-eye)>52.)discard;
+        c*=.56;
+    } else {
+        vec4 leaf=texture(surfaces,vec3(tex,float(material-1)));
+        if(leaf.a<.42)discard;
+        c*=leaf.rgb*leaf.rgb;
+    }
+    vec3 n=normalize(N);
+    float light=material==8 ? max(0.,dot(n,sun)) : .54+.16*abs(dot(n,sun));
+    float indirect=material==8 ? .24+.15*n.y : .29;
+    float shade=visibility();
+    vec3 lit=c*(indirect*vec3(.84,.97,1.2)+light*shade*vec3(1.02,.95,.81));
+    float dist=length(world-eye);
+    float fog=1.-exp(-.000007*dist*dist);
+    color=vec4(film(mix(lit,vec3(.59,.67,.76),fog)),1.);
+})glsl";
 
 static const char *ground = R"glsl(
 uniform sampler2DArray surfaces;
@@ -121,24 +151,13 @@ void main(){
             c*=sampleColor*sampleColor*vec3(1.2,1.18,.95);
         } else if(material==3)c*=sampleColor*sampleColor*1.45;
         else c*=.22+sampleColor*sampleColor;
-#ifndef SOLID
-    } else if(material>=5 && material<=7){
-        vec4 leaf=texture(surfaces,vec3(tex,float(material-1)));
-        if(leaf.a<.42)discard;
-        c*=leaf.rgb*leaf.rgb;
-        light=.54+.16*abs(dot(n,sun));indirect=.29;
-    } else if(material==8){
-        vec2 grid=tex*vec2(11.,12.);
-        vec2 gap=abs(fract(grid)-.5);
-        if(dist>52. || min(gap.x,gap.y)>.041)discard;
-        c*=.56;
-#endif
     } else if(material==9)c=mix(c,vec3(.13,.19,.24),.63);
     else if(material==10)c=vec3(.13,.25,.29);
     else if(material==13)c+=.32;
     vec3 lit=c*(indirect*vec3(.84,.97,1.2)+light*shade*vec3(1.02,.95,.81));
-    if(material>=1 && material<=4 || material==11 || material==12){
-        vec2 rel=world.xz-car.xz;
+    // Both shadow footprints fit within 4 m, including the solar offset.
+    vec2 rel=world.xz-car.xz;
+    if(((material>=1 && material<=4) || material==11 || material==12) && dot(rel,rel)<16.){
         vec2 local=vec2(dot(rel,vec2(forward.y,-forward.x)),dot(rel,forward));
         vec2 offset=local+vec2(dot(sun.xz,vec2(forward.y,-forward.x)),dot(sun.xz,forward))*.48;
         float groundShadow=1.-smoothstep(.0,.39,length(max(abs(offset)-vec2(.86,2.12),vec2(0.))));

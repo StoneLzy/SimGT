@@ -318,7 +318,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             rect(326,428,626,1,vec4(.30,.40,.44,.58));
             if (bench.test==live::Stills)
                 text("Image comparison only. Timing disabled.",326,467,20,ice);
-            if (bench.test==live::Power)
+            if (bench.test==live::Power || bench.test==live::Drive || bench.test==live::AA)
                 text("Check measured clocks in the log.",326,467,20,ice);
             if (bench.capturePair())
                 text(bench.captureResult==0?"Clip requested. Check the Album to verify.":
@@ -336,8 +336,8 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         }
         if (bench.active()) {
             rect(385,34,499,47,dark,9);
-            const char *stage=bench.capturePair() || bench.test==live::Preview || bench.test==live::Power || bench.test==live::AA || bench.test==live::Stills ? bench.label(bench.pass) :
-                              bench.test==live::Profile ? (bench.candidate()?"TEST B":"BASE A") : "RESOLUTION";
+            const char *stage=bench.test==live::Profile && !bench.capturePair() ?
+                              (bench.candidate()?"TEST B":"BASE A") : bench.label(bench.pass);
             snprintf(s,sizeof s,"%d / %d    %s    %dp    %s",bench.pass,bench.passes(),stage,height,live::connected()?"LIVE":"LOCAL");
             text(s,408,65,21,teal);
             if (bench.captureResult!=-1) {
@@ -543,7 +543,7 @@ float orbit=-.78f, orbitPitch=.16f, zoom=7.05f;
 float frameDt=0;
 int64_t last=0;
 void render(const float *p,bool beforeHud=false) {
-    const bool measure=bench.active();
+    const bool measure=bench.active() && bench.test!=live::Drive;
     const bool candidate=!measure || bench.candidate();
     auto &timing=trace::current;
     const bool filtered=timing.variant==2;
@@ -623,8 +623,10 @@ void render(const float *p,bool beforeHud=false) {
     auto ground=[&](GLuint program) {
         if (activeGround==program) return;
         use(program);
-        set(program,"model",mat4(1));set(program,"forward",vec2(f.x,f.z));
-        set(program,"pixelX",pixelX);set(program,"pixelY",pixelY);
+        if (program==solidProgram) {
+            set(program,"forward",vec2(f.x,f.z));
+            set(program,"pixelX",pixelX);set(program,"pixelY",pixelY);
+        }
         activeGround=program;
     };
     vec4 planes[6];
@@ -707,7 +709,6 @@ void render(const float *p,bool beforeHud=false) {
     if (filtered && !wireDraws.counts.empty()) {
         glBindVertexArray(geom);
         use(wireProgram);
-        set(wireProgram,"model",mat4(1));
         glDepthMask(GL_FALSE);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
@@ -716,10 +717,6 @@ void render(const float *p,bool beforeHud=false) {
         glDepthMask(GL_TRUE);
     }
     glDisable(GL_DEPTH_TEST);
-    // Switch Mesa dequeues its back buffer when the window attachment is
-    // validated. Submit the offscreen scene before that potentially blocking
-    // call, keeping the current swap interval and command order intact.
-    glFlush();
     glBindFramebuffer(GL_FRAMEBUFFER,output);glViewport(0,0,1280,720);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,scene);
     glBindVertexArray(vao);glUseProgram(resolveProgram);
@@ -778,9 +775,10 @@ bool initialize() {
     hud::loading(.88f,"SHADERS");
     std::string common=shader::common;
     skyProgram=program(shader::screen,common+shader::sky);
-    worldProgram=program(shader::geometry,common+shader::varyings+shader::ground);
-    solidProgram=program(shader::geometry,"#define SOLID\n"+common+shader::varyings+shader::ground);
-    wireProgram=program(shader::geometry,common+shader::varyings+shader::wire);
+    const std::string trackVertex=std::string("#define STATIC_TRACK\n")+shader::geometry;
+    worldProgram=program(trackVertex.c_str(),common+shader::varyings+shader::cutout);
+    solidProgram=program(trackVertex.c_str(),common+shader::varyings+shader::ground);
+    wireProgram=program(trackVertex.c_str(),common+shader::varyings+shader::wire);
     carProgram=program(shader::geometry,common+shader::varyings+shader::body);
     resolveProgram=program(shader::screen,shader::resolve);
     depthProgram=program(shader::depth,shader::depthFrag);
@@ -833,7 +831,9 @@ extern "C" int drive_input(float *axes) {
         bench.requested=0;
         bench.resolution=height;
         bench.advance=true;
-        if (bench.test==live::Profile || bench.test==live::Power || bench.test==live::AA) probes::start();
+        if (bench.test==live::Profile || bench.test==live::Power ||
+            bench.test==live::AA || bench.test==live::Drive)
+            probes::start(bench.test==live::Drive);
     }
     if (bench.test && in.back) {
         probes::stop();
@@ -879,7 +879,9 @@ extern "C" int drive_input(float *axes) {
                 height=target;width=height*16/9;
                 if (!renderTarget()) {fail("Test resolution switch failed");return -1;}
             }
-            mode=2;camera=0;paused=false;profile=bench.test!=live::Stills;paintIndex=0;
+            mode=2;camera=0;paused=false;
+            profile=bench.test!=live::Stills && bench.test!=live::Drive;
+            paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
             axes[5]=1;
@@ -888,7 +890,11 @@ extern "C" int drive_input(float *axes) {
         }
     }
     if (bench.test) in={};
-    if (bench.active()) probes::poll();
+    if (bench.active()) {
+        if (bench.test==live::Drive) probes::playPower(bench.pass==2 || bench.pass==3);
+        if (bench.test==live::Laps) probes::playPower(fastPlay);
+        probes::poll();
+    }
     int action=0;
     if (in.stats) profile=!profile;
     if (in.aa && mode) manualAA=!manualAA;
@@ -934,7 +940,7 @@ extern "C" int drive_input(float *axes) {
 
 extern "C" void drive_frame(float *p) {
     auto &r=trace::current;
-    r.variant=bench.active() ? (bench.filtered()?2:int(bench.candidate())) : (manualAA?2:1);
+    r.variant=bench.active() ? (bench.filtered(manualAA)?2:int(bench.candidate())) : (manualAA?2:1);
     r.mode=paused?-mode:mode; r.view=camera; r.height=height; r.gc=int(p[34]);
     r.steps=int(p[29]); r.sim=int(p[28]*1000); r.lap=int(p[11]*1000); r.meters=int(p[26]*10);
     r.clockMs=int(p[30]*1000);

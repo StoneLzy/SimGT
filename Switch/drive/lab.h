@@ -3,7 +3,7 @@
 
 // Only the launcher's nxlink peer can receive data. No command server on NX.
 namespace live {
-enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4, Profile=5, Power=6, AA=7, Stills=8 };
+enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4, Profile=5, Power=6, AA=7, Stills=8, Drive=9 };
 int openSession();
 bool connected();
 void record(unsigned sequence,const trace::Frame &frame);
@@ -25,13 +25,25 @@ struct Bench {
         double fps() const {return total?frames*1e6/total:0;}
     } samples[6];
     bool active() const {return pass>0 && !done;}
-    int passes() const {return (test==live::Preview || test==live::Stills)?1:test==live::Power?5:(test==live::Profile || test==live::AA)?6:test==live::Suite?4:2;}
+    int passes() const {
+        switch (test) {
+            case live::Preview: case live::Stills: return 1;
+            case live::Suite: case live::Drive: return 4;
+            case live::Power: return 5;
+            case live::Profile: case live::AA: return 6;
+            default: return 2;
+        }
+    }
     bool capturePair() const {
         return test==live::Capture || (test==live::Suite && pass>2) || (test==live::Profile && pass>4);
     }
     bool candidate() const {return test!=live::Profile || (pass!=1 && pass!=4);}
-    bool filtered() const {return test==live::AA && pass!=1 && pass!=3;}
+    bool filtered(bool selected) const {
+        if (test==live::Laps || test==live::Preview) return selected;
+        return test==live::Drive || (test==live::AA && pass!=1 && pass!=3);
+    }
     int targetHeight() const {
+        if (test==live::Drive) return pass==3?720:540;
         if (test==live::AA) return pass==1 || pass==2 || pass==5 ? 540 : 720;
         if (test==live::Power) return pass==4 ? 540 : 720;
         if (test==live::Profile) return pass==3 || pass==4 ? 720 : 540;
@@ -40,6 +52,10 @@ struct Bench {
     const char *label(int n) const {
         if (test==live::Stills) return "IMAGES";
         if (test==live::Preview) return "PREVIEW";
+        if (test==live::Drive) {
+            static const char *stages[]={"A 540 AA","B 540 AA","B 720 AA","A 540 AA"};
+            return stages[n-1];
+        }
         if (test==live::AA) {
             static const char *stages[]={"540 BASE","540 AA","720 BASE","720 AA","540 AA","720 AA"};
             return stages[n-1];

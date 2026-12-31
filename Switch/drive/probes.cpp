@@ -8,7 +8,7 @@ constexpr unsigned capacity=16;
 GLuint queries[capacity]{};
 int submitted[capacity];
 unsigned head, pending;
-bool running, timers, measuring;
+bool running, timers, measuring, drivingTest;
 #ifdef __SWITCH__
 Power power,play;
 bool clockService, resumeAutoSleep;
@@ -34,10 +34,7 @@ struct Clock {
 #endif
 }
 
-void start() {
-    if (running) return;
-    running=true;
-    head=pending=0;
+static void startTimers() {
     GLint bits=0;
 #ifdef __SWITCH__
     if (glGetQueryiv && glGenQueries && glGetQueryObjectui64v && glGetQueryObjectiv &&
@@ -48,6 +45,14 @@ void start() {
         glGenQueries(capacity,queries);
         timers=glGetError()==GL_NO_ERROR;
     }
+}
+
+void start(bool driving) {
+    if (running) return;
+    running=true;
+    drivingTest=driving;
+    head=pending=0;
+    if (!drivingTest) startTimers();
 #ifdef __SWITCH__
     bool disabled=false;
     resumeAutoSleep=R_SUCCEEDED(appletIsAutoSleepDisabled(&disabled)) && !disabled &&
@@ -78,17 +83,21 @@ void playPower(bool requested) {
 #ifdef __SWITCH__
     // Use the applet-owned APM session. No PSM, clock or temperature service
     // needs to be opened for ordinary driving.
-    const bool wanted=requested && !running && play.handheld();
+    if (running && !drivingTest) return;
+    Power &state=running ? power : play;
+    const bool wanted=requested && state.handheld();
     if (!wanted) {
-        if (play.eligible || play.changed) play.restore();
-        if (!play.changed) play=Power{};
+        if (state.eligible || state.changed) state.restore();
+        // A driving comparison retains the monitor sessions and restoration
+        // result. Manual play only needs to remember a pending retry.
+        if (!running && !state.changed) state=Power{};
         return;
     }
-    if (!play.eligible && !play.changed && play.rc==-1) {
-        play.pass(1);
-        play.pass(3);
+    if (!state.eligible && !state.changed && state.rc==-1) {
+        state.pass(1);
+        state.pass(3);
     }
-    play.sample(trace::current.start,trace::current);
+    if (!running) state.sample(trace::current.start,trace::current);
 #else
     (void)requested;
 #endif
@@ -147,7 +156,7 @@ void stop() {
     playPower(false);
     if (!running) return;
     if (timers) glDeleteQueries(capacity,queries);
-    timers=measuring=running=false;
+    timers=measuring=running=drivingTest=false;
     head=pending=0;
 #ifdef __SWITCH__
     power.stop();

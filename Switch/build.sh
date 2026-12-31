@@ -66,6 +66,13 @@ for app in M1 Drive; do
     NX_WORK="$work" NX_OUT="$work/native/aot" python3 Switch/tools/check.py "$app"
     if [[ $app == Drive ]]; then
         (cd "$work" && shasum -a 256 inputs.sha256 tsukuba.pack mono_aot.log output/*.dll{,.o} > reuse.sha256)
+        # The managed assembly is keyed by its bytes. Record native source
+        # provenance separately so shader-only commits can reuse its AOT.
+        git rev-parse HEAD > "$work/revision.txt" 2>/dev/null || echo "unknown" > "$work/revision.txt"
+        if ! git diff --quiet HEAD -- Switch Assets/Scripts/Simulation Assets/Scripts/View/ChaseResponse.cs 2>/dev/null; then
+            echo "local changes" >> "$work/revision.txt"
+        fi
+        cp "$work/revision.txt" "$out/drive-revision.txt"
     fi
     cp "$work/native/aot/SimGT-NX-$app."{elf,nro} "$out/"
     cp "$work/mono_aot.log" "$out/$app-aot.log"

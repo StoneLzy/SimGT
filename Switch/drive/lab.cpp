@@ -102,6 +102,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-power")) return Power;
     if (arg && !strcmp(arg,"sg-aa")) return AA;
     if (arg && !strcmp(arg,"sg-stills")) return Stills;
+    if (arg && !strcmp(arg,"sg-drive")) return Drive;
     return Off;
 }
 }

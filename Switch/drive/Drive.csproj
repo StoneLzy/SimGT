@@ -6,6 +6,9 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants Condition="'$(NX)' == 'true'">$(DefineConstants);SWITCH_NX</DefineConstants>
+    <!-- Native-only edits must not change the managed assembly used as the AOT
+         cache key. Release builds retain the Git revision next to the ELF. -->
+    <IncludeSourceRevisionInInformationalVersion Condition="'$(NX)' == 'true'">false</IncludeSourceRevisionInInformationalVersion>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>

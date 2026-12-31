@@ -36,7 +36,8 @@ def check(case, disconnected=False):
         (folder/"tsukuba.pack").symlink_to(directory/"tsukuba.pack")
         parent, child = socket.socketpair()
         parent.settimeout(30)
-        expected = {"stills": [540], "aa": [540,540,720,720,540,720], "power": [720, 720, 720, 540, 720],
+        expected = {"drive": [540,540,720,540], "stills": [540], "aa": [540,540,720,720,540,720],
+                    "power": [720, 720, 720, 540, 720],
                     "profile": [540, 540, 720, 720, 540, 540],
                     "suite": [540, 720, 540, 540], "preview": [540],
                     "laps": [540, 720], "save": [540, 540]}[case]
@@ -106,6 +107,12 @@ def check(case, disconnected=False):
                     base,aa=render("base"),render("aa")
                     assert base[:80,:,2].mean()>base[-80:,:,2].mean()
                     assert .01<np.abs(aa-base).mean()<12
+        if case in ("drive","laps","preview"):
+            assert all(r["variant"] == 2 and r["capture_rc"] == -1 for r in rows)
+        if case == "drive":
+            assert all(r["gpu_us"] == r["gpu_frame"] == -1 for r in rows)
+            assert all(r[k+"_us"]==0 for r in rows for k in trace.DRAW_STAGES)
+            assert all(lap["gpu_samples"]==0 and lap["track_ms"] is None for lap in laps)
         if case == "aa":
             assert [m["variant"] for m in marks] == [1,2,1,2,2,2]
             assert all(m["capture_rc"] == -1 and m["apm_mode"] == -1 for m in marks)
@@ -144,6 +151,7 @@ def check(case, disconnected=False):
 
 
 test_windows()
+check("drive")
 check("stills")
 check("aa")
 check("power")
