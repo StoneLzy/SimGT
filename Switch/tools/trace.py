@@ -70,7 +70,8 @@ def statistics(sample):
     n = len(times)
     result = dict(frames=n, span_s=round(span, 6), fps=round(n/span, 3),
                   p50_ms=times[(n-1)//2]/1000, p99_ms=times[math.ceil(n*.99)-1]/1000,
-                  max_ms=times[-1]/1000, over_40ms=sum(t>40000 for t in times),
+                  max_ms=times[-1]/1000, over_20ms=sum(t>20000 for t in times),
+                  over_40ms=sum(t>40000 for t in times),
                   over_120ms=sum(t>120000 for t in times),
                   gc0=sample[-1]["gc0"]-sample[0]["gc0"])
     for stage in STAGES:
@@ -106,22 +107,39 @@ def statistics(sample):
             result["min_"+field] = min(readings, default=None)
             result["max_"+field] = max(readings, default=None)
         result["clock_samples"] = sum(r["clock_age_ms"] == 0 for r in sample)
+        # An invalid reading cannot be hidden by a later successful one.
+        result["clock_missing_frames"] = sum(
+            r["clock_age_ms"] < 0 or any(r[k] <= 0 for k in CLOCKS) for r in sample)
     return result
 
 
 def verified_power(lap):
-    """A successful request alone cannot establish the speed or physical mode."""
-    if lap["scenario"] != 6 or lap["window"] != "lap":
+    """Check both mode and sampled clocks. This cannot measure wattage."""
+    targets = {
+        # height, variant, handheld configuration, handheld APM rc
+        6: ((720,1,0x20003,-1), (720,1,0x92220008,0), (720,1,0x92220007,0),
+            (540,1,0x92220007,0), (720,1,0x20003,0)),
+        7: ((540,1,0x20003,-1), (540,2,0x20003,-1), (720,1,0x92220007,0),
+            (720,2,0x92220007,0), (540,2,0x92220007,0), (720,2,0x20003,0))
+    }.get(lap["scenario"])
+    if (not targets or lap["window"] != "lap" or not 1 <= lap["pass"] <= len(targets)
+            or lap["clock_samples"] < 2 or lap["clock_missing_frames"]):
         return False
-    target = {1:(720,0x20003,-1,307200,1331200), 2:(720,0x92220008,0,460800,1331200),
-              3:(720,0x92220007,0,460800,1600000), 4:(540,0x92220007,0,460800,1600000),
-              5:(720,0x20003,0,307200,1331200)}.get(lap["pass"])
-    if not target or lap["clock_samples"] < 2 or lap["docked"] != 0 or lap["apm_mode"] != 0:
+    h, variant, config, rc = targets[lap["pass"]-1]
+    if (lap["height"],lap["variant"]) != (h,variant):
         return False
-    h, config, rc, gpu, emc = target
-    return ((lap["height"],lap["apm_config"],lap["apm_rc"]) == (h,config,rc)
-            and all(lap["min_"+k] == lap["max_"+k] == v
-                    for k,v in zip(CLOCKS,(1020000,gpu,emc))))
+    if lap["docked"] == 1 and lap["apm_mode"] == 1:
+        # A docked run never requests a handheld performance configuration.
+        # -1 = no request, -2 = intentionally skipped by Power::pass.
+        if lap["apm_rc"] not in (-1,-2):
+            return False
+        config = 0x10001
+    elif lap["docked"] != 0 or lap["apm_mode"] != 0 or lap["apm_rc"] != rc:
+        return False
+    clocks = {0x20003:(1020000,307200,1331200), 0x92220008:(1020000,460800,1331200),
+              0x92220007:(1020000,460800,1600000), 0x10001:(1020000,768000,1600000)}
+    return lap["apm_config"] == config and all(
+        lap["min_"+k] == lap["max_"+k] == v for k,v in zip(CLOCKS,clocks[config]))
 
 
 def measurements(rows):
@@ -209,18 +227,18 @@ def report(rows):
         variant = {0:" A",1:" B",2:" B+AA"}.get(run.get("variant"),"")
         print(f"{device}, pass {run['pass']}{variant}, {run['height']}p, {run['frames']} timed frames, "
               f"{run['fps']:.2f} FPS, P99 {run['p99_ms']:.2f}, max {run['max_ms']:.2f}, "
-              f"{run['over_40ms']} over 40 ms")
+              f"{run['over_20ms']} over 20 ms, {run['over_40ms']} over 40 ms")
         if run["scenario"] in (5,6,7):
             avg = run["gpu_elapsed_ms"]
             elapsed = f"{avg:.3f} ms" if avg is not None else "unavailable"
             print(f"  {run['mean_tris']} triangles/frame, GL time {elapsed} "
                   f"({run['gpu_samples']} samples), mean probe cost {run['probe_ms']:.3f} ms")
-        if run["scenario"] == 6:
+        if run["scenario"] in (6,7):
             print(f"  APM mode {run['apm_mode']}, config {run['apm_config']}, rc {run['apm_rc']}, "
                   f"GPU {run['min_gpu_khz']}..{run['max_gpu_khz']} kHz, "
                   f"EMC {run['min_emc_khz']}..{run['max_emc_khz']} kHz, "
                   f"{run['clock_samples']} clock samples, charger {run['charger']}, "
-                  + ("handheld target verified" if verified_power(run) else "handheld target unverified"))
+                  + device + (" target verified" if verified_power(run) else " target unverified"))
     for i in markers:
         m = rows[i]
         print(f"\nMARK {m['mark']:02d}   {m['height']}p   mode {m['mode']}   view {m['view']}   "
