@@ -9,6 +9,8 @@ struct Frame {
     int scenario, pass, dock, movie, movieUs, tailX, clockMs, streamUs;
     int variant, setupUs, skyUs, trackUs, carUs, resolveUs, hudUs;
     int audioBlocks, audioMix, audioGap, audioEmpty, activity;
+    int apmMode,apmRc,charger,battery,socMc,usbMv,usbMa;
+    uint32_t apmConfig;
     int probeUs, gpuFrame, gpuUs, cpuKHz, gpuKHz, emcKHz, clockAgeMs;
 };
 extern const char header[];

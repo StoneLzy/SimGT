@@ -16,7 +16,7 @@ namespace trace {
 // Export after an explicit benchmark or on + exit after a manual marker.
 constexpr unsigned capacity=32768;
 static Frame ring[capacity];
-static_assert(sizeof(ring)<=6*1024*1024);
+static_assert(sizeof(ring)<=7*1024*1024);
 static unsigned count;
 static int64_t lastCPU=-1, lastMark;
 static int usedKiB=-1;
@@ -46,6 +46,8 @@ int64_t begin() {
     current.start=now;
     current.movie=-1;
     current.activity=-1;
+    current.apmMode=current.apmRc=current.charger=current.battery=-1;
+    current.socMc=current.usbMv=current.usbMa=-1;
     current.tailX=-1;
     current.dock=-1;
     current.gpuFrame=current.gpuUs=-1;
@@ -81,17 +83,20 @@ const char header[]="frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,a
     "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,docked,"
     "capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,variant,setup_us,sky_us,track_us,car_us,"
     "resolve_us,hud_us,probe_us,gpu_frame,gpu_us,cpu_khz,gpu_khz,emc_khz,clock_age_ms,"
-    "audio_blocks,audio_mix_us,audio_gap_us,audio_empty,activity_rc\n";
+    "audio_blocks,audio_mix_us,audio_gap_us,audio_empty,activity_rc,"
+    "apm_mode,apm_config,apm_rc,charger,battery_pct,soc_mc,usb_mv,usb_ma\n";
 
 int format(char *out,size_t bytes,unsigned i,const Frame &r) {
     return snprintf(out,bytes,"%u,%lld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
-        ",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+        ",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+        ",%d,%u,%d,%d,%d,%d,%d,%d\n",
         i,(long long)(r.start/1000),r.elapsed,r.cpu,r.input,r.sim,r.draw,r.audio,r.swap,r.steps,
         r.mode,r.view,r.height,r.lap,r.meters,r.calls,r.tris,r.mark,r.message,r.gc,r.usedKiB,
         r.scenario,r.pass,r.dock,r.movie,r.movieUs,r.tailX,r.clockMs,r.streamUs,
         r.variant,r.setupUs,r.skyUs,r.trackUs,r.carUs,r.resolveUs,r.hudUs,
         r.probeUs,r.gpuFrame,r.gpuUs,r.cpuKHz,r.gpuKHz,r.emcKHz,r.clockAgeMs,
-        r.audioBlocks,r.audioMix,r.audioGap,r.audioEmpty,r.activity);
+        r.audioBlocks,r.audioMix,r.audioGap,r.audioEmpty,r.activity,
+        r.apmMode,r.apmConfig,r.apmRc,r.charger,r.battery,r.socMc,r.usbMv,r.usbMa);
 }
 
 bool save() {
@@ -113,7 +118,7 @@ bool save() {
     bool ok=fputs(header,out)>=0;
     const unsigned first=count>capacity?count-capacity:0;
     for (unsigned i=first;i<count && ok;i++) {
-        char line[448];
+        char line[768];
         int n=format(line,sizeof line,i,ring[i%capacity]);
         ok=n>0 && size_t(n)<sizeof line && fwrite(line,1,n,out)==size_t(n);
     }

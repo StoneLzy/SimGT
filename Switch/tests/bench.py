@@ -26,7 +26,8 @@ def check(case, disconnected=False):
         (folder/"tsukuba.pack").symlink_to(directory/"tsukuba.pack")
         parent, child = socket.socketpair()
         parent.settimeout(30)
-        expected = {"profile": [540, 540, 720, 720, 540, 540],
+        expected = {"power": [720, 720, 720, 540, 720],
+                    "profile": [540, 540, 720, 720, 540, 540],
                     "suite": [540, 720, 540, 540], "preview": [540],
                     "laps": [540, 720], "save": [540, 540]}[case]
         env = dict(os.environ, NX_LAB="sg-"+case, NX_LAB_FD=str(child.fileno()),
@@ -84,6 +85,12 @@ def check(case, disconnected=False):
                 assert image.size == (320, 180) and min(ImageStat.Stat(image).stddev[:3]) > 10
         else:
             assert not (folder/"latest.png").exists()
+        if case == "power":
+            assert all(m["variant"] == 1 and m["capture_rc"] == -1 for m in marks)
+            assert all(r["apm_mode"] == r["apm_rc"] == r["charger"] == r["battery_pct"] ==
+                       r["soc_mc"] == r["usb_mv"] == r["usb_ma"] == -1 and r["apm_config"] == 0
+                       for r in rows)
+            assert all(r["gpu_khz"] == r["cpu_khz"] == r["emc_khz"] == -1 for r in rows)
         if case == "profile":
             assert [m["variant"] for m in marks] == [0,1,1,0,1,1]
             assert all(r["cpu_khz"] == r["gpu_khz"] == r["emc_khz"] == -1 for r in rows)
@@ -112,6 +119,7 @@ def check(case, disconnected=False):
               ("offline fallback" if disconnected else "all streamed rows match the local backup"))
 
 
+check("power")
 check("profile")
 check("suite")
 check("preview")

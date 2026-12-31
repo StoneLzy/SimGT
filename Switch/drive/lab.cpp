@@ -97,6 +97,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-preview")) return Preview;
     if (arg && !strcmp(arg,"sg-suite")) return Suite;
     if (arg && !strcmp(arg,"sg-profile")) return Profile;
+    if (arg && !strcmp(arg,"sg-power")) return Power;
     return Off;
 }
 }
@@ -136,7 +137,7 @@ bool connected() {return fd>=0 && !closing;}
 
 void record(unsigned seq,const trace::Frame &r) {
     if (!connected()) return;
-    char line[448];
+    char line[768];
     int n=trace::format(line,sizeof line,seq,r);
     if (n<1 || size_t(n)>=sizeof line) { disconnect();return; }
     append(line,size_t(n));

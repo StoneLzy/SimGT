@@ -1,5 +1,6 @@
 #include "probes.h"
 #include "trace.h"
+#include "power.h"
 
 namespace probes {
 namespace {
@@ -9,6 +10,7 @@ int submitted[capacity];
 unsigned head, pending;
 bool running, timers, measuring;
 #ifdef __SWITCH__
+Power power;
 bool clockService, resumeAutoSleep;
 int64_t sampledAt;
 struct Clock {
@@ -50,6 +52,7 @@ void start() {
     bool disabled=false;
     resumeAutoSleep=R_SUCCEEDED(appletIsAutoSleepDisabled(&disabled)) && !disabled &&
                     R_SUCCEEDED(appletSetAutoSleepDisabled(true));
+    power.start();
     sampledAt=0;
     clockService=R_SUCCEEDED(clkrstInitialize());
     if (clockService) {
@@ -57,6 +60,17 @@ void start() {
         gpu.start(PcvModuleId_GPU);
         emc.start(PcvModuleId_EMC);
     }
+#endif
+}
+
+void powerPass(int pass) {
+#ifdef __SWITCH__
+    if (running) {
+        sampledAt=0;
+        power.pass(pass);
+    }
+#else
+    (void)pass;
 #endif
 }
 
@@ -81,6 +95,7 @@ void poll() {
         }
     }
 #ifdef __SWITCH__
+    power.sample(start,f);
     if (clockService) {
         if (!sampledAt || start-sampledAt>=100000000) {
             cpu.read();gpu.read();emc.read();
@@ -114,6 +129,7 @@ void stop() {
     timers=measuring=running=false;
     head=pending=0;
 #ifdef __SWITCH__
+    power.stop();
     if (clockService) {
         cpu.stop();gpu.stop();emc.stop();
         clkrstExit();

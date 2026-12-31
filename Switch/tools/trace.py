@@ -89,7 +89,39 @@ def statistics(sample):
             readings = [r[field] for r in sample if r[field] > 0]
             result["min_"+field] = min(readings, default=None)
             result["max_"+field] = max(readings, default=None)
+    if "audio_blocks" in sample[0]:
+        result["audio_blocks_end"] = sample[-1]["audio_blocks"]
+        result["audio_empty_end"] = sample[-1]["audio_empty"]
+        result["audio_gap_max_us"] = max(r["audio_gap_us"] for r in sample)
+        result["audio_mix_max_us"] = max(r["audio_mix_us"] for r in sample)
+    if "apm_config" in sample[0]:
+        # HOS 23.6 returned an unusable pair (6, 5000) in the two
+        # libnx PSM extended limit fields. Keep the raw capture intact, but
+        # do not propagate these fields or infer watts from a charge limit.
+        for field in ("apm_mode", "apm_config", "apm_rc", "charger"):
+            values = {r[field] for r in sample}
+            result[field] = values.pop() if len(values)==1 else None
+        for field in ("battery_pct", "soc_mc"):
+            readings = [r[field] for r in sample if r[field] >= 0]
+            result["min_"+field] = min(readings, default=None)
+            result["max_"+field] = max(readings, default=None)
+        result["clock_samples"] = sum(r["clock_age_ms"] == 0 for r in sample)
     return result
+
+
+def verified_power(lap):
+    """A successful request alone cannot establish the speed or physical mode."""
+    if lap["scenario"] != 6 or lap["window"] != "lap":
+        return False
+    target = {1:(720,0x20003,-1,307200,1331200), 2:(720,0x92220008,0,460800,1331200),
+              3:(720,0x92220007,0,460800,1600000), 4:(540,0x92220007,0,460800,1600000),
+              5:(720,0x20003,0,307200,1331200)}.get(lap["pass"])
+    if not target or lap["clock_samples"] < 2 or lap["docked"] != 0 or lap["apm_mode"] != 0:
+        return False
+    h, config, rc, gpu, emc = target
+    return ((lap["height"],lap["apm_config"],lap["apm_rc"]) == (h,config,rc)
+            and all(lap["min_"+k] == lap["max_"+k] == v
+                    for k,v in zip(CLOCKS,(1020000,gpu,emc))))
 
 
 def measurements(rows):
@@ -175,11 +207,17 @@ def report(rows):
         print(f"{device}, pass {run['pass']}{variant}, {run['height']}p, {run['frames']} timed frames, "
               f"{run['fps']:.2f} FPS, P99 {run['p99_ms']:.2f}, max {run['max_ms']:.2f}, "
               f"{run['over_40ms']} over 40 ms")
-        if run["scenario"] == 5:
+        if run["scenario"] in (5,6):
             avg = run["gpu_elapsed_ms"]
             elapsed = f"{avg:.3f} ms" if avg is not None else "unavailable"
             print(f"  {run['mean_tris']} triangles/frame, GL time {elapsed} "
                   f"({run['gpu_samples']} samples), mean probe cost {run['probe_ms']:.3f} ms")
+        if run["scenario"] == 6:
+            print(f"  APM mode {run['apm_mode']}, config {run['apm_config']}, rc {run['apm_rc']}, "
+                  f"GPU {run['min_gpu_khz']}..{run['max_gpu_khz']} kHz, "
+                  f"EMC {run['min_emc_khz']}..{run['max_emc_khz']} kHz, "
+                  f"{run['clock_samples']} clock samples, charger {run['charger']}, "
+                  + ("handheld target verified" if verified_power(run) else "handheld target unverified"))
     for i in markers:
         m = rows[i]
         print(f"\nMARK {m['mark']:02d}   {m['height']}p   mode {m['mode']}   view {m['view']}   "
@@ -218,7 +256,7 @@ def report(rows):
               + f"  steps {peak['steps']}  draws {peak['draws']}  used KiB {peak['used_kib']}")
         if peak.get("scenario") and "setup_us" in peak:
             print("  Draw breakdown: " + "  ".join(f"{s} {fmt(peak[s+'_us'])}" for s in DRAW_STAGES))
-        if peak.get("scenario") == 5:
+        if peak.get("scenario") in (5,6):
             clocks = "  ".join(f"{k} {peak[k] if peak[k]>0 else '-'}" for k in CLOCKS)
             print(f"  GL elapsed {fmt(peak.get('gpu_elapsed_us',-1))} ms  {clocks}  "
                   f"clock age {peak['clock_age_ms']} ms")

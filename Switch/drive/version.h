@@ -1,2 +1,2 @@
 #pragma once
-#define SIMGT_NX_VERSION "0.2.4"
+#define SIMGT_NX_VERSION "0.2.5"

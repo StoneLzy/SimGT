@@ -16,13 +16,14 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
           "variant,setup_us,sky_us,track_us,car_us,resolve_us,hud_us,probe_us,gpu_frame,gpu_us,"
           "cpu_khz,gpu_khz,emc_khz,clock_age_ms,"
-          "audio_blocks,audio_mix_us,audio_gap_us,audio_empty,activity_rc")
+          "audio_blocks,audio_mix_us,audio_gap_us,audio_empty,activity_rc,"
+          "apm_mode,apm_config,apm_rc,charger,battery_pct,soc_mc,usb_mv,usb_ma")
 PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 
 
@@ -81,7 +82,7 @@ def read_stream(stream,folder,test):
     with path.open("x",encoding="ascii") as out:
         out.write(FIELDS+"\n")
         while True:
-            raw=stream.readline(512)
+            raw=stream.readline(768)
             if not raw: break
             if raw.startswith(b"@end "):
                 complete=raw==b"@end ok\n"
@@ -92,7 +93,7 @@ def read_stream(stream,folder,test):
                 write_picture(stream.read(320*180*4),folder)
                 pictures+=1
                 continue
-            if len(raw)>=512 or not raw.endswith(b"\n"):raise ValueError("Incomplete frame record")
+            if len(raw)>=768 or not raw.endswith(b"\n"):raise ValueError("Incomplete frame record")
             values=[int(x) for x in raw.split(b",")]
             if len(values)!=len(keys):raise ValueError("Malformed frame record")
             row=dict(zip(keys,values))
@@ -114,11 +115,14 @@ def read_stream(stream,folder,test):
                 out.flush()
                 mode={0:"handheld",1:"docked",-1:"Mac test"}.get(row["docked"],"?")
                 print(f"{mode}   pass {row['pass']}   {row['height']}p   lap {row['lap_ms']/1000:6.3f}s   "
-                      +summary(state)+(f"   MARK {row['mark']} rc={row['capture_rc']}" if row["mark"] else ""),flush=True)
+                      +summary(state)
+                      +(f"   GPU {row['gpu_khz']/1000:.1f}  EMC {row['emc_khz']/1000:.1f} MHz"
+                        f"   APM {row['apm_config']:#x} rc={row['apm_rc']}" if test=="power" else "")
+                      +(f"   MARK {row['mark']} rc={row['capture_rc']}" if row["mark"] else ""),flush=True)
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"profile":[1,2,3,4,5,6], "suite":[1,2,3,4], "laps":[1,2], "save":[1,2], "preview":[1]}
+    expected={"power":[1,2,3,4,5], "profile":[1,2,3,4,5,6], "suite":[1,2,3,4], "laps":[1,2], "save":[1,2], "preview":[1]}
     if marks!=expected[test]:
         raise ValueError(f"Incomplete test. Markers received in passes {marks}")
     if test=="preview" and not pictures: raise ValueError("No preview frames received")
@@ -156,7 +160,7 @@ def run(address, test, rebuild=False, timeout=540):
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
     analysis=[sys.executable,str(ROOT/"Switch/tools/trace.py"),str(log),"--summary",str(folder/"summary.csv")]
-    if test=="profile":
+    if test in ("profile","power"):
         analysis.extend(["--perfetto",str(folder/"timeline.json")])
     report=subprocess.check_output(analysis,text=True)
     (folder/"report.txt").write_text(report)
@@ -168,7 +172,7 @@ if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("ip",type=private,help="Sphaira IPv4. Only the supplied device is addressed.")
     cli.add_argument("--test",choices=TESTS,default="laps",
-                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request.")
+                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video.")
     builds=cli.add_mutually_exclusive_group()
     builds.add_argument("--build",action="store_const",const="full",help="full build before sending")
     builds.add_argument("--fast",dest="build",action="store_const",const="fast",help="reuse verified assets and AOT if unchanged")

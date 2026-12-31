@@ -301,6 +301,8 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 snprintf(s,sizeof s,"%d",q.frames);right(s,952,y,22,white);
             }
             rect(326,428,626,1,vec4(.30,.40,.44,.58));
+            if (bench.test==live::Power)
+                text("Check measured clocks in the log.",326,467,20,ice);
             if (bench.capturePair())
                 text(bench.captureResult==0?"Clip requested. Check the Album to verify.":
                      bench.captureResult==-2?"Mac test only. No video requested.":"Clip request unavailable. See log.",326,467,20,ice);
@@ -317,7 +319,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         }
         if (bench.active()) {
             rect(385,34,499,47,dark,9);
-            const char *stage=bench.capturePair() || bench.test==live::Preview ? bench.label(bench.pass) :
+            const char *stage=bench.capturePair() || bench.test==live::Preview || bench.test==live::Power ? bench.label(bench.pass) :
                               bench.test==live::Profile ? (bench.candidate()?"TEST B":"BASE A") : "RESOLUTION";
             snprintf(s,sizeof s,"%d / %d    %s    %dp    %s",bench.pass,bench.passes(),stage,height,live::connected()?"LIVE":"LOCAL");
             text(s,408,65,21,teal);
@@ -734,7 +736,7 @@ extern "C" int drive_input(float *axes) {
         bench.requested=0;
         bench.resolution=height;
         bench.advance=true;
-        if (bench.test==live::Profile) probes::start();
+        if (bench.test==live::Profile || bench.test==live::Power) probes::start();
     }
     if (bench.test && in.back) {
         probes::stop();
@@ -763,6 +765,7 @@ extern "C" int drive_input(float *axes) {
             paused=true;
         } else {
             ++bench.pass;
+            if (bench.test==live::Power) probes::powerPass(bench.pass);
             bench.marked=false;
             const int target=bench.targetHeight();
             if (height!=target) {

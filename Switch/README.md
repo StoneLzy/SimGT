@@ -13,7 +13,7 @@
 
 1. 若正在用 Hekate 的 USB 大容量存储，先在访达推出 SD 卷，等卷消失、主机结束 USB 存储，再按平时的方式进入系统。不要在 eMMC 分区里找程序。[Apple 推出设备说明](https://support.apple.com/guide/mac-help/connect-storage-devices-mac-mchl027f1d66/mac)
 2. 按住右肩键 **R** 打开一款已安装、可正常启动的游戏。选择用户期间保持按住，看到 Sphaira 即可松开。Atmosphère 默认用 R 选择应用接管。相册入口通常给小程序内存，驾驶版要求完整应用。若整合包改了快捷键，以 M0 的 `APPLICATION` 为准。[Atmosphère 配置](https://github.com/Atmosphere-NX/Atmosphere/blob/master/config_templates/override_config.ini)
-3. 联机调试时停在自制软件列表。已在主机实测 **SimGT NX - Tsukuba 0.2.4**，路径为 `switch/SimGT-NX-Drive-024/SimGT-NX-Drive-024.nro`。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
+3. 联机调试时停在自制软件列表。已在主机实测 **SimGT NX - Tsukuba 0.2.5**，路径为 `switch/SimGT-NX-Drive-025/SimGT-NX-Drive-025.nro`。各版目录独立。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
 4. 运行时和 ICU 初始化期间可能短暂黑屏，之后显示加载进度。正常进入车库可以按 Y 看示范，按 A 自驾。按 + 退出，Mono 版可能直接回 HOME。普通启动无需网络。只有使用 NXlink 传入测试参数时，程序才尝试连接发起测试的 Mac。相册和 Sphaira 自己可能记录截图和启动历史。
 
 | 场景 | 控制 |
@@ -27,6 +27,12 @@
 | 离线测试 | 车库按 X 自动跑 540p 和 720p。L + X 固定当前分辨率，跑对照圈和一次保存录像实验。B 中止或返回车库 |
 
 0.2.x 仅有 R34、晴天筑波、单车和 AI 示范。使用前向渲染、天空反射、静态日照阴影、简化接地阴影和项目发动机采样。没有 Unity 的完整车漆、动态环境反射、全天候、对手、完整音频混合、存档或联机。NRO 内嵌本场资源。素材归属见 [来源](../Docs/Sources.md)、[录音](../Docs/Legal/Trackside.txt) 及 [权利说明](../NOTICE.md)。按个人实验使用。
+
+## 掌机与底座对照
+
+在 Sphaira 列表使用 `python3 Switch/tools/live.py 192.168.1.10 --test power`，或在 Pad 等待页使用 [带画面确认的命令](pad/README.md) 并指定 `--test power`。仅在前台、掌机模式和已读回默认配置 0x20003 时，临时请求两组系统提供的掌机 APM 档。完成后恢复原档，B 取消、失去前台或正常退出时也会尝试恢复。无需修改全局时钟。发生拒绝、读数变化或缺失时，报告标为 unverified。通过采样到的 CPU、GPU、EMC 判断运行档位。充电类型和电池百分比不能换算成整机瓦数。
+
+接真实底座时用同一 power 命令。已在底座上时不请求掌机档位。第 1、2、3、5 圈重复 720p，第 4 圈 540p。仅当显示模式为 docked 且已核对实际频率时用作底座样本。报告中的 handheld target 只用于验证掌机试验，底座不会通过该项。不要在一轮中途插拔底座。
 
 ## 日常联调
 
@@ -51,11 +57,12 @@ caffeinate -i python3 Switch/tools/live.py 192.168.1.10 --fast --test profile
 | save | 540p 对照、540p 保存，在圈表 53.3 秒打标 | 最后一圈请求一次 |
 | suite | 先 laps 后 save，全程同一 AI、跟车镜头和车辆 | 最后一圈请求一次 |
 | profile | A 540p、B 540p、B 720p、A 720p、B 540p 对照、B 540p 保存。约 8 分钟 | 最后一圈请求一次 |
+| power | 720p 原档、提 GPU、再提内存、540p 同档、720p 恢复原档。约 6 分 20 秒 | 不请求 |
 | preview | 540p 一圈，单独回传 320×180 小图，最多每秒四张，更新 latest.png | 不请求，读回影响计时 |
 
-profile 的 A 为旧绘制路径，B 细分可见范围并最后画天空。0.2.4 起正常驾驶和常规测试使用 B。结果页的 K TRIS 是计时范围内每帧平均的千三角形数。主机显示实测帧率和最长帧时，Mac 离屏测试留空。profile 仅在跑圈期间通过应用接口尝试防止自动休眠，完成、按 B 或正常退出时恢复，保留手动休眠。只查询时钟，未修改频率。[libnx 应用接口](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)
+profile 的 A 为旧绘制路径，B 细分可见范围并最后画天空。0.2.4 起正常驾驶和常规测试使用 B。结果页的 K TRIS 是计时范围内每帧平均的千三角形数。主机显示实测帧率和最长帧时，Mac 离屏测试留空。profile 仅在跑圈期间通过应用接口尝试防止自动休眠，完成、按 B 或正常退出时恢复，保留手动休眠。profile 只查询时钟。[libnx 应用接口](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)
 
-普通计时没有像素读回，[程序](drive/lab.cpp)用 [libnx 回连](https://github.com/switchbrew/libnx/blob/master/nx/source/runtime/nxlink_stdio.c)发 CSV。Mac 在 Builds/NX/live/时间戳/ 保存 frames.csv、summary.csv 和 report.txt。若回传失败显示 LOCAL，不用马上退出。跑完后程序自动尝试在 SD 的 `config/SimGT-NX/nx0.2.4-*.csv` 新建备份（旧版为 nx022-*.csv），LOG FAILED 时按 + 重试。0.2.4 预分配缓冲保留最近 32,768 帧。未完成时 Mac 已收到的记录仍可读。不要在同一次测试里改变底座状态或进入 HOME。
+普通计时没有像素读回，[程序](drive/lab.cpp)用 [libnx 回连](https://github.com/switchbrew/libnx/blob/master/nx/source/runtime/nxlink_stdio.c)发 CSV。Mac 在 Builds/NX/live/时间戳/ 保存 frames.csv、summary.csv 和 report.txt。若回传失败显示 LOCAL，不用马上退出。跑完后程序自动尝试在 SD 的 `config/SimGT-NX/nx0.2.5-*.csv` 新建备份（旧版为 nx022-*.csv），LOG FAILED 时按 + 重试。0.2.5 预分配 7 MiB 的缓冲保留最近 32,768 帧。未完成时 Mac 已收到的记录仍可读。不要在同一次测试里改变底座状态或进入 HOME。
 
 录屏实验通过 [libnx 的系统请求](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)模拟长按截图键。capture_rc 为 0 表示请求受理，−1 表示没有请求，−2 表示 Mac 测试。保存结果以系统相册为准。若主机提示 UNAVAILABLE，可在提示出现后手动长按，并在实验记录中注明。系统录像通常覆盖按下前最多 30 秒，帧日志能覆盖保存过程。[任天堂说明](https://en-americas-support.nintendo.com/app/answers/detail/a_id/27540/~/how-to-capture-and-edit-gameplay-video-on-nintendo-switch)
 
