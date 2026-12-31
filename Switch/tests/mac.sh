@@ -16,7 +16,8 @@ if [[ ! -f "$dir/include/glm/glm.hpp" ]]; then
         "$(cat "${NX_DEV_ROOT:-../Switch_Games_Devs}/scripts/image")" \
         cp -R /opt/devkitpro/portlibs/switch/include/glm /sdk/
 fi
-"$py" Switch/tools/pack.py "$dir/tsukuba.pack"
+"$py" Switch/tools/pack.py "$dir/circuits.pack"
+NX_LAPS_TEST=1 dotnet "$dir/SimGTNX.dll" > "$dir/all-laps.csv"
 NX_MOTION_TEST=1 dotnet "$dir/SimGTNX.dll"
 NX_REPLAY=Switch/tests/save-0.2.2.csv dotnet "$dir/SimGTNX.dll"
 clang++ -std=c++17 -O2 -dynamiclib -Wall -I"$dir/include" -I/opt/homebrew/include -L/opt/homebrew/lib \
@@ -31,5 +32,6 @@ clang++ -std=c++17 -Wall -Wextra -O2 Switch/tests/resolution.cpp -o "$dir/resolu
 "$py" Switch/tests/terrain.py
 "$py" Switch/tests/smoke.py "$dir"
 "$py" Switch/tests/workshop.py "$dir"
+"$py" Switch/tests/circuits.py "$dir"
 "$py" Switch/tests/sprint.py "$dir"
 "$py" Switch/tests/bench.py "$dir"

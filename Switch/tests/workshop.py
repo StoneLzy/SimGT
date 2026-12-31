@@ -9,7 +9,7 @@ from PIL import Image,ImageStat
 root=Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(dir=root) as folder:
     out=Path(folder)
-    (out/"tsukuba.pack").symlink_to(root/"tsukuba.pack")
+    (out/"circuits.pack").symlink_to(root/"circuits.pack")
     env=dict(os.environ,NX_TUNE_TEST="1",NX_DRIVER_DIR=str(out/"records"))
     def run(**extra):
         log=subprocess.check_output(["dotnet",str(root/"SimGTNX.dll")],cwd=out,
@@ -59,8 +59,16 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
         assert log[1][2]=="76500" and log[1][6]==str(int(version==2))
         assert log[14][1:5]==["1","75180","1","8"]
         data=zstd.ZstdDecompressor().decompress(second.read_bytes())
-        assert struct.unpack_from("<4i",data)==(0x584e4753,3,18,2)
+        assert struct.unpack_from("<4i",data)==(0x584e4753,4,18,2)
         assert struct.unpack_from("<i",data,44)[0]==int(version==2)
         restored=run(NX_DRIVER_DIR=str(profile),NX_TUNE_RELOAD="1")
         assert restored[1][1:5]==["1","75180","1","8"]
-    print("Workshop migration OK. V1, V2 additional VINs and V3 restart. Unknown versions protected.")
+    # Recreate the previous workshop header with its smaller records table.
+    old=bytearray(data[:268*4]+data[(268+3840)*4:])
+    struct.pack_into("<i",old,4,3)
+    prior=out/"older-3"
+    prior.mkdir()
+    (prior/"driver-0.zst").write_bytes(zstd.ZstdCompressor(write_checksum=True).compress(old))
+    restored=run(NX_DRIVER_DIR=str(prior),NX_TUNE_RELOAD="1")
+    assert restored[1][1:5]==["1","75180","1","8"] and restored[1][6:8]==["1","0"]
+    print("Workshop migration OK. V1, V2 additional VINs, V3 tuned car and V4 restart. Unknown versions protected.")

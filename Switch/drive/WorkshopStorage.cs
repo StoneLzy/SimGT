@@ -54,7 +54,7 @@ internal sealed unsafe partial class DriverBook
         return stream.ToArray();
     }
 
-    Pilot Unpack(int[] fields,byte[] raw,int length){
+    Pilot Unpack(int[] fields,byte[] raw,int length,int garageOffset=Words*4){
         int[] extra=new int[fields[Extras]];
         var owned=new bool[Model.All.Length];
         for(int i=0;i<owned.Length;i++)owned[i]=(fields[Stock+i]&4)!=0;
@@ -66,7 +66,7 @@ internal sealed unsafe partial class DriverBook
         result.RestoreNx(fields[Car],fields[Serial],owned,extra);
         if(length==0)return result;
         using var stream=new MemoryStream(raw,0,length,false);
-        stream.Position=Words*4;
+        stream.Position=garageOffset;
         using var r=new BinaryReader(stream);
         int baseCount=r.ReadInt32();
         if(baseCount<=0||baseCount>Model.All.Length)throw new InvalidDataException();
@@ -96,18 +96,27 @@ internal sealed unsafe partial class DriverBook
             fixed(byte* p=bytes)len=drive_load(slot,p,bytes.Length);
             if(len==0)continue;
             if(len==-1){recovered=true;continue;}
-            if(len<Stock*4){readOnly=true;continue;}
+            if(len<LegacyStock*4){readOnly=true;continue;}
             Array.Clear(fields);
-            Buffer.BlockCopy(bytes,0,fields,0,Math.Min(len,Words*4));
-            if(fields[1]==1&&len==Stock*4){
-                fields[1]=Version;fields[Stock+initial]=4;len=0;
-            } else if(fields[1]==2&&len==Words*4){
-                fields[1]=Version;len=0;
-            } else if(len<=Words*4||fields[1]!=Version){readOnly=true;continue;}
+            Buffer.BlockCopy(bytes,0,fields,0,LegacyStock*4);
+            int garageOffset=Words*4;
+            bool old=fields[1]>=1 && fields[1]<=3;
+            if(old && (uint)fields[Count]>128){readOnly=true;continue;}
+            if(fields[1]==1 && len==LegacyStock*4){
+                fields[Stock+initial]=4;
+                len=0;
+            } else if((fields[1]==2 && len==LegacyWords*4) || (fields[1]==3 && len>LegacyWords*4)){
+                Buffer.BlockCopy(bytes,LegacyStock*4,fields,Stock*4,(LegacyWords-LegacyStock)*4);
+                garageOffset=LegacyWords*4;
+                if(fields[1]==2)len=0;
+            } else if(fields[1]==Version && len>Words*4) {
+                Buffer.BlockCopy(bytes,0,fields,0,Words*4);
+            } else {readOnly=true;continue;}
+            fields[1]=Version;
             if(!Valid(fields)){readOnly=true;continue;}
             if(fields[Generation]<=data[Generation])continue;
             try {
-                Pilot restored=Unpack(fields,bytes,len);
+                Pilot restored=Unpack(fields,bytes,len,garageOffset);
                 Array.Copy(fields,data,Words);
                 current=slot;pilot=restored;
             }

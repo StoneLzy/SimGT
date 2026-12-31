@@ -145,6 +145,7 @@ void present() {
     if (auto err=glGetError()) {fprintf(stderr,"GL error %x at %d\n",err,frame);abort();}
     if (frame==1 || frame==3 || frame==5 || frame==60 || frame==150 || frame==350 || frame==800 || frame==1500 || frame==2300)
         snapshot(frame);
+    if (getenv("NX_WEEKEND_TEST") && (frame==21||frame==23||frame==24||frame==170))snapshot(frame);
     if (getenv("NX_TUNE_TEST") && (frame==7 || frame==10 || frame==14 || frame==20 || frame==25)) snapshot(frame);
     if (frame==2271*6+1) snapshot(frame);
 }
@@ -152,6 +153,18 @@ bool beforeStart() { return true; }
 void loadingPresent() {}
 bool poll(Input &s) {
     ++frame;
+    if (getenv("NX_WEEKEND_TEST")) {
+        // Cancel a course change. Then choose LS / 2 laps / 7 cars / standard /
+        // P1 / 12 m rolling start / no contact. Return to the garage.
+        s.back=frame==2||frame==4||frame==5||frame==180;
+        s.camera=frame==3||frame==6;
+        s.quality=frame==7||frame==9||frame==11||frame==13||frame==15||frame==17||frame==19;
+        s.mark=frame==8||frame==10||frame==16||frame==18||frame==20;
+        s.aa=frame==12||frame==14;
+        s.color=s.aa||s.mark;
+        s.start=frame==22||frame==24;
+        return frame<=181;
+    }
     if (getenv("NX_TUNE_TEST")) {
         if (getenv("NX_TUNE_RELOAD")) {s.start=frame==2;return frame<=5;}
         // L, slot B, ECU, tyres, cancel the bill. Copy to C then undo.

@@ -93,6 +93,25 @@ internal static class DriverBookTest
         var locked=new DriverBook(id);locked.Begin(0);locked.Checkpoint();
         Check(locked.State==2&&File.ReadAllBytes(a)[0]==1&&File.ReadAllBytes(b)[0]==2,"Damaged files replaced");
         File.Delete(a);File.Delete(b);
+        // Span more than the old 128-record limit, including routes whose
+        // first six car keys use the compact desktop numbering convention.
+        var records=new DriverBook(id);
+        var practice=new Weekend(road,id,false).Run;
+        for(int model=0;model<10;model++)for(int venue=0;venue<Tracks.Count;venue++){
+            records.Begin(model,venue);
+            var lap=practice.player;
+            lap.completed=1;lap.lastEligible=true;lap.previous=Invalid.None;
+            lap.last=100+model*Tracks.Count+venue;
+            records.Observe(practice);
+        }
+        records.Checkpoint();
+        var recovered=new DriverBook(id);
+        Check(recovered.State==0 && recovered.CleanLaps==160,"Record capacity");
+        for(int model=0;model<10;model++)for(int venue=0;venue<Tracks.Count;venue++){
+            recovered.Begin(model,venue);
+            Check(recovered.Best(model)==100+model*Tracks.Count+venue,"Track records collided");
+        }
+        File.Delete(a);File.Delete(b);
         Check(DriverBook.Probe(id,road),"Tuned grid / inventory probe");
         Console.WriteLine("Workshop OK: loan, duplicate VIN, stock, undo, rollback and tuned grid");
         Console.WriteLine($"Driver book OK: clean P1 {first}, P5 with contact {next}, one payout, two generations, corruption recovery, read-only fallback");

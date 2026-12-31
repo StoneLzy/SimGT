@@ -17,7 +17,7 @@ from nxversion import SLOT, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/"Builds/NX"
 NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
-TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14}
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4, "profile":5, "power":6, "aa":7, "stills":8, "drive":9, "auto":10, "race":11, "grid":12, "fleet":13,"quality":14,"tour":15}
 FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
           "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
           "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us,"
@@ -102,6 +102,8 @@ def read_stream(stream,folder,test):
     pictures=0
     stills=[(n,h,a) for n in (1,2,3) for h in (540,720) for a in (0,1)]
     fleet={}
+    venues=[]
+    if test=="tour":stills=[(i,540,1) for i in range(1,18)]
     inventory=False
     if test in ("grid","fleet"):
         stills=[(i,540,1) for i in range(1,6)]
@@ -127,6 +129,24 @@ def read_stream(stream,folder,test):
                 coverage=tuple(map(int,raw.split()[1:]))
                 (folder/"coverage.txt").write_text(raw.decode("ascii"))
                 print("MSAA sample count at 540p and 720p",coverage,flush=True)
+                continue
+            if raw.startswith(b"@venue "):
+                import re
+                src=(ROOT/"Assets/Scripts/Simulation/Tracks.cs").read_text()
+                codes=re.findall(r'"([A-Z]{2})"',re.search(r'Code=\{(.*?)\}',src)[1])
+                _,idx,code,*rest=raw.decode("ascii").split()
+                if test!="tour" or len(venues)>=17 or int(idx)!=len(venues)%16 or code!=codes[int(idx)]:
+                    raise ValueError(f"Unexpected track selection {raw!r}")
+                values=tuple(map(int,rest))
+                with (ROOT/"Assets/Resources/Courses"/(code+".bytes")).open("rb") as src:
+                    _,metres,_,entry,exit,box,s1,s2=struct.unpack("<8i",src.read(32))
+                if values[:6]!=(metres,s1,s2,entry,exit,box):raise ValueError("Mismatched layout "+code)
+                ticks,elapsed,loading,active,capacity=values[6:]
+                if ticks<1200 or elapsed<4999 or loading<=0 or not 0<active<=capacity<=512*1024**2:
+                    raise ValueError("Invalid track timing or geometry allocation")
+                if venues and venues[0][-1]!=capacity:raise ValueError("Inconsistent geometry allocation")
+                venues.append((int(idx),code,*values))
+                print(f"{code}  {metres} m  {loading/1e6:.3f} seconds to load track  {active/2**20:.1f} MiB active",flush=True)
                 continue
             if raw.startswith(b"@inventory "):
                 if test!="fleet" or inventory: raise ValueError("Unexpected inventory result")
@@ -156,11 +176,11 @@ def read_stream(stream,folder,test):
                 if len(parts)!=5: raise ValueError("Malformed still header")
                 ids=tuple(int(v) for v in parts[1:4])
                 packed=int(parts[4])
-                if test not in ("stills","grid","fleet") or pictures>=len(stills) or ids!=stills[pictures]:
+                if test not in ("stills","grid","fleet","tour") or pictures>=len(stills) or ids!=stills[pictures]:
                     raise ValueError("Unexpected still or wrong order")
                 shot,h,aa=ids
                 name=f"pose-{shot}-{h}p-{'aa' if aa else 'base'}.png"
-                if test in ("grid","fleet"): name=f"{test}-{shot}.png"
+                if test in ("grid","fleet","tour"): name=f"{test}-{shot}.png"
                 write_picture(read_still(stream,packed),folder,name,True)
                 print("Saved",name,flush=True)
                 pictures+=1
@@ -192,7 +212,7 @@ def read_stream(stream,folder,test):
             if row["mark"] or row["start_us"]-start>=1000000:
                 out.flush()
                 mode={0:"handheld",1:"docked",-1:"Mac test"}.get(row["docked"],"?")
-                if test in ("stills","grid","fleet"):
+                if test in ("stills","grid","fleet","tour"):
                     print(f"{mode}   image comparison   lap {row['lap_ms']/1000:6.3f}s",flush=True)
                     state.clear()
                     continue
@@ -204,12 +224,18 @@ def read_stream(stream,folder,test):
                 state.clear()
     if not complete or not count:
         raise ValueError(f"Interrupted run. Retained {count} frames.")
-    expected={"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
+    expected={"tour":[1],"quality":[1],"fleet":[1],"race":[1], "grid":[1], "stills":[1], "aa":[1,2,3,4,5,6], "power":[1,2,3,4,5], "profile":[1,2,3,4,5,6],
               "suite":[1,2,3,4], "drive":[1,2,3,4], "auto":[1,2,3,4,5], "laps":[1,2], "save":[1,2], "preview":[1]}
     if marks!=expected[test]:
         raise ValueError(f"Incomplete test. Markers received in passes {marks}")
     if test in ("stills","quality") and coverage!=(2,2):
         raise ValueError(f"2x MSAA unavailable, actual samples {coverage}")
+    if test=="tour":
+        if len(venues)!=17 or len(venues)!=pictures or venues[0][-2:]!=venues[-1][-2:]:
+            raise ValueError("Incomplete circuit sequence or failed return to TC")
+        with (folder/"circuits.csv").open("w") as dst:
+            dst.write("id,course,metres,sector1,sector2,pit_in,pit_out,pit_box,ticks,elapsed_ms,load_us,geometry_bytes,capacity_bytes\n")
+            for row in venues:dst.write(",".join(map(str,row))+"\n")
     if test=="fleet":
         if not inventory: raise ValueError("Missing or failed on-device inventory check")
         names={p.name.removesuffix("Field.sgmesh") for p in (ROOT/"Assets/Resources/Models").glob("*Field.sgmesh")}
@@ -227,7 +253,7 @@ def read_stream(stream,folder,test):
             results.write("driver,model,rank,laps,penalty_ms,total_ms\n")
             for item in places: results.write(",".join(map(str,item))+"\n")
         print("Classified all eight cars. Player P%d, %.3f s."%(classification[0][2],classification[0][5]/1000))
-    if test in ("stills","grid","fleet") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
+    if test in ("stills","grid","fleet","tour") and pictures!=len(stills): raise ValueError("Incomplete image comparison")
     if test=="preview" and not pictures: raise ValueError("No preview frames received")
     print(f"Completed {count} frames, {pictures} previews. {path}",flush=True)
     return path
@@ -241,14 +267,16 @@ def run(address, test, rebuild=False, timeout=540):
     folder=OUT/"live"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder.mkdir(parents=True)
     nro=OUT/"SimGT-NX-Drive.nro"
-    (folder/"SHA256SUMS").write_text(f"{hashlib.sha256(nro.read_bytes()).hexdigest()}  {nro.name}\n")
+    with nro.open("rb") as image:
+        digest=hashlib.file_digest(image,"sha256").hexdigest()
+    (folder/"SHA256SUMS").write_text(f"{digest}  {nro.name}\n")
     name=SLOT
     cmd=[str(NX),"-a",address,"-s","-p",f"{name}/{name}.nro",str(nro),"sg-"+test]
     print(f"Sending {VERSION} with nxlink, {test}. Results in {folder}",flush=True)
     def expired(*_):
         raise TimeoutError("Timed out waiting for nxlink")
     old=signal.signal(signal.SIGALRM,expired)
-    signal.alarm(max(660,timeout) if test in ("profile","aa") else timeout)
+    signal.alarm(max(900,timeout) if test in ("tour","profile","aa") else timeout)
     try:
         with subprocess.Popen(cmd,stdout=subprocess.PIPE) as proc:
             try:
@@ -285,7 +313,7 @@ if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("ip",type=private,help="Sphaira IPv4. Only the supplied device is addressed.")
     cli.add_argument("--test",choices=TESTS,default="laps",
-                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing. auto = fixed 540p, adaptive, fixed 720p, adaptive, restored power 540p. race = timed one-lap sprint including classification. grid = same sprint with five images, no timing. fleet = select and drive each model briefly. quality = sprint with 2x MSAA. No video.")
+                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures. profile = six passes including one video request. power = five APM comparison laps without video. aa = six laps with old/new filtering and two APM levels. stills = 12 full images without timing. drive = four laps using the driving presets, no video or GPU timing. auto = fixed 540p, adaptive, fixed 720p, adaptive, restored power 540p. race = timed one-lap sprint including classification. grid = same sprint with five images, no timing. fleet = select and drive each model briefly. quality = sprint with 2x MSAA. tour = run each layout for five seconds, then return to TC. No video.")
     builds=cli.add_mutually_exclusive_group()
     builds.add_argument("--build",action="store_const",const="full",help="full build before sending")
     builds.add_argument("--fast",dest="build",action="store_const",const="fast",help="reuse verified assets and AOT if unchanged")

@@ -102,8 +102,8 @@ namespace SimGT
             }else{Dot(p.x,p.y,6,ink);Dot(p.x,p.y,4,acid);}
             return r;
         }
-        static readonly string[] Venues={"Tsukuba Circuit","Laguna Seca","Suzuka Circuit","Fuji Speedway","Brands Hatch GP","Monza","Spa-Francorchamps","Red Bull Ring","Imola","Yas Marina Circuit","Tokyo  /  Shiodome","Phillip Island GP","Daytona Tri-Oval","Nordschleife","Nürburgring GP","Nürburgring 24h"};
-        static readonly string[] Nations={"JP","US","JP","JP","GB","IT","BE","AT","IT","AE","JP","AU","US","DE","DE","DE"};
+        static readonly string[] Venues=Tracks.Venues;
+        static readonly string[] Nations=Tracks.Nations;
         static readonly string[] Modes={"Race","Clock","Repeat","Cups","Wheel"};
         // Serialized ids never change when adding a mode to the selector.
         static readonly Discipline[] EventTabs={Discipline.Sprint,Discipline.TimeTrial,Discipline.Endurance,Discipline.Free,Discipline.Cup};

@@ -10,7 +10,7 @@ from PIL import Image, ImageStat
 
 directory = Path(sys.argv[1]).resolve()
 binary = str(directory/"SimGTNX.dll")
-pack = directory/"tsukuba.pack"
+pack = directory/"circuits.pack"
 
 
 def run(cwd, ok=True, **extra):

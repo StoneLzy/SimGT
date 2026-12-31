@@ -11,6 +11,7 @@ internal static unsafe class Drive
 #else
     const string Native = "simdrive";
 #endif
+    [DllImport(Native)] static extern int drive_venue(int id,int count,byte* info,int metres);
     [DllImport(Native)] static extern int drive_open();
     [DllImport(Native)] static extern int drive_scratch(int begin);
     [DllImport(Native)] static extern void drive_probe_result(int success);
@@ -39,6 +40,22 @@ internal static unsafe class Drive
         target[n]=0;
     }
 
+    internal static Road Course(int index){
+        string code=Tracks.Code[index];
+        return new Road(Data(code),code,Data(code+"Drain"),Data(code+"Space"));
+    }
+    static void RegisterCourses(){
+        byte* text=stackalloc byte[52];
+        for(int i=0;i<Tracks.Count;i++){
+            new Span<byte>(text,52).Clear();
+            Label(text,4,Tracks.Code[i]);
+            Label(text+4,44,Tracks.Venues[i]);
+            Label(text+48,4,Tracks.Nations[i]);
+            if(drive_venue(i,Tracks.Count,text,Tracks.Metres[i])==0)
+                throw new InvalidOperationException("Course index mismatch");
+        }
+    }
+
     // Bind the project's stable model IDs to pack keys once during loading.
     // Names, specification and ratings all come from the desktop simulation.
     static void RegisterCars(int initial)
@@ -64,16 +81,20 @@ internal static unsafe class Drive
 #else
         string replay = Environment.GetEnvironmentVariable("NX_REPLAY");
         bool books=Environment.GetEnvironmentVariable("NX_BOOK_TEST")!=null;
-        bool test = books || replay != null || Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
+        bool courses=Environment.GetEnvironmentVariable("NX_LAPS_TEST")!=null;
+        bool test = courses || books || replay != null || Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
 #endif
         int error = 0;
         try
         {
+            if(!test)RegisterCourses();
             int launch=test?0:drive_open();
             if (!test && launch==0) return 1;
-            var road = new Road(Data("TC"),"TC",Data("TCDrain"),Data("TCSpace"));
+            int course=0;
+            var road=Course(course);
             int id = Array.FindIndex(Model.All, x=>x.file=="R34");
 #if !SWITCH_NX
+            if(courses)return CircuitTest.Run(id);
             if(books)return DriverBookTest.CheckBook(road,id);
             Session NewSession(bool demo) => new Weekend(road,id,demo).Run;
             if (replay != null) return MotionTest.Replay(replay, NewSession);
@@ -104,9 +125,10 @@ internal static unsafe class Drive
             var game=new Weekend(road,id,false,tune:book?.Tune,stock:book?.Tyres??0);
             var run=game.Run;
             float* pose=stackalloc float[Weekend.Size];
-            float* axes=stackalloc float[11];
+            float* axes=stackalloc float[19];
 #if !SWITCH_NX
             bool trace = Environment.GetEnvironmentVariable("NX_INPUT_TEST") != null;
+            bool weekend=Environment.GetEnvironmentVariable("NX_WEEKEND_TEST")!=null;
             bool tuning=Environment.GetEnvironmentVariable("NX_TUNE_TEST")!=null;
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
             int frame = 0;
@@ -141,9 +163,15 @@ internal static unsafe class Drive
                 if(action==2 || action==3){
                     book?.Checkpoint();
                     id=(int)axes[8];
-                    if(action==2)book?.Begin(id);
+                    int target=(int)axes[11];
+                    if(target!=course){course=target;road=Course(target);}
+                    if(action==2)book?.Begin(id,course);
                     var active=book?.Selected==id&&axes[9]>=0?book:null;
-                    game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7],active?.Tune,active?.Tyres??0);
+                    var plan=new WeekendPlan{
+                        course=course,grid=(int)axes[12],level=(int)axes[13],startPosition=(int)axes[14],
+                        startMode=(int)axes[15],noContact=axes[16]>0,freeFly=axes[17]>0,freeConsumption=axes[18]>0
+                    };
+                    game=new Weekend(road,id,action==3,(int)axes[6],(int)axes[7],active?.Tune,active?.Tyres??0,plan);
                     run=game.Run;
                 }
                 var command=new Command{analog=true,keyboard=false,
@@ -160,6 +188,7 @@ internal static unsafe class Drive
                 pose[35] = (drive_ns()-audioStart)*1e-3f;
                 drive_frame(pose);
 #if !SWITCH_NX
+                if(weekend)Console.WriteLine($"weekend {++frame} {run.road.code} {run.mode} {run.field.Length} {run.laps} {run.difficulty} {run.player.startPosition} {run.StartMode} {run.noContact} {run.Forming} {book.Paint} {book.Races}");
                 if(tuning){
                     var setup=run.player.car.spec.setup;
                     Console.WriteLine($"tune {++frame} {action} {book.Slot} {book.Balance} {setup.ecu} {setup.tyre} {run.ticks} {book.Paint} {book.State} {run.mode}");

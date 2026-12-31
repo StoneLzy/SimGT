@@ -17,7 +17,8 @@ internal sealed unsafe partial class DriverBook
     [DllImport(Native)] static extern void drive_offer(int model,int price,int copies);
     [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline);
     [DllImport(Native)] static extern void drive_pick(int model,int serial,int paint,int freeSlots);
-    const int Magic=0x584e4753,Version=3,Header=12,Capacity=128,Words=768;
+    const int Magic=0x584e4753,Version=4,Header=12,Capacity=2048;
+    const int LegacyStock=268,LegacyWords=768,Words=LegacyWords+(Capacity-128)*2;
     const int Serial=11,Stock=Header+Capacity*2,Extras=Stock+128,MaxExtra=Words-Extras-1;
     Pilot pilot;
     const int Generation=2,Car=3,Low=4,High=5,Starts=6,Wins=7,Laps=8,Clean=9,Count=10;
@@ -130,7 +131,8 @@ internal sealed unsafe partial class DriverBook
     internal int CleanLaps=>data[Clean];
     internal int State=>readOnly?2:failed?3:recovered?1:0;
 
-    static int Key(int id)=>Tracks.RecordIndex(id,0,Sky.Day,DayPart.Noon);
+    internal int Venue{get;private set;}
+    int Key(int id)=>Tracks.RecordIndex(id,Venue,Sky.Day,DayPart.Noon);
     int Find(int model) {
         int key=Key(model);
         for(int i=0;i<data[Count];i++) if(data[Header+i*2]==key)return Header+i*2;
@@ -164,7 +166,8 @@ internal sealed unsafe partial class DriverBook
         data[Stock+car]=4;
         LoadProfile(car);
     }
-    internal void Begin(int car) {
+    internal void Begin(int car,int venue=0) {
+        Venue=venue;
         lastCompleted=Award=0;started=scored=false;
         if(data[Car]!=car){pilot.Select(car);data[Car]=car;data[Serial]=0;dirty=true;}
         Pick();
@@ -185,7 +188,7 @@ internal sealed unsafe partial class DriverBook
     internal void Observe(Session race) {
         if(race.ComputerDriver)return;
         var e=race.player;
-        if(!race.OpenLaps&&!started&&race.ticks>0){
+        if(!race.OpenLaps&&!started&&!race.Forming&&race.ticks>0){
             data[Starts]++;started=dirty=true;
         }
         if(e.completed>lastCompleted){
@@ -204,7 +207,7 @@ internal sealed unsafe partial class DriverBook
         }
         if(race.OpenLaps||!started||!race.Classified||scored)return;
         scored=dirty=true;
-        var plan=new WeekendPlan{course=0,mode=race.mode,level=race.difficulty,
+        var plan=new WeekendPlan{course=Venue,mode=race.mode,level=race.difficulty,
                                  laps=race.laps,grid=race.field.Length};
         Award=ShowroomStock.Prize(plan,e.rank,e.contacts==0&&e.resets==0);
         Balance=checked(Balance+Award);

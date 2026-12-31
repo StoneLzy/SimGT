@@ -55,11 +55,11 @@ for app in M1 Drive; do
                 echo "Reusing verified Drive pack and AOT objects"
                 mkdir "$work/output"
                 cp "$prior"/output/*.dll{,.o} "$work/output/"
-                cp "$prior"/{mono_aot.log,tsukuba.pack} "$work/"
+                cp "$prior"/{mono_aot.log,circuits.pack} "$work/"
                 reused=1
             fi
         fi
-        if [[ $reused == 0 ]]; then "$py" Switch/tools/pack.py "$work/tsukuba.pack"; fi
+        if [[ $reused == 0 ]]; then "$py" Switch/tools/pack.py "$work/circuits.pack"; fi
     fi
     if [[ $reused == 0 ]]; then
         bash Switch/tools/trim.sh "$work"
@@ -68,7 +68,7 @@ for app in M1 Drive; do
     "${managed[@]}" --platform linux/arm64 -v "$cache/mono-nx:/mono:ro" "$image" bash /src/tools/link.sh "$app"
     NX_WORK="$work" NX_OUT="$work/native/aot" python3 Switch/tools/check.py "$app"
     if [[ $app == Drive ]]; then
-        (cd "$work" && shasum -a 256 inputs.sha256 tsukuba.pack mono_aot.log output/*.dll{,.o} > reuse.sha256)
+        (cd "$work" && shasum -a 256 inputs.sha256 circuits.pack mono_aot.log output/*.dll{,.o} > reuse.sha256)
         # The managed assembly is keyed by its bytes. Record native source
         # provenance separately so shader-only commits can reuse its AOT.
         git rev-parse HEAD > "$work/revision.txt" 2>/dev/null || echo "unknown" > "$work/revision.txt"

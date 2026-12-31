@@ -33,7 +33,7 @@ def test_windows():
 def check(case, disconnected=False):
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         folder = Path(tmp)
-        (folder/"tsukuba.pack").symlink_to(directory/"tsukuba.pack")
+        (folder/"circuits.pack").symlink_to(directory/"circuits.pack")
         parent, child = socket.socketpair()
         parent.settimeout(30)
         expected = {"auto": [540,0,720,0,540], "drive": [540,540,720,540], "stills": [540], "aa": [540,540,720,720,540,720],

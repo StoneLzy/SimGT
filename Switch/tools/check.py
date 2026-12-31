@@ -2,6 +2,8 @@
 from pathlib import Path
 import os
 import hashlib
+import mmap
+import re
 import struct
 import sys
 from nxversion import VERSION
@@ -17,7 +19,7 @@ def check(ok, message):
 
 def region(data, start, size):
     check(0 <= start <= start + size <= len(data), "section outside file")
-    return data[start:start + size]
+    return memoryview(data)[start:start+size] if size>=128*1024**2 else bytes(data[start:start+size])
 
 
 def check_managed(romfs, mid):
@@ -37,7 +39,8 @@ def check_managed(romfs, mid):
     packed = Path(os.environ.get("NX_WORK", fallback)) / "native/aot/romfs"
     check(set(files) == {p.name for p in packed.iterdir()}, "unexpected RomFS content")
     for name, body in files.items():
-        check(body and body == (packed / name).read_bytes(), name)
+        with (packed/name).open("rb") as stream:
+            check(body and hashlib.sha256(body).digest()==hashlib.file_digest(stream,"sha256").digest(),name)
     for item in ["TC", "TCDrain", "TCSpace"]:
         check((root / f"Assets/Resources/Courses/{item}.bytes").read_bytes() in files["SimGTNX.dll"], item)
     check(b"/SimGTNX.dll" in files["aot_config.ini"] and "icudt77l.dat" in files, "AOT config")
@@ -47,12 +50,30 @@ def check_managed(romfs, mid):
         for item in ("Orders", "Trackside"):
             check((root / f"Assets/Resources/Audio/{item}.bytes").read_bytes() in files["SimGTNX.dll"], item)
         required.extend(["drive_audio_open", "drive_audio_wait", "drive_audio_submit", "drive_audio_close",
-                         "audoutWaitPlayFinish", "appletReportUserIsActive", "SimGT_MotorDSP_Process", "Drive_Main", "drive_load", "drive_store", "drive_balance", "drive_offer", "drive_pick", "drive_scratch", "drive_probe_result", "drive_car", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
+                         "audoutWaitPlayFinish", "appletReportUserIsActive", "SimGT_MotorDSP_Process", "Drive_Main", "drive_load", "drive_store", "drive_venue", "drive_sheet", "drive_rating", "drive_balance", "drive_offer", "drive_pick", "drive_scratch", "drive_probe_result", "drive_car", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
                          "nxlinkConnectToHost", "appletRequestFlushGamePlayingMovieForDebug",
                          "clkrstGetClockRate", "glad_glGetQueryObjectui64v",
                          "FrameSampler_Capture", "FrameSampler_Sample", "ChaseResponse_Offset",
                          "glad_glDrawElementsBaseVertex", "ZSTD_decompressDCtx"])
-        check(files["tsukuba.pack"].startswith(b"NXTC"+struct.pack("<I",6)), "unexpected circuit version")
+        pack=files["circuits.pack"]
+        src=(root/"Assets/Scripts/Simulation/Tracks.cs").read_text()
+        codes=re.findall(r'"([A-Z]{2})"',re.search(r'Code=\{(.*?)\}',src)[1])
+        check(len(codes)==16 and struct.unpack_from("<4sIII",pack)==(b"NXGP",1,17,16),"unexpected circuit index")
+        end=288
+        for i,code in enumerate(["CARS",*codes]):
+            key,offset,length,gpu=struct.unpack_from("<4sIII",pack,16+16*i)
+            check(key.strip(b"\0").decode()==code and offset+length<=len(pack),code)
+            if i<15:
+                check(offset==end and length>20 and gpu>0,"bad archive range")
+                end+=length
+            else:
+                check((offset,length,gpu)==struct.unpack_from("<3I",pack,16+16*14+4),"Eifel section reference")
+            signature,fmt,blocks,decoded,budget=struct.unpack_from("<4s4I",pack,offset)
+            check(signature==b"NXTC" and fmt==6 and 0<blocks<=32768 and budget==gpu and decoded>0,code)
+            if i:
+                for suffix in ("","Drain","Space"):
+                    check((root/f"Assets/Resources/Courses/{code}{suffix}.bytes").read_bytes() in files["SimGTNX.dll"],code+suffix)
+        check(end==len(pack),"trailing circuit data")
         check(b"force_full_application = true" in files["aot_config.ini"], "launch mode")
     else:
         required.extend(["nx_poll", "nx_ticks", "nx_frequency", "nx_result", "nx_error", "Physics_Main"])
@@ -62,7 +83,8 @@ def check_managed(romfs, mid):
 
 def verify(mid):
     name = "SimGT-NX-" + mid
-    nro = (out / (name + ".nro")).read_bytes()
+    with (out / (name + ".nro")).open("rb") as stream:
+        nro=mmap.mmap(stream.fileno(),0,access=mmap.ACCESS_READ)
     elf = (out / (name + ".elf")).read_bytes()
     check(elf[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", elf, 18)[0] == 183, "not AArch64 ELF")
     magic, _, end = struct.unpack_from("<4sII", nro, 16)
@@ -79,7 +101,7 @@ def verify(mid):
     check(icon.startswith(b"\xff\xd8") and icon == (out / "icon.jpg").read_bytes(), "icon")
     nacp = region(nro, end + no, nl)
     title = nacp[:512].split(b"\0")[0].decode()
-    expected = f"SimGT NX - Tsukuba {VERSION}" if mid == "Drive" else "SimGT NX " + mid
+    expected = f"SimGT NX - Drive {VERSION}" if mid == "Drive" else "SimGT NX " + mid
     version = VERSION.encode() if mid == "Drive" else b"0.1.1"
     check(title.startswith(expected) and nacp[0x3060:0x3070].split(b"\0")[0] == version, "metadata")
     if mid in ("M1","Drive"):

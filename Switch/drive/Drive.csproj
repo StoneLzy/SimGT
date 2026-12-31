@@ -29,13 +29,13 @@
     <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs" />
     <Compile Include="FrameSampler.cs" />
     <Compile Include="DriveAudio.cs" />
-    <Compile Include="../tests/MotionTest.cs;../tests/DriverBookTest.cs" Condition="'$(NX)' != 'true'" />
+    <Compile Include="../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
     <Compile Include="../../Assets/Scripts/View/ChaseResponse.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/**/*.cs" />
     <EmbeddedResource Include="../../Assets/Resources/Audio/Trackside.bytes" LogicalName="Trackside" />
     <EmbeddedResource Include="../../Assets/Resources/Audio/Orders.bytes" LogicalName="Orders" />
-    <EmbeddedResource Include="../../Assets/Resources/Courses/TC.bytes" LogicalName="TC" />
-    <EmbeddedResource Include="../../Assets/Resources/Courses/TCDrain.bytes" LogicalName="TCDrain" />
-    <EmbeddedResource Include="../../Assets/Resources/Courses/TCSpace.bytes" LogicalName="TCSpace" />
+    <EmbeddedResource Include="../../Assets/Resources/Courses/??.bytes;../../Assets/Resources/Courses/??Drain.bytes;../../Assets/Resources/Courses/??Space.bytes">
+      <LogicalName>%(Filename)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 </Project>

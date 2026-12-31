@@ -18,7 +18,7 @@ root=Path(sys.argv[1]).resolve()
 for case in ("fleet","grid","race","quality"):
     with tempfile.TemporaryDirectory(dir=root) as folder:
         out=Path(folder)
-        (out/"tsukuba.pack").symlink_to(root/"tsukuba.pack")
+        (out/"circuits.pack").symlink_to(root/"circuits.pack")
         parent,child=socket.socketpair()
         parent.settimeout(25)
         env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="495" if case=="fleet" else "2850")

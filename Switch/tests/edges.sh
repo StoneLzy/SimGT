@@ -11,7 +11,7 @@ for mode in test ref; do
     mkdir "$out/$mode"
     (
         cd "$out/$mode"
-        ln -s "$base/tsukuba.pack" tsukuba.pack
+        ln -s "$base/circuits.pack" circuits.pack
         unset NX_AA_REFERENCE NX_LAB_FD
         if [[ $mode == test ]]; then
             NX_COMPARE_HIGH=1 NX_FRAMES=8930 NX_LAB=sg-aa dotnet "$base/SimGTNX.dll" >run.log

@@ -5,7 +5,7 @@
 namespace grid {
 constexpr int maxCars=8, stride=40;
 constexpr int rank=36, finish=37, penalty=38, model=39;
-constexpr int count=maxCars*stride, countdown=count+1, state=count+2, laps=count+3, finishers=count+4;
+constexpr int count=maxCars*stride, countdown=count+1, state=count+2, laps=count+3, finishers=count+4, track=count+5;
 enum Phase { Running, Scoring, Results };
 enum Discipline { Free, Sprint, Trial };
 }

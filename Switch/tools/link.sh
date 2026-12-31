@@ -12,11 +12,11 @@ sed '/io_debugf("Loading assembly/d' /mono/native/aot/source/main.c >native/aot/
 sed -i '/^    heap_debug();/d' native/shared/core.c
 if [[ ${1:-M1} == Drive ]]; then
     cp /src/drive/*.{cpp,h} native/aot/source/
-    cp /src/drive/aot_config.ini tsukuba.pack native/aot/romfs/
+    cp /src/drive/aot_config.ini circuits.pack native/aot/romfs/
     sed -i 's/-pthread -lnx -lm -lstdc++/-pthread -lzstd -lglad -lEGL -lglapi -ldrm_nouveau -lnx -lm -lstdc++/' native/aot/Makefile
     target=SimGT-NX-Drive
     version=$(awk -F'"' '/^#define SIMGT_NX_VERSION/ { print $2 }' /src/drive/version.h)
-    title="SimGT NX - Tsukuba $version"
+    title="SimGT NX - Drive $version"
 else
     cp /src/capture.h native/aot/
     cp /src/m1/screen.c native/aot/source/

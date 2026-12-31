@@ -34,7 +34,7 @@ void Bench::sample(const float *p) {
     auto &f=trace::current;
     f.scenario=test;
     f.pass=pass;
-    if (test==live::Fleet) {
+    if (test==live::Fleet || test==live::Tour) {
         if (!marked) {trace::mark();marked=true;}
         return;
     }
@@ -114,6 +114,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-race")) return Race;
     if (arg && !strcmp(arg,"sg-grid")) return Grid;
     if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
+    if (arg && !strcmp(arg,"sg-tour")) return Tour;
     if (arg && !strcmp(arg,"sg-quality")) return Quality;
     return Off;
 }
@@ -229,6 +230,16 @@ void preview(GLint output) {
     memcpy(pending+tail,tag,size_t(n));
     tail+=size_t(n)+bytes;
     pump();
+}
+
+void course(int index,const char *code,const float *p,int64_t micros,size_t active,size_t capacity) {
+    if(!connected())return;
+    char data[192];
+    int size=snprintf(data,sizeof data,"@venue %d %s %d %d %d %d %d %d %d %d %lld %zu %zu\n",index,code,
+        int(p[grid::track]),int(p[grid::track+1]),int(p[grid::track+2]),int(p[grid::track+3]),
+        int(p[grid::track+4]),int(p[grid::track+5]),int(p[grid::track+6]),int(p[30]*1000),
+        (long long)micros,active,capacity);
+    if(size>0 && size<int(sizeof data))append(data,size_t(size));
 }
 
 void inventory(bool success) {

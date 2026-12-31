@@ -5,7 +5,7 @@ from pathlib import Path
 import platform
 import sys
 
-from pack import ASSETS, MAPS, roster
+from pack import ASSETS, inputs_for, layouts
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT/"Switch/tools"
@@ -13,17 +13,9 @@ TOOLS = ROOT/"Switch/tools"
 
 def inputs():
     yield from (TOOLS/name for name in ("pack.py", "mesh.py", "trim.sh", "aot.sh", "reuse.py"))
-    yield from (ASSETS/"Models"/(model+".sgmesh") for model in
-                ("Tsukuba", "TCSurrounds"))
-    for name in roster():
-        for suffix in ("","Close","Tour","Field"):
-            yield ASSETS/"Models"/(name+suffix+".sgmesh")
-    yield from (ASSETS/"Surface"/item for item in MAPS)
-    yield from (ASSETS/"Style"/(face+".ttf") for face in ("Barlow-SemiBold", "BarlowCondensed-BoldItalic"))
-    yield ASSETS/"Courses/TC.bytes"
+    yield from dict.fromkeys(p for layout in [None,*layouts()] for p in inputs_for(layout))
     yield ASSETS/"Audio/Trackside.bytes"
     yield ASSETS/"Audio/Orders.bytes"
-    yield ASSETS/"Radiance/kloofendal_48d_partly_cloudy_puresky.hdr"
     for directory in ("sdk", "runtime"):
         yield from sorted(p for p in (ROOT/".work/nx"/directory).rglob("*") if p.is_file())
 

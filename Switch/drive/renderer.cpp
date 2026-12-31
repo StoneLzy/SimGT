@@ -130,7 +130,50 @@ int lastDisplay=-1, portableHeight=540, consoleHeight=720;
 const bool supersample=getenv("NX_AA_REFERENCE")!=nullptr;
 #endif
 GLuint geom, storage;
-size_t capacity, cursor;
+size_t capacity, cursor,commonSize;
+constexpr int circuitCount=16;
+struct SectionIndex {char key[4];uint32_t offset,length,gpu;};
+struct VenueInfo {char code[4],title[44],nation[4];};
+struct Circuit {VenueInfo info;int metres;};
+SectionIndex library[1+circuitCount];
+Circuit circuits[circuitCount];
+static_assert(sizeof(SectionIndex)==16 && sizeof(VenueInfo)==52);
+int venue=0;
+struct WeekendSettings {
+    int circuit=0,kind=0,laps=1,grid=8,level=3,position=0,start=0;
+    bool noContact=false,flying=false,consumption=false;
+    int rows()const{return kind==0?4:kind==2?2:8;}
+    void change(int row,int dir){
+        if(row==0)circuit=(circuit+dir+circuitCount)%circuitCount;
+        if(row==1)kind=(kind+dir+3)%3;
+        if(kind==0){
+            if(row==2)flying=!flying;
+            if(row==3)consumption=!consumption;
+        }
+        if(kind!=1)return;
+        if(row==2)laps=std::clamp(laps+dir,1,12);
+        if(row==3){grid=std::clamp(grid+dir,2,8);position=std::min(position,grid);}
+        if(row==4)level=(level+dir+5)%5;
+        if(row==5)position=(position+dir+grid+1)%(grid+1);
+        if(row==6)start=(start+dir+4)%4;
+        if(row==7)noContact=!noContact;
+    }
+    void write(float* axes)const{
+        axes[11]=float(venue);axes[12]=float(grid);axes[13]=float(level);axes[14]=float(position);
+        axes[15]=float(start);axes[16]=noContact;axes[17]=flying;axes[18]=consumption;
+    }
+} options,draft;
+int optionRow=0;
+bool planning=false;
+vec2 mapCenter;
+float mapFactor;
+float sceneRadius;
+int64_t loadUs=0;
+#ifdef __SWITCH__
+constexpr const char* libraryName="romfs:/circuits.pack";
+#else
+constexpr const char* libraryName="circuits.pack";
+#endif
 vector<Mesh> meshes;
 vector<vec2> route;
 struct Stats {
@@ -260,8 +303,12 @@ void loading(float part,const char *label){
     glViewport(0,0,1280,720);
     glClearColor(.023,.049,.079,1);glClear(GL_COLOR_BUFFER_BIT);
     logo();
-    text("JAPAN     /     2.045 KM",59,318,17,teal,0,2);
-    text("TSUKUBA CIRCUIT",50,415,115,white,1);
+    const auto &c=circuits[venue];
+    char caption[48];
+    snprintf(caption,sizeof caption,"%s     /     %d.%03d KM",c.info.nation,c.metres/1000,c.metres%1000);
+    text(caption,59,318,17,teal,0,2);
+    float size=std::min(115.f,115.f*1162.f/measure(c.info.title,115,1));
+    text(c.info.title,50,415,size,white,1);
     rect(56,603,1168,4,vec4(.12,.18,.23,1));rect(56,603,1168*part,4,teal);
     text(label,56,644,21,ice);
     char s[32];snprintf(s,sizeof s,"%d%%",int(part*100));
@@ -280,7 +327,7 @@ void standings(const float* p,int mode) {
     rect(146,54,988,610,vec4(.014,.037,.064,.96));
     rect(146,54,988,5,teal);
     text(final?"RACE RESULTS":"CHEQUERED FLAG",190,130,53,white,1);
-    snprintf(s,sizeof s,"TSUKUBA    /    %d LAP%s    /    %s",int(p[grid::laps]),
+    snprintf(s,sizeof s,"%s    /    %d LAP%s    /    %s",circuits[venue].info.code,int(p[grid::laps]),
              p[grid::laps]==1?"":"S",mode==2?"DEMO":"SPRINT");
     right(s,1094,122,18,teal);
     text("POS",193,182,16,ice);text("DRIVER",275,182,16,ice);
@@ -377,6 +424,48 @@ void catalogue() {
     right("A   CHOOSE          B   BACK",1122,644,22,teal);
 }
 
+void schedule(){
+    char s[96];
+    const auto &c=circuits[draft.circuit];
+    const char* kinds[]={"FREE RUN","SPRINT","TIME TRIAL"};
+    const char* difficulties[]={"BEGINNER","CASUAL","STANDARD","ADVANCED","EXPERT"};
+    const char* starts[]={"STANDING","ROLLING    12 M","ROLLING    16 M","ROLLING    22 M"};
+    rect(0,0,1280,720,vec4(.005,.019,.035,.76));
+    rect(106,37,1068,646,vec4(.012,.034,.054,.96));rect(106,37,1068,5,teal);
+    text("RACE WEEKEND",151,110,52,white,1);
+    snprintf(s,sizeof s,"%02d   /   %02d    CIRCUITS",draft.circuit+1,circuitCount);
+    right(s,1129,103,21,teal);
+    int row=0;
+    auto choice=[&](const char *label,const char *value) {
+        float y=150+row*54;
+        bool focus=row==optionRow;
+        if(focus){rect(147,y,987,53,vec4(.018,.203,.221,1));rect(147,y,4,53,teal);}
+        rect(147,y+53,987,1,vec4(.13,.23,.27,.7));
+        text(label,173,y+36,21,focus?teal:ice);
+        right(value,1093,y+37,27,focus?teal:white,1);
+        if(focus)right(">",1120,y+35,20,teal);
+        row++;
+    };
+    snprintf(s,sizeof s,"%s    /    %s    /    %d.%03d KM",c.info.title,c.info.nation,c.metres/1000,c.metres%1000);
+    choice("CIRCUIT",s);
+    choice("EVENT",kinds[draft.kind]);
+    if(draft.kind==1){
+        snprintf(s,sizeof s,"%d",draft.laps);choice("LAPS",s);
+        snprintf(s,sizeof s,"%d",draft.grid);choice("CARS",s);
+        choice("AI LEVEL",difficulties[draft.level]);
+        snprintf(s,sizeof s,"P%d",draft.position);
+        choice("START POSITION",draft.position?s:"AUTO");
+        choice("START TYPE",starts[draft.start]);
+        choice("CAR CONTACT",draft.noContact?"OFF":"ON");
+    } else if(draft.kind==0) {
+        choice("START TYPE",draft.flying?"FLYING":"STANDING");
+        choice("TYRE AND ENERGY USE",draft.consumption?"ON":"OFF");
+        text("DRIVE AT YOUR OWN PACE. CROSS THE LINE TO START A LAP.",173,490,20,ice);
+    } else text("FLYING START    /    CROSS THE LINE TO START THE CLOCK",173,449,20,ice);
+    text("UP / DOWN   SELECT        < >   CHANGE        L / R   CIRCUIT",154,637,19,ice);
+    right("A   APPLY          B   CANCEL",1124,638,22,teal,1);
+}
+
 void workshop(){
     char s[112];
     auto &lines=sheet.labels;
@@ -443,12 +532,15 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     const int entries=int(p[grid::count]);
     const bool sprint=entries>1;
     if (mode && !bench.done && p[grid::state]>0) {standings(p,mode);flush();return;}
+    if (mode==0 && planning) {schedule();flush();return;}
     if (mode==0 && sheet.count) {workshop();flush();return;}
     if (mode==0 && choosing) {catalogue();flush();return;}
     if (mode==0) {
         rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
         logo();
-        right("TSUKUBA CIRCUIT    /    JAPAN      " SIMGT_NX_VERSION,1230,59,18,white);
+        const auto &c=circuits[venue];
+        snprintf(s,sizeof s,"%s    /    %s      " SIMGT_NX_VERSION,c.info.title,c.info.nation);
+        right(s,1230,59,18,white);
         if (ledger.visible) {
             char best[32];clockText(ledger.best,best);
             rect(48,93,326,115,dark,7);
@@ -467,7 +559,12 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         }
         rect(699,486,528,53,dark,7);rect(699,486,4,53,teal,7);
         text("R    EVENT",720,520,20,teal);
-        right(events[eventChoice],1207,523,30,white,1);
+        if(options.kind==1)snprintf(s,sizeof s,"SPRINT    /    %d LAP%s",options.laps,options.laps==1?"":"S");
+        else strcpy(s,events[eventChoice]);
+        right(s,1207,523,30,white,1);
+        rect(699,442,528,36,dark,7);
+        text("B    WEEKEND",720,467,19,teal);
+        right(c.info.title,1207,468,23,white,1);
         rect(699,547,528,34,dark,7);
         const char *choice=trace::current.dock==1?"DOCKED     SYSTEM POWER":
             (fastPlay?"L3   HANDHELD     FAST":"L3   HANDHELD     STANDARD");
@@ -504,8 +601,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             rect(37,127,230,37,dark);text("BEST",55,152,16,teal);
             clockText(p[12],s);right(s,246,154,25,white,1);
         }
-        const vec2 origin(1111,109);
-        auto mapPos=[&](vec2 q){return origin+vec2(q.x,-q.y)*.326f;};
+        auto mapPos=[&](vec2 q){return vec2(1154,113)+(q-mapCenter)*vec2(mapFactor,-mapFactor);};
         for (int pass=0;pass<2;++pass)
             for (size_t i=0;i<route.size();++i)
                 line(mapPos(route[i]),mapPos(route[(i+1)%route.size()]),pass?3.f:7.f,pass?white:dark);
@@ -540,7 +636,8 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             text(mode==2?"B  RETURN       R  CAMERA       -  PAUSE":"ZR  GAS       ZL  BRAKE       X  RECOVER       R  CAMERA",
                 357,663,17,white);
         }
-        if (!paused && (sprint || (!bench.test && eventChoice==4)) && (p[grid::countdown]>0 || p[30]<.72f)) {
+        const float sinceGreen=p[30]-(!bench.test&&sprint&&options.start?4.f:0.f);
+        if (!paused && (sprint || (!bench.test && eventChoice==4)) && (p[grid::countdown]>0 || sinceGreen<.72f)) {
             const bool go=p[grid::countdown]<=0;
             if (go) strcpy(s,"GO");
             else snprintf(s,sizeof s,"%d",std::min(3,int(ceilf(p[grid::countdown]))));
@@ -566,7 +663,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 const float y=250+i*32;
                 text(bench.label(i+1),326,y,21,white);
 #ifdef __SWITCH__
-                if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet) {
+                if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour) {
                     right("-",575,y,22,ice);right("-",696,y,22,ice);
                 } else {
                     snprintf(s,sizeof s,"%.1f",q.fps());right(s,575,y,22,teal);
@@ -580,7 +677,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
                 snprintf(s,sizeof s,"%d",q.frames);right(s,952,y,22,white);
             }
             rect(326,428,626,1,vec4(.30,.40,.44,.58));
-            if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet)
+            if (bench.test==live::Stills || bench.test==live::Grid || bench.test==live::Fleet || bench.test==live::Tour)
                 text("Image comparison only. Timing disabled.",326,467,20,ice);
             if (bench.test==live::Power || bench.test==live::Drive || bench.test==live::AA || bench.test==live::Auto)
                 text("Check measured clocks in the log.",326,467,20,ice);
@@ -795,44 +892,109 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
     return glGetError()==GL_NO_ERROR || fail("GPU upload failed");
 }
 
-bool load(){
-#ifdef __SWITCH__
-    const char *file="romfs:/tsukuba.pack";
-#else
-    const char *file="tsukuba.pack";
-#endif
-    vector<char> io(256*1024);
-    std::unique_ptr<FILE,decltype(&fclose)> fp(fopen(file,"rb"),fclose);
-    if (!fp) return fail("Cannot open Tsukuba pack");
-    setvbuf(fp.get(),io.data(),_IOFBF,io.size());
+bool readSegment(FILE *fp,const SectionIndex &part,bool common,float base,float span){
     uint32_t hdr[5];
-    if (fread(hdr,1,sizeof hdr,fp.get())!=sizeof hdr || memcmp(hdr,"NXTC",4) ||
-        hdr[1]!=6 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>320*1024*1024) return fail("Unexpected NXTC header");
-    capacity=hdr[4];
-    geometryInit();
+    uint64_t consumed=sizeof hdr;
+    if(fseek(fp,part.offset,SEEK_SET) || fread(hdr,1,sizeof hdr,fp)!=sizeof hdr || memcmp(hdr,"NXTC",4) ||
+       hdr[1]!=6 || !hdr[2] || hdr[2]>32768 || !hdr[3] || hdr[4]!=part.gpu) return fail("Unexpected NXTC header");
+    const size_t end=cursor+part.gpu;
+    if(end>capacity)return fail("Track exceeds scene budget");
     vector<uint8_t> raw,packed;
     std::unique_ptr<ZSTD_DCtx,decltype(&ZSTD_freeDCtx)> decoder(ZSTD_createDCtx(),ZSTD_freeDCtx);
     uint64_t decoded=0;
     int64_t next=0;
     for (unsigned i=0;i<hdr[2];++i) {
         uint32_t info[4];
-        if (fread(info,1,sizeof info,fp.get())!=sizeof info) return fail("Incomplete section header");
+        if (fread(info,1,sizeof info,fp)!=sizeof info) return fail("Incomplete section header");
         auto [type,key,length,size]=info;
-        if (length==0 || length>12*1024*1024 || size>12*1024*1024 || !size || !decoder)
+        consumed+=sizeof info+uint64_t(length);
+        if (consumed>part.length || length==0 || length>12*1024*1024 || size>12*1024*1024 || !size || !decoder)
             return fail("Invalid block size");
         if (packed.size()<length) packed.resize(length);
         if (raw.size()<size) raw.resize(size);
-        if (fread(packed.data(),1,length,fp.get())!=length) return fail("Short read from SD. Stop and check media.");
+        if (fread(packed.data(),1,length,fp)!=length) return fail("Short read from SD. Stop and check media.");
         if (ZSTD_decompressDCtx(decoder.get(),raw.data(),size,packed.data(),length)!=size)
             return fail("Asset checksum error. Check the copy of SimGT NX.");
-        if (!upload(type,key,raw.data(),size)) return false;
+        bool continueUpload=true,inactive=false;
+        if (common) {
+            if(type==4 || (type==5 && key%16>8))return fail("Track in common segment");
+        } else if (type==4) {
+            if(key!=unsigned(venue))continueUpload=false;
+        } else if (type==5) {
+            unsigned mask=key>>8;
+            key&=255;
+            if(key<10 || key>12 || mask>7 || (mask && venue<13))return fail("Unexpected track geometry");
+            // Upload every section once. Omit the inactive Eifel layers from the draw list.
+            if(mask && !(mask&(1u<<(venue-13))))inactive=true;
+        } else return fail("Bad track segment");
+        if (continueUpload && !upload(type,key,raw.data(),size)) return false;
+        if(inactive){boxes.resize(meshes.back().firstBox);meshes.pop_back();}
         decoded+=size;
         if (drive_ns()>=next && atlas) {
             if (!beforeStart()) return false;
-            hud::loading(.86f*decoded/hdr[3],type<=2?"SKY & SURFACES":type<5?"CIRCUIT":(key>=10 && key<=12)?"TRACK GEOMETRY":"STARTING GRID");
+            hud::loading(base+span*decoded/hdr[3],type<=2?"SKY & SURFACES":type<5?"CIRCUIT":(key>=10 && key<=12)?"TRACK GEOMETRY":"STARTING GRID");
             next=drive_ns()+65000000;
         }
     }
+    return (consumed==part.length && decoded==hdr[3] && cursor==end) || fail("Incomplete scene segment");
+}
+
+bool readTrack(int id,bool boot){
+    int64_t start=drive_ns();
+    if(id<0 || id>=circuitCount)return fail("Unknown circuit");
+    venue=id;
+    auto &part=library[venue+1];
+    vector<char> io(256*1024);
+    std::unique_ptr<FILE,decltype(&fclose)> fp(fopen(libraryName,"rb"),fclose);
+    if(!fp)return fail("Cannot reopen circuits");
+    setvbuf(fp.get(),io.data(),_IOFBF,io.size());
+    if(!boot)hud::loading(0,"READING CIRCUIT");
+    // Never discard the car data, or touch the disk during a timed lap.
+    cursor=commonSize;
+    meshes.clear();boxes.clear();route.clear();
+    if(!readSegment(fp.get(),part,false,boot?.62f:0.f,boot?.24f:.94f))return false;
+    if(route.size()<3 || route.size()>512 || meshes.empty())return fail("Missing course or map");
+    vec2 lo=route[0],hi=lo;
+    for(auto &p:route){lo=min(lo,p);hi=max(hi,p);}
+    mapCenter=(lo+hi)*.5f;
+    mapFactor=155.f/std::max(hi.x-lo.x,hi.y-lo.y);
+    sceneRadius=0;
+    for(auto &p:route)sceneRadius=std::max(sceneRadius,length(p-mapCenter));
+    if(!std::isfinite(mapFactor) || sceneRadius<10 || sceneRadius>10000)return fail("Invalid course bounds");
+    trackDraws.prepare(boxes.size());
+    solidDraws.prepare(boxes.size());
+    wireDraws.prepare(boxes.size());
+    loadUs=(drive_ns()-start)/1000;
+    return true;
+}
+bool load(){
+    vector<char> io(256*1024);
+    std::unique_ptr<FILE,decltype(&fclose)> fp(fopen(libraryName,"rb"),fclose);
+    if (!fp) return fail("Cannot open circuit archive");
+    setvbuf(fp.get(),io.data(),_IOFBF,io.size());
+    uint32_t h[4];
+    if(fread(h,1,sizeof h,fp.get())!=sizeof h || memcmp(h,"NXGP",4) || h[1]!=1 || h[2]!=circuitCount+1 ||
+       h[3]!=sizeof(SectionIndex) || fread(library,1,sizeof library,fp.get())!=sizeof library)
+        return fail("Unexpected circuit index");
+    uint64_t next=sizeof h+sizeof library;
+    size_t trackBytes=0;
+    for(int i=0;i<=circuitCount;i++){
+        const auto &part=library[i];
+        if(memcmp(part.key,i?circuits[i-1].info.code:"CARS",4) || !part.gpu || part.length<20 ||
+           part.gpu%24!=0 || part.gpu>256*1024*1024)return fail("Circuit index mismatch");
+        if(i>=15){
+            if(memcmp(&library[14].offset,&part.offset,12))return fail("Bad Eifel reference");
+        } else {
+            if(part.offset!=next)return fail("Invalid circuit offset");
+            next+=part.length;
+        }
+        if(i)trackBytes=std::max(trackBytes,size_t(part.gpu));
+    }
+    commonSize=library[0].gpu;
+    capacity=commonSize+trackBytes;
+    if(next>=0x80000000ULL || capacity>512*1024*1024)return fail("Invalid circuit budget");
+    geometryInit();
+    if(!readSegment(fp.get(),library[0],true,0.f,.62f))return false;
     fp.reset();
     if (!packedCount || packedCount%2) return fail("Incomplete model set");
     for (int i=0;i<packedCount;++i) {
@@ -841,11 +1003,8 @@ bool load(){
         for (const Mesh &m:car.parts) mask|=1<<m.group;
         if (!car.info.key[0] || strcmp(car.info.key,cars[i&~1].info.key) || (mask&31)!=31) return fail("Missing body or wheels");
     }
-    trackDraws.prepare(boxes.size());
-    solidDraws.prepare(boxes.size());
-    wireDraws.prepare(boxes.size());
-    return (cursor==capacity && decoded==hdr[3] && !route.empty() && skies && surfaces && atlas && !meshes.empty())
-        || fail("Incomplete Tsukuba pack");
+    if(!skies || !surfaces || !atlas)return fail("Common surfaces missing");
+    return readTrack(0,true);
 }
 
 void draw(const Mesh &m){
@@ -855,10 +1014,13 @@ void draw(const Mesh &m){
 
 bool lightMap() {
     // Static occluders are rendered once for this fixed daylight time.
-    const vec3 center(140,0,40);
-    lightVP=ortho(-340.f,340.f,-340.f,340.f,5.f,1250.f)*
-        lookAt(center+sunlight*600.f,center,vec3(0,1,0));
-    glGenTextures(1,&shadow);glBindTexture(GL_TEXTURE_2D,shadow);
+    const vec3 center=venue==0?vec3(140,0,40):vec3(mapCenter.x,0,mapCenter.y);
+    float radius=venue==0?340.f:sceneRadius*1.10f+100.f;
+    float distance=venue==0?600.f:radius*1.8f;
+    lightVP=ortho(-radius,radius,-radius,radius,5.f,2.f*distance+50.f)*
+        lookAt(center+sunlight*distance,center,vec3(0,1,0));
+    if(!shadow)glGenTextures(1,&shadow);
+    glBindTexture(GL_TEXTURE_2D,shadow);
     glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,2048,2048,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -1168,6 +1330,13 @@ bool opened=false;
 bool saveOnExit=false;
 }
 
+extern "C" int drive_venue(int id,int count,const VenueInfo *info,int metres){
+    if(count!=circuitCount || id<0 || id>=count || !info || metres<=0 ||
+       !info->title[0] || info->title[43] || info->code[2] || info->nation[3])return 0;
+    circuits[id]={*info,metres};
+    return 1;
+}
+
 extern "C" int drive_open(){
     if (!startDisplay()) {shutdownDisplay();reportFailure("EGL initialization failed. Use application mode.");return 0;}
     if (!initialize()) {
@@ -1242,6 +1411,7 @@ extern "C" void drive_sheet(const char *labels,int count,int row,int active,int 
 
 extern "C" int drive_input(float *axes) {
     axes[9]=axes[10]=0;
+    WeekendSettings{}.write(axes);
     if (failure[0]) return -1;
     Input in;
     const int64_t now=trace::begin();
@@ -1259,7 +1429,8 @@ extern "C" int drive_input(float *axes) {
 #ifndef __SWITCH__
     dt=1.f/30;
 #endif
-    if (!mode && !choosing && ledger.visible && !bench.test && !bench.requested) {
+    int action=0;
+    if (!mode && !planning && !choosing && ledger.visible && !bench.test && !bench.requested) {
         // Open on release so holding L then pressing X still starts the capture test.
         if(sheet.count){
             int key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
@@ -1275,7 +1446,7 @@ extern "C" int drive_input(float *axes) {
             }
         }
     }
-    if (!mode && !choosing && in.reset && !bench.requested)
+    if (!mode && !choosing && !planning && in.reset && !bench.requested)
         bench.requested=in.handbrake?live::Capture:live::Laps;
     if (bench.requested) {
         bench.test=bench.requested;
@@ -1333,8 +1504,8 @@ extern "C" int drive_input(float *axes) {
             if (supersample && bench.test==live::AA) target=1440;
 #endif
             if (!selectHeight(target)) {fail("Test resolution switch failed");return -1;}
-            mode=bench.test==live::Fleet?0:2;camera=0;paused=false;
-            profile=!bench.race() && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
+            mode=(bench.test==live::Fleet || bench.test==live::Tour)?0:2;camera=0;paused=false;
+            profile=!bench.race() && bench.test!=live::Tour && bench.test!=live::Fleet && bench.test!=live::Stills && bench.test!=live::Drive && bench.test!=live::Auto;
             paintIndex=0;
             frameDt=0;last=0;stats={};
             for (int i=0;i<5;i++) axes[i]=0;
@@ -1364,7 +1535,38 @@ extern "C" int drive_input(float *axes) {
         probes::poll();
         if (bench.adaptive() && !adapt(dt)) {fail("Adaptive target failed");return -1;}
     }
-    int action=0;
+    if (bench.active() && bench.test==live::Tour) {
+        // Drive five seconds on each layout and loop back to the first. Use
+        // the very same B / R / A / Y menu path as a player.
+        int step=(bench.shot-1)%6;
+        in.back=step==0 || step==5;
+        in.camera=step==1 && bench.shot>6;
+        in.start=step==2;
+        in.demo=step==3;
+    }
+    if(!mode && !choosing && !sheet.count && (!bench.test || bench.test==live::Tour) &&
+       !bench.requested && (planning || in.back)){
+        if(!planning){draft=options;optionRow=0;planning=true;sheet.openKey=false;}
+        else if(in.back)planning=false;
+        else if(in.start){
+            if(venue!=draft.circuit){
+                const int64_t startLoad=drive_ns();
+                if(!readTrack(draft.circuit,false) || !lightMap())return -1;
+                glFinish();
+                loadUs=(drive_ns()-startLoad)/1000;
+                hud::loading(1,"READY");
+            }
+            options=draft;
+            eventChoice=options.kind==1?std::min(options.laps,3):options.kind==2?4:0;
+            planning=false;action=2;
+        } else {
+            if(in.stats)optionRow=(optionRow+draft.rows()-1)%draft.rows();
+            if(in.quality)optionRow=(optionRow+1)%draft.rows();
+            if(in.mark || in.aa)draft.change(optionRow,in.mark?1:-1);
+            if(in.camera || in.previous)draft.change(0,in.camera?1:-1);
+        }
+        in={};
+    }
     if (!mode && (!bench.test || bench.test==live::Fleet) && (choosing || in.pause)) {
         if (!choosing) {
             choosing=true;
@@ -1410,7 +1612,11 @@ extern "C" int drive_input(float *axes) {
         }
     }
     if (!mode) {
-        if (in.camera) eventChoice=(eventChoice+1)%5;
+        if (in.camera) {
+            eventChoice=(eventChoice+1)%5;
+            options.kind=eventChoice==0?0:eventChoice==4?2:1;
+            if(options.kind==1)options.laps=eventChoice;
+        }
         if (in.color) {
             paintIndex=(paintIndex+1)%4;
             if (ledger.visible && !bench.test) {axes[9]=3;axes[10]=float(paintIndex);}
@@ -1450,7 +1656,8 @@ extern "C" int drive_input(float *axes) {
     frameDt=dt;
     axes[5]=mode && !paused ? 1.f : 0.f;
     axes[6]=!mode || !eventChoice ? grid::Free : eventChoice==4 ? grid::Trial : grid::Sprint;
-    axes[7]=eventChoice>0 && eventChoice<=3 ? eventChoice : 1;
+    axes[7]=options.kind==1 ? options.laps : 1;
+    options.write(axes);
     axes[8]=float(selectedCar);
     axes[0]=dt;axes[1]=in.steer;axes[2]=in.gas;axes[3]=in.brake;axes[4]=in.handbrake?1:0;
     trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs-trace::current.probeUs;
@@ -1500,6 +1707,16 @@ extern "C" void drive_frame(float *p) {
         if (stage==2 && (row==0 || row==22 || row==44)) still=3+row/22;
         if (still && live::connected()) {live::still(still,height,true);last=0;}
         bench.advance=frame==modelCount*7;
+    }
+    if (bench.active() && bench.test==live::Tour) {
+        const int frame=bench.shot,stage=(frame-1)%6,row=(frame-1)/6;
+        if(stage==4 && p[30]>=5.f && r.steps){
+            live::course(venue,circuits[venue].info.code,p,loadUs,cursor,capacity);
+            if(live::connected())live::still(row+1,height,true);
+            last=0;
+            ++bench.shot;
+        } else if(stage!=4)++bench.shot;
+        if(frame==(circuitCount+1)*6)bench.advance=true;
     }
     if (bench.active() && bench.test==live::Grid && live::connected()) {
         // Dedicated, untimed validation. These are the actual 720p output

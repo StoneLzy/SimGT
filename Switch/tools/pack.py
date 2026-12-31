@@ -3,6 +3,11 @@ import collections
 import ctypes
 import struct
 import sys
+import hashlib
+import importlib.metadata
+import re
+import shutil
+import tempfile
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFont, ImageDraw
@@ -12,7 +17,7 @@ from mesh import ASSETS, mesh, vehicle
 # The vertex shader reads the fourth byte of the packed normal as the material ID.
 VERTEX = np.dtype([("xyz","<3f"),("normal","3i1"),("mat","u1"),("rgba","4u1"),("uv","<2f2")])
 WORLD = dict(Asphalt=1, Field=2, Gravel=3, Paddock=4, Grove=5, Crowd=6, Branch=7,
-             Mesh=8, Window=9, Water=10, Mark=11, Kerb=12, Light=13, LampGlass=13)
+             Mesh=8, Window=9, Water=10, Strait=10, Mark=11, Kerb=12, Light=13, LampGlass=13)
 CAR = dict(Paint=20, Factory=20, Glass=21, Mirror=21, SideMirror=21, Metal=22,
            Rim=22, RoundStop=23, FogRear=23, Clear=24, Projector=24, Rubber=25,
            Carbon=26, Indicator=27, Number=28)
@@ -43,7 +48,7 @@ def scene_sections(block):
             part=slot*2+lod
             block(6,part,struct.pack("<24s12f",key,*pivots))
             yield part,name+(" Field" if lod else " Tour"),parts
-    yield -1,"track",mesh("Tsukuba")+mesh("TCSurrounds")
+
 
 
 def terrain_order(vertices, faces):
@@ -91,10 +96,10 @@ def groups(parts, car=False):
                 wheel += 4
             buckets[wheel].append((v, p.faces))
             continue
-        if p.material == "Field" and "landscape" in p.name:
+        if p.material in ("Ranges","Strait") or (p.material == "Field" and "landscape" in p.name):
             # Keep the original outer extent for the distance test. A smaller
             # cell here would remove distant terrain visible on the horizon.
-            buckets[(0,-100000)].append(terrain_order(v,p.faces))
+            buckets[(0,-100001 if p.material=="Ranges" else -100002 if p.material=="Strait" else -100000)].append(terrain_order(v,p.faces))
             continue
         # Keep all triangles belonging to a road strip exact. Only spatially
         # index their draw ranges. A cell may extend beyond its nominal bounds.
@@ -164,7 +169,44 @@ def sky():
         return np.rint(np.concatenate((rgb/(12*m),m),axis=2)*255).astype("u1").tobytes()
 
 
-def pack(target):
+# Follow the persistent route IDs and the Eifel visibility masks used by
+# Tracks.cs and Scenery.Attach. Never infer an ID from filesystem ordering.
+TRACKS=ASSETS.parent/"Scripts/Simulation/Tracks.cs"
+
+def layouts():
+    source=TRACKS.read_text()
+    def values(field):
+        match=re.search(r"string\[\]\s+"+field+r"\s*=\s*\{([^}]+)\}",source)
+        return re.findall(r'"([A-Za-z0-9]+)"',match[1])
+    names=list(zip(values("Code"),values("Asset"),strict=True))
+    if len(names)!=16 or len(set(c for c,_ in names))!=16: raise ValueError(names)
+    return [(i,c,a,("Eifel" if a=="Eifel" else c)+"Surrounds") for i,(c,a) in enumerate(names)]
+
+
+def course_sections(block,layout):
+    i,code,name,surrounds=layout
+    variants=layouts()[13:] if name=="Eifel" else [layout]
+    for n,route_id,_,_ in variants:
+        with (ASSETS/("Courses/"+route_id+".bytes")).open("rb") as road:
+            count=struct.unpack("<8I",road.read(32))[1]
+            route=np.frombuffer(road.read(count*60),"<f4").reshape(-1,15)
+            block(4,n,route[::max(8,(count+511)//512),:2].copy().tobytes())
+    scene=mesh(name)+mesh(surrounds)
+    if name!="Eifel":
+        yield -1,code,scene
+        return
+    # The three Eifel layouts share a large landscape. Preserve the original
+    # @3 and @4 tags in the high byte of the section key. No duplicated track.
+    layers=collections.defaultdict(list)
+    for part in scene:
+        bits=int(part.name[1]) if len(part.name)>2 and part.name[0]=="@" else 0
+        if not 0<=bits<=7: raise ValueError(part.name)
+        layers[bits].append(part)
+    for bits,parts in sorted(layers.items()):
+        yield -1-bits,"Eifel "+str(bits),parts
+
+
+def segment(target,layout):
     compressor=zstd.ZstdCompressor(level=4,write_checksum=True)
     sizes=collections.Counter()
     with open(target,"wb") as f:
@@ -178,19 +220,17 @@ def pack(target):
             total+=len(data)
             sizes[t]+=len(enc)
             count+=1
-        block(0,0,fonts())
-        block(1,0,sky())
-        for index,name in enumerate(MAPS):
-            with Image.open(ASSETS/"Surface"/name) as tex:
-                # Texture array uses one normalized UV domain for every slice.
-                block(2,index,tex.convert("RGBA").resize((1024,1024),Image.Resampling.LANCZOS)
-                      .transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
-        with (ASSETS/"Courses/TC.bytes").open("rb") as road:
-            countMeters=struct.unpack("<8I",road.read(32))[1]
-            route=np.frombuffer(road.read(countMeters*60),"<f4").reshape(-1,15)
-            block(4,0,route[::8,:2].copy().tobytes())
+        if layout is None:
+            block(0,0,fonts())
+            block(1,0,sky())
+            for index,name in enumerate(MAPS):
+                with Image.open(ASSETS/"Surface"/name) as tex:
+                    # Texture array uses one normalized UV domain for every slice.
+                    block(2,index,tex.convert("RGBA").resize((1024,1024),Image.Resampling.LANCZOS)
+                          .transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
         gpu_bytes = 0
-        for slot,name,parts in scene_sections(block):
+        source=scene_sections(block) if layout is None else course_sections(block,layout)
+        for slot,name,parts in source:
             car=slot>=0
             vcount=icount=sections=0
             for key,v,idx in groups(parts,car):
@@ -204,7 +244,7 @@ def pack(target):
                     starts = np.arange(0, len(xyz), 3*CHUNK_TRIANGLES)
                     bounds = np.hstack((np.minimum.reduceat(xyz,starts,axis=0),
                                         np.maximum.reduceat(xyz,starts,axis=0))).astype("<f4").tobytes()
-                block(5,slot*16+key if car else key,info+v.tobytes()+idx.tobytes()+bounds)
+                block(5,slot*16+key if car else ((-1-slot)<<8)|key,info+v.tobytes()+idx.tobytes()+bounds)
                 gpu_bytes += v.nbytes + (idx.nbytes+23)//24*24
                 sections+=1
                 vcount+=len(v)
@@ -213,6 +253,80 @@ def pack(target):
         print("packed bytes",f.tell(),"decoded",total,"blocks",count,"encoded by type",dict(sizes))
         f.seek(8)
         f.write(struct.pack("<III",count,total,gpu_bytes))
+
+def inputs_for(layout):
+    yield Path(__file__)
+    yield Path(__file__).with_name("mesh.py")
+    if layout is not None:
+        _,code,name,surrounds=layout
+        yield TRACKS
+        for route in (["NN","NG","NE"] if name=="Eifel" else [code]):
+            yield ASSETS/("Courses/"+route+".bytes")
+        yield ASSETS/("Models/"+name+".sgmesh")
+        yield ASSETS/("Models/"+surrounds+".sgmesh")
+        return
+    for name in roster():
+        for suffix in ("","Close","Tour","Field"):
+            yield ASSETS/"Models"/(name+suffix+".sgmesh")
+    yield from (ASSETS/"Surface"/item for item in MAPS)
+    yield from (ASSETS/"Style"/(face+".ttf") for face in ("Barlow-SemiBold","BarlowCondensed-BoldItalic"))
+    yield ASSETS/"Radiance/kloofendal_48d_partly_cloudy_puresky.hdr"
+
+
+def cached_segment(root,layout):
+    digest=hashlib.sha256()
+    for package in ("numpy","Pillow","zstandard","meshoptimizer"):
+        digest.update(importlib.metadata.version(package).encode()+b"\0")
+    for path in inputs_for(layout):
+        digest.update(path.name.encode()+b"\0")
+        with path.open("rb") as src:
+            digest.update(hashlib.file_digest(src,"sha256").digest())
+    tag=layout[1] if layout else "cars"
+    output=root/(tag+"-"+digest.hexdigest()+".part")
+    stamp=output.with_suffix(".sha256")
+    if output.exists() and stamp.exists():
+        with output.open("rb") as file:
+            if hashlib.file_digest(file,"sha256").hexdigest()==stamp.read_text().strip():return output
+    with tempfile.TemporaryDirectory(dir=root) as folder:
+        staging=Path(folder)/output.name
+        segment(staging,layout)
+        with staging.open("rb") as file:
+            checksum=hashlib.file_digest(file,"sha256").hexdigest()
+        staging.replace(output)
+        stamp.write_text(checksum+"\n")
+    return output
+
+
+def pack(target):
+    # One indexed read-only archive. The common segment stays in VRAM. A
+    # single tail region is reused for the active circuit, including on SD.
+    cache=ASSETS.parents[1]/".work/nx/scene-cache"
+    cache.mkdir(exist_ok=True,parents=True)
+    records=[]
+    entries=[None,*layouts()]
+    with open(target,"wb") as file:
+        file.write(struct.pack("<4sIII",b"NXGP",1,len(entries),16))
+        file.write(bytes(16*len(entries)))
+        for layout in entries:
+            if layout and layout[0]>13:
+                records.append((layout[1].encode("ascii"),*records[-1][1:]))
+                continue
+            path=cached_segment(cache,layout)
+            offset=file.tell()
+            with path.open("rb") as source:
+                magic,fmt,groups,decoded,gpu=struct.unpack("<4s4I",source.read(20))
+                if magic!=b"NXTC" or fmt!=6 or not 0<groups<=32768: raise ValueError(path)
+                source.seek(0)
+                shutil.copyfileobj(source,file,1024*1024)
+            key=layout[1] if layout else "CARS"
+            length=file.tell()-offset
+            print("INDEX",key,offset,length,gpu,groups,decoded,flush=True)
+            records.append((key.encode("ascii"),offset,length,gpu))
+        if file.tell()>=2**31 or records[0][3]+max(r[3] for r in records[1:])>512*1024**2:
+            raise ValueError("Outside NX drive budget")
+        file.seek(16)
+        for record in records:file.write(struct.pack("<4sIII",*record))
+
 
 if __name__=="__main__":
     pack(Path(sys.argv[1]))

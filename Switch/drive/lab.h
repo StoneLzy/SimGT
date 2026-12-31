@@ -3,12 +3,13 @@
 
 // Only the launcher's nxlink peer can receive data. No command server on NX.
 namespace live {
-enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4, Profile=5, Power=6, AA=7, Stills=8, Drive=9, Auto=10, Race=11, Grid=12, Fleet=13, Quality=14 };
+enum Test { Off=0, Laps=1, Capture=2, Preview=3, Suite=4, Profile=5, Power=6, AA=7, Stills=8, Drive=9, Auto=10, Race=11, Grid=12, Fleet=13, Quality=14, Tour=15 };
 int openSession();
 bool connected();
 void record(unsigned sequence,const trace::Frame &frame);
 void preview(GLint output);
 bool still(int shot,int height,bool aa);
+void course(int index,const char *code,const float *p,int64_t micros,size_t active,size_t capacity);
 void vehicle(int id,const char *key,int ticks);
 void inventory(bool success);
 void coverage(int low,int high);
@@ -32,7 +33,7 @@ struct Bench {
     bool race() const {return test==live::Race || test==live::Grid || test==live::Quality;}
     int passes() const {
         switch (test) {
-            case live::Fleet: case live::Quality: case live::Race: case live::Grid: case live::Preview: case live::Stills: return 1;
+            case live::Tour: case live::Fleet: case live::Quality: case live::Race: case live::Grid: case live::Preview: case live::Stills: return 1;
             case live::Suite: case live::Drive: return 4;
             case live::Power: case live::Auto: return 5;
             case live::Profile: case live::AA: return 6;
@@ -46,10 +47,10 @@ struct Bench {
     bool adaptive() const {return test==live::Auto && (pass==2 || pass==4);}
     bool filtered(bool selected) const {
         if (test==live::Laps || test==live::Preview) return selected;
-        return test==live::Fleet || race() || test==live::Drive || test==live::Auto || (test==live::AA && pass!=1 && pass!=3);
+        return test==live::Tour || test==live::Fleet || race() || test==live::Drive || test==live::Auto || (test==live::AA && pass!=1 && pass!=3);
     }
     int targetHeight() const {
-        if (race() || test==live::Fleet) return 540;
+        if (race() || test==live::Fleet || test==live::Tour) return 540;
         if (test==live::Drive || test==live::Auto) return pass==3?720:540;
         if (test==live::AA) return pass==1 || pass==2 || pass==5 ? 540 : 720;
         if (test==live::Power) return pass==4 ? 540 : 720;
@@ -57,6 +58,7 @@ struct Bench {
         return test==live::Laps || test==live::Suite ? (pass==2?720:540) : resolution;
     }
     const char *label(int n) const {
+        if (test==live::Tour) return "CIRCUITS";
         if (test==live::Fleet) return "FLEET";
         if (race()) return "SPRINT";
         if (test==live::Stills) return "IMAGES";

@@ -9,6 +9,8 @@ namespace SimGT
         public static bool Eifel(int course)=>course>=13&&course<=15;
         public static readonly string[] Code={"TC","LS","SZ","FJ","BH","MN","SP","RB","IM","YM","TK","PI","DY","NN","NG","NE"};
         public static readonly string[] Asset={"Tsukuba","Laguna","Suzuka","Fuji","Brands","Monza","Spa","Spielberg","Imola","Marina","Shiodome","Island","Speedway","Eifel","Eifel","Eifel"};
+        public static readonly string[] Venues={"Tsukuba Circuit","Laguna Seca","Suzuka Circuit","Fuji Speedway","Brands Hatch GP","Monza","Spa-Francorchamps","Red Bull Ring","Imola","Yas Marina Circuit","Tokyo  /  Shiodome","Phillip Island GP","Daytona Tri-Oval","Nordschleife","Nürburgring GP","Nürburgring 24h"};
+        public static readonly string[] Nations={"JP","US","JP","JP","GB","IT","BE","AT","IT","AE","JP","AU","US","DE","DE","DE"};
         public static readonly int[] Metres={2045,3602,5807,4563,3916,5793,7004,4326,4909,5281,6784,4450,4023,20832,5148,25378};
         // Bound reference recordings by distance. A full combined lap in
         // a small road car can exceed the old nine-minute file budget.

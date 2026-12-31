@@ -1,0 +1,49 @@
+"""Run the game's own B / R / A / Y path through all layouts, including a return to TC."""
+from pathlib import Path
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+from PIL import Image,ImageStat
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+import live
+
+root=Path(sys.argv[1]).resolve()
+with tempfile.TemporaryDirectory(dir=root) as folder:
+    out=Path(folder)
+    (out/"circuits.pack").symlink_to(root/"circuits.pack")
+    parent,child=socket.socketpair()
+    parent.settimeout(35)
+    env=dict(os.environ,NX_LAB="sg-tour",NX_LAB_FD=str(child.fileno()),NX_FRAMES="3250")
+    with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
+                                         pass_fds=[child.fileno()]) as game:
+        child.close()
+        try:
+            with parent.makefile("rb") as stream:
+                frames=live.read_stream(stream,out,"tour")
+            assert game.wait(timeout=35)==0
+        finally:
+            if game.poll() is None:game.kill()
+    backup,=(out/"traces").glob("*.csv")
+    assert frames.read_bytes()==backup.read_bytes()
+    for i in range(1,18):
+        path=out/f"tour-{i}.png"
+        with Image.open(path) as img:
+            assert img.size==(1280,720) and min(ImageStat.Stat(img).stddev[:3])>10
+        (root/path.name).write_bytes(path.read_bytes())
+    (root/"circuits.csv").write_bytes((out/"circuits.csv").read_bytes())
+    print("Circuit tour OK. Every original layout, sectors, pit locations and TC return.")
+    with tempfile.TemporaryDirectory(dir=root) as garage:
+        path=Path(garage)
+        (path/"circuits.pack").symlink_to(root/"circuits.pack")
+        env=dict(os.environ,NX_WEEKEND_TEST="1",NX_DRIVER_DIR=str(path/"records"))
+        log=subprocess.check_output(["dotnet",str(root/"SimGTNX.dll")],cwd=path,env=env,timeout=40,text=True)
+        rows={int(fields[1]):fields[2:] for fields in map(str.split,log.splitlines()) if fields and fields[0]=="weekend"}
+        assert rows[4][0]=="TC" and rows[21][0]=="TC" and rows[22][0]=="LS"
+        assert rows[24]==["LS","Sprint","7","2","2","1","1","True","True","0","0"],rows[24]
+        assert rows[170][-3:]==["False","0","1"] and rows[180][1]=="Free"
+        for n in (21,23,24,170):
+            (root/f"weekend-{n}.png").write_bytes((path/f"nx-{n:04}.png").read_bytes())
+        print("Weekend menu OK. Cancel, course switch, grid, AI, starting position, rolling flag, no contact and garage.")
