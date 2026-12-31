@@ -2,11 +2,18 @@
 
 一代 Switch 自制软件原型，目标是保留 SimGT 的车辆物理和驾驶手感。与桌面版共用 [Simulation](../Assets/Scripts/Simulation)，图形、输入、音频和启动层独立。 [开发依据与实机记录](BASELINES.md)
 
+## 项目目标
+
+1. **稳定的单机版**。在初代 Switch 上稳定运行，保留核心驾驶体验。最终实机比赛画面以初代 Switch 版《GRID Autosport》为基准，见[视觉对照方法](BASELINES.md#单机版的画面目标)。
+2. **与 PC 版互通的联机版**。Switch 和 PC 玩家可以加入同一场比赛。
+
+2026-12-31 记录。目前优先推进单机驾驶和实机验证。联机目标暂不做可行性评估或技术选型。
+
 ## 在主机上启动
 
 1. 若正在用 Hekate 的 USB 大容量存储，先在访达推出 SD 卷，等卷消失、主机结束 USB 存储，再按平时的方式进入系统。不要在 eMMC 分区里找程序。[Apple 推出设备说明](https://support.apple.com/guide/mac-help/connect-storage-devices-mac-mchl027f1d66/mac)
 2. 按住右肩键 **R** 打开一款已安装、可正常启动的游戏。选择用户期间保持按住，看到 Sphaira 即可松开。Atmosphère 默认用 R 选择应用接管。相册入口通常给小程序内存，驾驶版要求完整应用。若整合包改了快捷键，以 M0 的 `APPLICATION` 为准。[Atmosphère 配置](https://github.com/Atmosphere-NX/Atmosphere/blob/master/config_templates/override_config.ini)
-3. 在自制软件列表选 **SimGT NX - Tsukuba**。只需 SD 卡 `switch/SimGT-NX-Drive/SimGT-NX-Drive.nro`。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。M0、M1 和驾驶版各自独立。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
+3. 在自制软件列表选 **SimGT NX - Tsukuba 0.2.1**。SD 卡路径为 `switch/SimGT-NX-Drive-021/SimGT-NX-Drive-021.nro`。旧版 0.2.0 名字末尾无版本号，仍在 `switch/SimGT-NX-Drive/`。不替换根目录 hbmenu.nro。Sphaira 扫描 switch 目录，优先按文件夹同名 NRO 识别。[Sphaira 扫描实现](https://github.com/NaGaa95/sphaira/blob/master/sphaira/source/nro.cpp)
 4. 运行时和 ICU 初始化期间可能短暂黑屏，之后显示加载进度。正常进入车库可以按 Y 看示范，按 A 自驾。按 + 退出，Mono 版可能直接回 HOME。应用不建立车手存档，不要求网络。相册和 Sphaira 自己可能记录截图和启动历史。
 
 | 场景 | 控制 |
@@ -16,8 +23,24 @@
 | 驾驶 | 左摇杆转向，ZR 油门，ZL 刹车或停车后倒车，右摇杆上推油门、下拉刹车，L 手刹 |
 | 驾驶中 | R 循环三种视角，X 回赛道，− 暂停或继续，暂停时 A 重新开始，B 返回车库 |
 | 诊断 | 方向键上显隐统计，下切 960×540 或 1280×720。短按截图键保存当前画面，+ 退出 |
+| 帧时间记录 | 0.2.1 驾驶中按方向键右打标，+ 正常退出时才导出 CSV。未打标不写日志 |
 
-0.2.0 仅有 R34、晴天筑波、单车和 AI 示范。使用前向渲染、天空反射、静态日照阴影、简化接地阴影和项目发动机采样。没有 Unity 的完整车漆、动态环境反射、全天候、对手、完整音频混合、存档或联机。NRO 内嵌本场资源。素材归属见 [来源](../Docs/Sources.md)、[录音](../Docs/Legal/Trackside.txt) 及 [权利说明](../NOTICE.md)。按个人实验使用。
+0.2.x 仅有 R34、晴天筑波、单车和 AI 示范。使用前向渲染、天空反射、静态日照阴影、简化接地阴影和项目发动机采样。没有 Unity 的完整车漆、动态环境反射、全天候、对手、完整音频混合、存档或联机。NRO 内嵌本场资源。素材归属见 [来源](../Docs/Sources.md)、[录音](../Docs/Legal/Trackside.txt) 及 [权利说明](../NOTICE.md)。按个人实验使用。
+
+## 0.2.1 复测转弯和系统录屏
+
+1. 用相同宿主、掌机模式和默认的跟车视角。保持同一分辨率和统计栏开关。按 **Y** 看 AI 示范，观察左上圈表 0:23 到 0:26 的发夹弯，注意车尾有没有快速左右抽动。
+2. 第一次在圈表约 **0:24** 按一下方向键右，出现 MARK 01。保持驾驶，不按截图键。到 0:40 后按 B 回车库。
+3. 再按 Y，同一圈表位置按方向键右，看到 MARK 02 后立刻长按系统截图键保存视频。等保存提示消失后继续约 10 秒，至少跑到 0:40。
+4. 按 **+** 正常退出，等保存日志并回到系统，再通过 Hekate 接电脑。CSV 在 SD 卡 `config/SimGT-NX/nx021-*.csv`。日志包含最近 16,384 帧，在 60 FPS 下约 4 分 33 秒。需要重测时分开退出，避免覆盖缓冲内的早期数据。每次导出均新建文件。HOME 强制关闭不会导出。
+
+方向键右只记时间点，实际录屏由系统处理。标记与长按会有手动操作的时间差。画面和控制器状态不写入 CSV。两轮须使用同一版本，避免把镜头变更混入存储实验。系统视频仅覆盖按键前最多 30 秒，帧日志能覆盖保存期间。[任天堂录屏说明](https://en-americas-support.nintendo.com/app/answers/detail/a_id/27540/~/how-to-capture-and-edit-gameplay-video-on-nintendo-switch)
+
+用下列命令分别比较标记前 5 秒、标记后 0–2、2–5、5–10、10–15 秒的帧时和各阶段平均耗时。额外列出标记后最慢一帧。对比时留意两次标记的里程、分辨率和视角是否相同。时间窗按帧开始时刻分组，标为 partial 的窗口采样不足。thread 为当前线程的 CPU 时间，和各阶段墙钟重叠，不能相加。swap 包含等待，不能直接做 GPU 计时。
+
+```sh
+python3 Switch/tools/trace.py "/Volumes/NO NAME/config/SimGT-NX/"nx021-*.csv
+```
 
 ## 第一轮驾驶版实测
 
@@ -58,8 +81,8 @@ Switch/tools/symbolize.sh Builds/NX/SD-0.2.0/SimGT-NX-Drive.elf 0xb7c0
 .work/venv/bin/python Switch/tools/read-console.py Builds/NX/SD-0.1.0/11*.jpg
 ```
 
-本机的 SD-0.1.0、SD-0.2.0 目录是首次部署的本地留档，不随 Git 分发。第一版驾驶程序模块偏移 0xb7c0 已定位到 drive_frame。其他构建不要套用该地址。当前程序不提供远程断点或实时视频。
+本机的 SD-0.1.0、SD-0.2.0、SD-0.2.1 目录是各次部署的本地留档，不随 Git 分发。第一版驾驶程序模块偏移 0xb7c0 已定位到 drive_frame。其他构建不要套用该地址。当前程序不提供远程断点或实时视频。
 
 ## 回归与状态
 
-[Mac 离屏测试](tests/mac.sh) 使用相同的 C# 物理、C++ 绘制代码和 GLSL，经 CGL 生成帧。测试用固定 1/30 秒的模拟间隔，同步检查完整示范圈、两档分辨率、三视角、手动输入、暂停、复位和异常资源包。输出在 .work/nx/mac。固定步长的 30 FPS 标记只描述测试输入。首轮实测通过 M0/M1，驾驶版 0.2.0 已构建并回读校验。Mac 对照能完成一圈，Switch 的帧率、手感和音频需要分别取证。
+[Mac 离屏测试](tests/mac.sh) 使用相同的 C# 物理、C++ 绘制代码和 GLSL，经 CGL 生成帧。用固定 1/30 秒的模拟间隔检查完整示范圈、两档分辨率、三视角、手动输入、暂停、复位、标记导出和异常资源包。另测六组渲染节奏下的跟车稳定性。输出在 .work/nx/mac。固定步长的 30 FPS 标记只描述测试输入。M0/M1 已实测，驾驶版 0.2.0 收到 AI 和手动两段实机视频。0.2.1 已构建并回读校验，实机验证待补。

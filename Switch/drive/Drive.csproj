@@ -10,6 +10,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Drive.cs" />
+    <Compile Include="FrameSampler.cs" />
+    <Compile Include="../tests/MotionTest.cs" Condition="'$(NX)' != 'true'" />
+    <Compile Include="../../Assets/Scripts/View/ChaseResponse.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/**/*.cs" />
     <EmbeddedResource Include="../../Assets/Resources/Courses/TC.bytes" LogicalName="TC" />
     <EmbeddedResource Include="../../Assets/Resources/Courses/TCDrain.bytes" LogicalName="TCDrain" />

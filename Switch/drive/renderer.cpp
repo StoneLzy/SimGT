@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "trace.h"
 #include "shaders.h"
 #include <zstd.h>
 #include <vector>
@@ -181,7 +182,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     if (mode==0) {
         rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
         logo();
-        right("TSUKUBA CIRCUIT    /    JAPAN",1230,59,18,white);
+        right("TSUKUBA CIRCUIT    /    JAPAN      0.2.1",1230,59,18,white);
         rect(49,499,4,97,teal);
         text("NISSAN     /     2000     /     BNR34",70,521,18,teal,0,1);
         text("SKYLINE GT-R",66,593,86,white,1);
@@ -235,6 +236,12 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             text("-   RESUME         A   RESTART         B   GARAGE",411,390,23,teal);
             text("L   Handbrake      Right stick   Pedals      R   Camera",405,457,19,white);
             text("Up   Frame stats      Down   Resolution      +   Exit",413,492,19,white);
+            text("D-pad right   Mark trace while driving     +   Save & exit",396,527,19,ice);
+        }
+        if (trace::marks && !paused) {
+            rect(42,595,296,31,dark,5);
+            snprintf(s,sizeof s,"MARK %02d     %.1f s      +   SAVE LOG",trace::marks,trace::sinceMark());
+            text(s,56,616,16,teal);
         }
     }
     if (profile) {
@@ -413,10 +420,10 @@ bool lightMap() {
 
 int mode=0, camera=0;
 bool paused=false, profile=false, autoRotate=true;
-float orbit=-.78f, orbitPitch=.16f, zoom=7.05f, heading=0;
-float lastMode=-1;
+float orbit=-.78f, orbitPitch=.16f, zoom=7.05f;
+float frameDt=0;
 int64_t last=0;
-void render(const float *p,float dt) {
+void render(const float *p) {
     vec3 car(p[0],p[1],p[2]);
     vec3 f(sinf(p[3]),0,cosf(p[3])),right(f.z,0,-f.x),up(0,1,0);
     mat4 body(1.f);
@@ -424,10 +431,7 @@ void render(const float *p,float dt) {
     body[1]=vec4(normalize(up-f*p[4]-right*p[5]),0);
     body[0]=vec4(cross(vec3(body[1]),vec3(body[2])),0);
     body[3]=vec4(car,1);
-    if (mode!=lastMode) heading=p[3];
-    heading+=atan2f(sinf(p[3]-heading),cosf(p[3]-heading))*(1-expf(-dt*9.f));
-    lastMode=float(mode);
-    vec3 dir(sinf(heading),0,cosf(heading)),target;
+    vec3 target;
     float fov=48;
     if (!mode) {
         eye=car+(f*cosf(orbit)+right*sinf(orbit))*zoom*cosf(orbitPitch)+up*(.78f+zoom*sinf(orbitPitch));
@@ -438,8 +442,15 @@ void render(const float *p,float dt) {
         fov=65;
     } else {
         float speed=clamp(p[6]*.005f,0.f,1.f);
-        eye=car-dir*((camera?8.1f:6.3f)+speed*.45f)+up*(camera?3.38f:2.09f);
-        target=car+f*3.0f+up*(.78f+p[4]*4.0f);
+        // FrameSampler supplies the desktop boom lag (degrees), height and
+        // pitch (radians) at the same interpolation fraction as the body.
+        const float heading=p[3]-radians(p[31]);
+        const vec3 dir(sinf(heading),0,cosf(heading));
+        const vec3 forward=dir*cosf(p[33])+up*sinf(p[33]);
+        const vec3 vertical=up*cosf(p[33])-dir*sinf(p[33]);
+        const vec3 pivot(car.x,p[32],car.z);
+        eye=pivot-forward*((camera?8.1f:6.3f)+speed*.45f)+vertical*(camera?3.38f:2.09f);
+        target=pivot+forward*3.f+vertical*.78f+vec3(dir.z,0,-dir.x)*(.0075f*clamp(p[31],-16.f,16.f));
         fov=(camera?49.f:47.f)+speed*6.f;
     }
     mat4 projection=perspective(radians(fov),16.f/9.f,.16f,680.f);
@@ -527,6 +538,7 @@ bool initialize() {
     return true;
 }
 bool opened=false;
+bool saveOnExit=false;
 }
 
 extern "C" int drive_open(){
@@ -540,10 +552,11 @@ extern "C" int drive_open(){
     return 1;
 }
 
-extern "C" int drive_frame(float *p,float *axes) {
+extern "C" int drive_input(float *axes) {
     Input in;
-    if (!poll(in)) return -1;
-    int64_t now=drive_ns();
+    const int64_t now=trace::begin();
+    if (!poll(in)) {saveOnExit=in.exitRequested && trace::marks>0;return -1;}
+    trace::current.message=in.message;
     float dt=last?(now-last)*1e-9f:0;
     last=now;
 #ifndef __SWITCH__
@@ -556,8 +569,8 @@ extern "C" int drive_frame(float *p,float *axes) {
         if (!renderTarget()) {fail("Resolution switch failed");return -1;}
         stats={};
     }
-    if (in.color) paintIndex=(paintIndex+1)%4;
     if (!mode) {
+        if (in.color) paintIndex=(paintIndex+1)%4;
         if (in.spin) autoRotate=!autoRotate;
         if (fabsf(in.steer)+fabsf(in.x)+fabsf(in.y)>.10f) autoRotate=false;
         orbit+=dt*(autoRotate?.18f:1.8f*(in.steer+in.x));
@@ -565,6 +578,7 @@ extern "C" int drive_frame(float *p,float *axes) {
         zoom=clamp(zoom+dt*(in.brake-in.gas)*3,4.7f,9.f);
         if (in.start || in.demo) {mode=in.demo?2:1;action=mode+1;camera=0;stats={};}
     } else {
+        if (in.mark && !paused) trace::mark();
         if (in.camera) camera=(camera+1)%3;
         if (in.pause) {paused=!paused;dt=0;}
         if (in.back) {mode=0;paused=false;action=2;autoRotate=true;orbit=-.78f;}
@@ -572,18 +586,36 @@ extern "C" int drive_frame(float *p,float *axes) {
         else if (!paused) action=in.reset?4:1;
     }
     // Reset before displaying the new mode, without integrating menu time.
-    if (action>=2 && action<=3) {last=0;stats={};axes[0]=axes[1]=axes[2]=axes[3]=axes[4]=0;return action;}
-    if (dt>0 && !paused) stats.tick(dt,p[28]);
-    render(p,std::min(dt,.12f));
-    advanceSound(mode && !paused?p[7]:0,p[9],p[6],p[27]);
-    present();
+    if (action==2 || action==3) {last=0;stats={};dt=0;}
+    frameDt=dt;
     axes[0]=dt;axes[1]=in.steer;axes[2]=in.gas;axes[3]=in.brake;axes[4]=in.handbrake?1:0;
+    trace::current.input=trace::micros(drive_ns()-now);
     return action;
+}
+
+extern "C" void drive_frame(float *p) {
+    auto &r=trace::current;
+    r.mode=paused?-mode:mode; r.view=camera; r.height=height; r.gc=int(p[34]);
+    r.steps=int(p[29]); r.sim=int(p[28]*1000); r.lap=int(p[11]*1000); r.meters=int(p[26]*10);
+    int64_t before=drive_ns();
+    if (frameDt>0 && !paused) stats.tick(frameDt,p[28]);
+    render(p);
+    const int64_t drawn=drive_ns();
+    r.draw=trace::micros(drawn-before); r.calls=batches; r.tris=triangles;
+    advanceSound(mode && !paused?p[7]:0,p[9],p[6],p[27]);
+    const int64_t mixed=drive_ns();
+    r.audio=trace::micros(mixed-drawn);
+    present();
+    r.swap=trace::micros(drive_ns()-mixed);
 }
 
 extern "C" void drive_close(int error){
     stopSound();
     if (opened) {
+        if (saveOnExit && !error) {
+            hud::loading(1.f,"SAVING FRAME LOG");
+            if (!trace::save()) fail("Frame log could not be saved. Check SD card free space.");
+        }
         shutdownDisplay();
         if (error) snprintf(failure,sizeof failure,"Simulation error %08X",(unsigned)error);
         if (failure[0]) reportFailure(failure);

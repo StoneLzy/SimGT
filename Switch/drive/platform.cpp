@@ -57,8 +57,13 @@ static float axis(int v) {
     return copysignf(fminf(1.f,fmaxf(0.f,(fabsf(float(v))-3300.f)/29467.f)),float(v));
 }
 bool poll(Input &s) {
-    if (!beforeStart()) return false;
+    // Follow appletMainLoop exactly, retaining any notification ID in the
+    // trace. Never intercept or remap the system Capture button.
+    if (R_SUCCEEDED(appletGetMessage(&s.message)) && !appletProcessMessage(s.message)) return false;
+    padUpdate(&pad);
     const u64 d=padGetButtonsDown(&pad), h=padGetButtons(&pad);
+    if (d&HidNpadButton_Plus) {s.exitRequested=true;return false;}
+    s.mark=d&HidNpadButton_Right;
     s.start=d&HidNpadButton_A; s.demo=d&HidNpadButton_Y; s.back=d&HidNpadButton_B;
     s.reset=d&HidNpadButton_X; s.camera=d&HidNpadButton_R; s.pause=d&HidNpadButton_Minus;
     s.stats=d&HidNpadButton_Up; s.quality=d&HidNpadButton_Down; s.spin=d&HidNpadButton_StickR;
@@ -148,6 +153,10 @@ bool poll(Input &s) {
     s.quality=frame==120 || frame==430;
     if (frame==2) s.color=true;
     int limit=getenv("NX_FRAMES")?atoi(getenv("NX_FRAMES")):180;
+    if (getenv("NX_TRACE_TEST")) {
+        s.mark=frame==480 || frame==1140;
+        s.exitRequested=frame>limit;
+    }
     return frame<=limit;
 }
 #endif

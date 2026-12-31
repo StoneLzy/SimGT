@@ -1,5 +1,6 @@
 """Run the real C# / OpenGL bridge offscreen. No emulator, no external device."""
 from pathlib import Path
+import csv
 import os
 import subprocess
 import sys
@@ -50,6 +51,23 @@ with tempfile.TemporaryDirectory(dir=directory) as folder:
     assert rows[341][1:3] == (0, 0), "restart"
     assert rows[361][0] == 0 and rows[370][0] == 3, "garage and demo"
     print("Manual input, pause, recovery, restart, garage and demo passed.")
+    assert not (test/"traces").exists()
+    run(test, NX_FRAMES="1500", NX_TRACE_TEST="1")
+    file, = (test/"traces").glob("*.csv")
+    with file.open() as f:
+        trace = [{k:int(v) for k,v in row.items()} for row in csv.DictReader(f)]
+    assert len(trace) == 1500 and [r["mark"] for r in trace if r["mark"]] == [1,2]
+    assert all(b["frame"] == a["frame"]+1 and abs(b["start_us"]-a["start_us"]-a["frame_us"]) <= 1
+               for a,b in zip(trace,trace[1:]))
+    for r in trace:
+        assert 0 <= sum(r[k+"_us"] for k in ("input","sim","draw","audio","swap")) <= r["frame_us"]+2
+    assert {r["height"] for r in trace} == {540,720}
+    assert {r["view"] for r in trace} == {0,1,2}
+    assert all(r["mode"] == 2 and r["steps"] == 8 and r["draws"]>0 for r in trace if r["mark"])
+    analyze = Path(__file__).resolve().parents[1]/"tools/trace.py"
+    summary = subprocess.check_output([sys.executable, str(analyze), str(file)], text=True)
+    assert "MARK 01" in summary and "MARK 02" in summary and summary.count("Peak +")==2
+    print("Trace opt-in, markers, frame ordering, stage timings and export passed.")
     target.unlink()
     with pack.open("rb") as f:
         block = bytearray(f.read(65536))

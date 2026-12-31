@@ -23,9 +23,11 @@ if not (info.get("MountPoint") == str(sd) and info.get("FilesystemType") == "msd
 subprocess.run([sys.executable, str(root/"Switch/tools/check.py"), args.target], check=True)
 name = "SimGT-NX-" + args.target
 src = root / "Builds/NX" / (name + ".nro")
+if args.target == "Drive":
+    name += "-021"
 folder = sd / "switch" / name
 temp = folder / (name + ".partial")
-final = folder / src.name
+final = folder / (name + ".nro")
 expected = hashlib.sha256(src.read_bytes()).digest()
 folder.mkdir(exist_ok=False)
 with src.open("rb") as source, temp.open("xb") as dest:

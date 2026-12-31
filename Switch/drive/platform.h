@@ -17,6 +17,8 @@
 #endif
 
 struct Input {
+    bool mark=false, exitRequested=false;
+    uint32_t message=0;
     bool start=false, demo=false, back=false, reset=false, camera=false, pause=false;
     bool stats=false, quality=false, spin=false, handbrake=false, color=false;
     float steer=0, gas=0, brake=0, x=0, y=0;

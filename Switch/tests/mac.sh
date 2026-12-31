@@ -14,7 +14,8 @@ if [[ ! -f "$dir/include/glm/glm.hpp" ]]; then
 fi
 "$py" Switch/tools/pack.py "$dir/tsukuba.pack"
 dotnet build Switch/drive/Drive.csproj -c Release -p:NX=false -o "$dir"
+NX_MOTION_TEST=1 dotnet "$dir/SimGTNX.dll"
 clang++ -std=c++17 -O2 -dynamiclib -Wall -I"$dir/include" -I/opt/homebrew/include -L/opt/homebrew/lib \
     -lzstd -framework OpenGL -framework CoreFoundation -framework CoreGraphics -framework ImageIO \
-    Switch/drive/{renderer,platform,audio}.cpp -o "$dir/libsimdrive.dylib"
+    Switch/drive/{renderer,platform,audio,trace}.cpp -o "$dir/libsimdrive.dylib"
 "$py" Switch/tests/smoke.py "$dir"
