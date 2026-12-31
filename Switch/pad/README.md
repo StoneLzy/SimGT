@@ -21,7 +21,7 @@ caffeinate -i "$py" Switch/pad/cycle.py "$ip" --from-standby --test fleet race q
 "$py" Switch/pad/client.py "$ip" stop
 ```
 
-开发包需要保留 `switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro`。资源变动、基础包丢失或移动后，去掉 `NX_REUSE_060=1` 发普通自带资源的版本。两种部署使用不同目录。Dev 入口在名称末尾标出 Dev。`tour` 校验逐站切换，`enduro` 校验四圈八车的进站及完整排名，两者包含阻塞截图。`cup` 使用临时目录完成俱乐部杯首站并读取赛季积分、奖金和车手经验。
+开发包需要保留 `switch/SimGT-NX-Drive-060/SimGT-NX-Drive-060.nro`。资源变动、基础包丢失或移动后，去掉 `NX_REUSE_060=1` 发普通自带资源的版本。两种部署使用不同目录。Dev 入口在名称末尾标出 Dev。`tour` 校验逐站切换，`enduro` 校验四圈八车的进站及完整排名，两者包含阻塞截图。`cup` 使用临时目录完成俱乐部杯首站并读取赛季积分、奖金和车手经验。`career` 核对指挥生涯首站和第二站解锁，同样隔离玩家存档。
 
 `climate` 连续检查十组气象样本并取图。`wet` 和 `race` 分别在暴雨夜间和晴天正午独立计时，不在途中截图。
 
