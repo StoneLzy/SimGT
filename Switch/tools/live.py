@@ -386,9 +386,6 @@ def read_stream(stream,folder,test,*,roadgrain_shots=8):
 
 
 def run(address, test, rebuild=False, timeout=540):
-    if test=="m5":
-        (folder/"report.txt").write_text("Isolated profile, Unicode fixture, driver gear, catalogue and tuner cancellation/delivery, workshop draft save and fresh DriverBook reload. 12 blocking images, untimed. System keyboard interactive operation is not tested.\n")
-        return folder
     if test=="mastery":timeout=max(timeout,900)
     if rebuild:
         subprocess.run([str(ROOT/"Switch/build.sh"),"Drive-fast" if rebuild=="fast" else "Drive"],check=True,cwd=ROOT)
@@ -424,6 +421,9 @@ def run(address, test, rebuild=False, timeout=540):
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
+    if test=="m5":
+        (folder/"report.txt").write_text("Isolated profile, Unicode fixture, driver gear, catalogue and tuner cancellation/delivery, workshop draft save and fresh DriverBook reload. 12 blocking images, untimed. System keyboard interactive operation is not tested.\n")
+        return folder
     if test=="mastery":
         (folder/"report.txt").write_text("Isolated fixture earned physically on Mac through lesson 99. Replay of wet gated MA08 and first MS10 full lap, medals, both certificate cars, cold reload; no player records.\n")
         return folder
