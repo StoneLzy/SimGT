@@ -24,7 +24,7 @@ subprocess.run([sys.executable, str(root/"Switch/tools/check.py"), args.target],
 name = "SimGT-NX-" + args.target
 src = root / "Builds/NX" / (name + ".nro")
 if args.target == "Drive":
-    name += "-021"
+    name += "-022"
 folder = sd / "switch" / name
 temp = folder / (name + ".partial")
 final = folder / (name + ".nro")

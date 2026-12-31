@@ -1,0 +1,197 @@
+#include "lab.h"
+#include <algorithm>
+#include <cerrno>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#ifdef __SWITCH__
+#include <switch/runtime/nxlink.h>
+extern "C" {
+extern int __system_argc;
+extern char **__system_argv;
+}
+#endif
+
+void Bench::process(const trace::Frame &f) {
+    if (!active() || f.pass!=pass || f.mode!=2 || f.lap<=0) return;
+    auto &s=samples[pass-1];
+    ++s.frames;
+    s.total+=f.elapsed;
+    s.peak=std::max(s.peak,f.elapsed);
+}
+
+void Bench::sample(const float *p) {
+    if (!active()) return;
+    auto &f=trace::current;
+    f.scenario=test;
+    f.pass=pass;
+    if (f.lap>=(capturePair()?53300:24000) && !marked) {
+        marked=true;
+        trace::mark();
+        if (capturePair() && pass==passes()) {
+            // The dedicated save test is the only path that requests a clip.
+#ifdef __SWITCH__
+            const int64_t start=drive_ns();
+            f.movie=int(appletRequestFlushGamePlayingMovieForDebug());
+            f.movieUs=trace::micros(drive_ns()-start);
+#else
+            f.movie=-2; // Mac has no Switch album. Never report a simulated save.
+#endif
+            captureResult=f.movie;
+        }
+    }
+    advance=p[13]>=1;
+}
+
+namespace live {
+namespace {
+int fd=-1;
+bool closing=false;
+#ifdef __SWITCH__
+bool initialized=false;
+#endif
+constexpr int w=320,h=180;
+constexpr size_t bytes=size_t(w)*h*4;
+char pending[bytes+65536];
+size_t head,tail;
+int64_t nextSend,nextPicture;
+GLuint target,color;
+
+void disconnect() {
+    if (fd>=0) close(fd);
+    fd=-1;head=tail=0;
+}
+bool append(const char *data,size_t length) {
+    if (fd<0) return false;
+    if (tail+length>sizeof pending && head) {
+        memmove(pending,pending+head,tail-head);
+        tail-=head;head=0;
+    }
+    if (tail+length>sizeof pending) {disconnect();return false;}
+    memcpy(pending+tail,data,length);
+    tail+=length;
+    return true;
+}
+void pump() {
+    if (fd<0 || head==tail) return;
+    // One non-blocking attempt. Recording, rendering and AI never wait for
+    // the Mac to read a packet. A slow reader falls back to the SD trace.
+    ssize_t n=send(fd,pending+head,tail-head,0);
+    if (n<0 && (errno==EWOULDBLOCK || errno==EAGAIN || errno==EINTR)) return;
+    if (n<=0) {disconnect();return;}
+    head+=size_t(n);
+    if (head==tail) {
+        head=tail=0;
+        nextSend=drive_ns()+200000000;
+        if (closing) disconnect();
+    }
+}
+int plan(const char *arg) {
+    if (arg && !strcmp(arg,"sg-laps")) return Laps;
+    if (arg && !strcmp(arg,"sg-save")) return Capture;
+    if (arg && !strcmp(arg,"sg-preview")) return Preview;
+    if (arg && !strcmp(arg,"sg-suite")) return Suite;
+    return Off;
+}
+}
+
+int openSession() {
+    int test=Off;
+#ifdef __SWITCH__
+    const uint32_t ip=ntohl(__nxlink_host.s_addr);
+    if (ip>>24!=10 && ip>>20!=0xac1 && ip>>16!=0xc0a8) return Off;
+    for (int i=1;i<__system_argc && !test;i++) test=plan(__system_argv[i]);
+    if (!test) return Off;
+    if (R_FAILED(socketInitializeDefault())) return test;
+    initialized=true;
+    // libnx connects back to the nxlink -s process that loaded this NRO.
+    // Use its socket without redirecting Mono's own stdout or stderr.
+    fd=nxlinkConnectToHost(false,false);
+#else
+    test=plan(getenv("NX_LAB"));
+    const char *number=getenv("NX_LAB_FD");
+    if (!test || !number || atoi(number)<3) return test;
+    fd=atoi(number); // inherited socketpair for host-only regression
+#endif
+    if (fd<0) return test;
+#ifdef SO_NOSIGPIPE
+    int one=1;
+    setsockopt(fd,SOL_SOCKET,SO_NOSIGPIPE,&one,sizeof one);
+#endif
+    int flags=fcntl(fd,F_GETFL,0);
+    if (flags<0 || fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0) {disconnect();return test;}
+    char hello[64];
+    int n=snprintf(hello,sizeof hello,"SimGT-NX/022 %d\n",test);
+    append(hello,size_t(n));append(trace::header,strlen(trace::header));pump();
+    return test;
+}
+
+bool connected() {return fd>=0 && !closing;}
+
+void record(unsigned seq,const trace::Frame &r) {
+    if (!connected()) return;
+    char line[448];
+    int n=trace::format(line,sizeof line,seq,r);
+    if (n<1 || size_t(n)>=sizeof line) { disconnect();return; }
+    append(line,size_t(n));
+    if (r.mark || trace::current.start>=nextSend || tail-head>=8192) pump();
+}
+
+void preview(GLint output) {
+    // Explicit preview run only. Never perform readback during measurements.
+    if (!connected() || trace::current.start<nextPicture || tail-head>4096) return;
+    nextPicture=trace::current.start+250000000;
+    if (!target) {
+        glGenFramebuffers(1,&target);
+        glGenRenderbuffers(1,&color);
+        glBindRenderbuffer(GL_RENDERBUFFER,color);
+        glRenderbufferStorage(GL_RENDERBUFFER,GL_RGBA8,w,h);
+        glBindFramebuffer(GL_FRAMEBUFFER,target);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,color);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) {
+            glBindFramebuffer(GL_FRAMEBUFFER,output);
+            nextPicture=INT64_MAX;
+            return;
+        }
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,output);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,target);
+    glBlitFramebuffer(0,0,1280,720,0,h,w,0,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,target);
+    char tag[64];
+    int n=snprintf(tag,sizeof tag,"@pic %d\n",trace::current.clockMs);
+    if (tail+size_t(n)+bytes>sizeof pending) {glBindFramebuffer(GL_FRAMEBUFFER,output);return;}
+    glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pending+tail+n);
+    glBindFramebuffer(GL_FRAMEBUFFER,output);
+    if (glGetError()!=GL_NO_ERROR) {nextPicture=INT64_MAX;return;}
+    memcpy(pending+tail,tag,size_t(n));
+    tail+=size_t(n)+bytes;
+    pump();
+}
+
+void finish(bool complete) {
+    if (!connected()) return;
+    const char *msg=complete?"@end ok\n":"@end stopped\n";
+    append(msg,strlen(msg));
+    closing=true;
+    pump();
+}
+void service() {if (closing) pump();}
+void closeSession() {
+    finish(false);
+    // Flush pending bytes only on exit, with a finite deadline.
+    for (int i=0;i<12 && fd>=0 && tail>head;++i) {
+        pollfd p{fd,POLLOUT,0};
+        if (::poll(&p,1,20)>0) pump();
+    }
+    disconnect();
+    if (target) glDeleteFramebuffers(1,&target);
+    if (color) glDeleteRenderbuffers(1,&color);
+#ifdef __SWITCH__
+    if (initialized) socketExit();
+#endif
+}
+}

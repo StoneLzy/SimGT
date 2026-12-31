@@ -44,6 +44,7 @@ def check_managed(romfs, mid):
     required = ["SimGT_Session_StepOnce", "SimGT_Vehicle_Tick", "mono_aot_module_SimGTNX_info"]
     if mid == "Drive":
         required.extend(["Drive_Main", "drive_open", "drive_input", "drive_frame", "drive_close", "drive_ns",
+                         "nxlinkConnectToHost", "appletRequestFlushGamePlayingMovieForDebug",
                          "FrameSampler_Capture", "FrameSampler_Sample", "ChaseResponse_Offset",
                          "glad_glDrawElementsBaseVertex", "ZSTD_decompressDCtx"])
         check(files["tsukuba.pack"].startswith(b"NXTC"), "missing circuit")
@@ -73,8 +74,8 @@ def verify(mid):
     check(icon.startswith(b"\xff\xd8") and icon == (out / "icon.jpg").read_bytes(), "icon")
     nacp = region(nro, end + no, nl)
     title = nacp[:512].split(b"\0")[0].decode()
-    expected = "SimGT NX - Tsukuba 0.2.1" if mid == "Drive" else "SimGT NX " + mid
-    version = b"0.2.1" if mid == "Drive" else b"0.1.1"
+    expected = "SimGT NX - Tsukuba 0.2.2" if mid == "Drive" else "SimGT NX " + mid
+    version = b"0.2.2" if mid == "Drive" else b"0.1.1"
     check(title.startswith(expected) and nacp[0x3060:0x3066] == version + bytes(1), "metadata")
     if mid in ("M1","Drive"):
         check_managed(region(nro, end + ro, rl), mid)

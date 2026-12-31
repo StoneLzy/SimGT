@@ -6,7 +6,11 @@ struct Frame {
     int64_t start;
     int elapsed, cpu, input, sim, draw, audio, swap, steps;
     int mode, view, height, lap, meters, calls, tris, mark, message, gc, usedKiB;
+    int scenario, pass, dock, movie, movieUs, tailX, clockMs, streamUs;
 };
+extern const char header[];
+const Frame *previous(unsigned &sequence);
+int format(char *out,size_t bytes,unsigned sequence,const Frame &r);
 extern Frame current;
 extern int marks;
 int64_t begin();

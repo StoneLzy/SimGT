@@ -1,5 +1,5 @@
 #include "platform.h"
-#include "trace.h"
+#include "lab.h"
 #include "shaders.h"
 #include <zstd.h>
 #include <vector>
@@ -15,6 +15,8 @@ using namespace glm;
 using std::vector;
 
 namespace {
+Bench bench;
+int savedMarks=0;
 
 GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene, depthBuffer;
 GLuint skyProgram, worldProgram, carProgram, depthProgram, resolveProgram, hudProgram;
@@ -182,7 +184,9 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     if (mode==0) {
         rect(0,23,213,55,vec4(.01,.023,.049,.59),17);
         logo();
-        right("TSUKUBA CIRCUIT    /    JAPAN      0.2.1",1230,59,18,white);
+        right("TSUKUBA CIRCUIT    /    JAPAN      0.2.2",1230,59,18,white);
+        rect(699,590,528,32,dark,7);
+        text("X   AUTO 540 / 720       L + X   TEST VIDEO SAVE",719,612,18,teal,0,.6f);
         rect(49,499,4,97,teal);
         text("NISSAN     /     2000     /     BNR34",70,521,18,teal,0,1);
         text("SKYLINE GT-R",66,593,86,white,1);
@@ -230,7 +234,21 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             text(mode==2?"B  RETURN       R  CAMERA       -  PAUSE":"ZR  GAS       ZL  BRAKE       X  RECOVER       R  CAMERA",
                 357,663,17,white);
         }
-        if (paused) {
+        if (bench.done) {
+            rect(0,0,1280,720,vec4(.01,.03,.06,.67));
+            rect(299,148,682,432,dark);
+            text("TEST COMPLETE",337,218,55,white,1);
+            for (int i=0;i<bench.passes();++i) {
+                const auto &q=bench.samples[i];
+                const char *stage=bench.label(i+1);
+                snprintf(s,sizeof s,"%s     %.1f FPS     MAX %.1f ms     %d FRAMES",stage,q.fps(),q.peak*.001,q.frames);
+                text(s,339,265+i*36,21,ice);
+            }
+            if (bench.capturePair())
+                text(bench.captureResult==0?"Clip requested. Check the Album to verify.":"Clip request unavailable. See log.",339,423,20,white);
+            text(bench.saved?"Frame log saved":"Log failed. Press + to retry.",339,468,21,teal);
+            text("B    GARAGE                         +    EXIT",339,537,23,white);
+        } else if (paused) {
             rect(0,0,1280,720,vec4(.01,.03,.06,.67));
             text("PAUSED",488,311,98,white,1);
             text("-   RESUME         A   RESTART         B   GARAGE",411,390,23,teal);
@@ -238,13 +256,22 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
             text("Up   Frame stats      Down   Resolution      +   Exit",413,492,19,white);
             text("D-pad right   Mark trace while driving     +   Save & exit",396,527,19,ice);
         }
-        if (trace::marks && !paused) {
+        if (bench.active()) {
+            rect(385,34,499,47,dark,9);
+            const char *stage=bench.capturePair() || bench.test==live::Preview?bench.label(bench.pass):"RESOLUTION";
+            snprintf(s,sizeof s,"%d / %d    %s    %dp    %s",bench.pass,bench.passes(),stage,height,live::connected()?"LIVE":"LOCAL");
+            text(s,408,65,21,teal);
+            if (bench.captureResult!=-1) {
+                rect(414,86,445,35,dark,6);
+                text(bench.captureResult==0?"SAVE REQUEST SENT":"UNAVAILABLE   /   HOLD CAPTURE NOW",434,110,18,white);
+            }
+        } else if (trace::marks>savedMarks && !paused) {
             rect(42,595,296,31,dark,5);
             snprintf(s,sizeof s,"MARK %02d     %.1f s      +   SAVE LOG",trace::marks,trace::sinceMark());
             text(s,56,616,16,teal);
         }
     }
-    if (profile) {
+    if (profile && !bench.done) {
         rect(38,187,318,154,dark);rect(38,187,4,154,teal);
         snprintf(s,sizeof s,"%d x %d    /    %.1f FPS",width,height,stats.fps);
         text(s,54,215,21,teal);
@@ -456,6 +483,14 @@ void render(const float *p) {
     mat4 projection=perspective(radians(fov),16.f/9.f,.16f,680.f);
     projection[0][0]*=-1; // SimGT uses +Z forward, +X right.
     mat4 vp=projection*lookAt(eye,target,up);
+    if (mode && camera!=2) {
+        // R34 Tour outer lamp centres, projected into the 1280x720 output.
+        // This measures camera motion without an expensive framebuffer read.
+        const mat4 mvp=vp*body;
+        const vec4 l=mvp*vec4(-.60f,.853f,-2.195f,1),r=mvp*vec4(.60f,.853f,-2.195f,1);
+        if (l.w>.1f && r.w>.1f)
+            trace::current.tailX=int(640000.f*(1.f+.5f*(l.x/l.w+r.x/r.w))+.5f);
+    }
     glBindFramebuffer(GL_FRAMEBUFFER,framebuffer);glViewport(0,0,width,height);
     glClear(GL_DEPTH_BUFFER_BIT);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,skies);
@@ -549,19 +584,65 @@ extern "C" int drive_open(){
         return 0;
     }
     opened=true;
+    bench.requested=live::openSession();
     return 1;
 }
 
 extern "C" int drive_input(float *axes) {
     Input in;
     const int64_t now=trace::begin();
-    if (!poll(in)) {saveOnExit=in.exitRequested && trace::marks>0;return -1;}
+    unsigned seq;
+    if (const auto *previous=trace::previous(seq)) {
+        bench.process(*previous);
+        live::record(seq,*previous);
+    }
+    live::service();
+    trace::current.streamUs=trace::micros(drive_ns()-now);
+    if (!poll(in)) {saveOnExit=in.exitRequested && trace::marks>savedMarks;return -1;}
     trace::current.message=in.message;
     float dt=last?(now-last)*1e-9f:0;
     last=now;
 #ifndef __SWITCH__
     dt=1.f/30;
 #endif
+    if (!mode && in.reset && !bench.requested)
+        bench.requested=in.handbrake?live::Capture:live::Laps;
+    if (bench.requested) {
+        bench.test=bench.requested;
+        bench.requested=0;
+        bench.resolution=height;
+        bench.advance=true;
+    }
+    if (bench.test && in.back) {
+        live::finish(false);
+        bench={};
+        paused=false;
+    }
+    if (bench.advance) {
+        bench.advance=false;
+        if (bench.pass==bench.passes()) {
+            bench.done=true;
+            live::finish(true);
+            hud::loading(1.f,"SAVING TEST LOG");
+            bench.saved=bench.marked && trace::save();
+            if (bench.saved) savedMarks=trace::marks;
+            paused=true;
+        } else {
+            ++bench.pass;
+            bench.marked=false;
+            const int target=bench.targetHeight();
+            if (height!=target) {
+                height=target;width=height*16/9;
+                if (!renderTarget()) {fail("Test resolution switch failed");return -1;}
+            }
+            mode=2;camera=0;paused=false;profile=true;paintIndex=0;
+            frameDt=0;last=0;stats={};
+            for (int i=0;i<5;i++) axes[i]=0;
+            trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;
+            return 3;
+        }
+    }
+    if (bench.test) in={};
     int action=0;
     if (in.stats) profile=!profile;
     if (in.quality) {
@@ -589,7 +670,7 @@ extern "C" int drive_input(float *axes) {
     if (action==2 || action==3) {last=0;stats={};dt=0;}
     frameDt=dt;
     axes[0]=dt;axes[1]=in.steer;axes[2]=in.gas;axes[3]=in.brake;axes[4]=in.handbrake?1:0;
-    trace::current.input=trace::micros(drive_ns()-now);
+    trace::current.input=trace::micros(drive_ns()-now)-trace::current.streamUs;
     return action;
 }
 
@@ -597,6 +678,8 @@ extern "C" void drive_frame(float *p) {
     auto &r=trace::current;
     r.mode=paused?-mode:mode; r.view=camera; r.height=height; r.gc=int(p[34]);
     r.steps=int(p[29]); r.sim=int(p[28]*1000); r.lap=int(p[11]*1000); r.meters=int(p[26]*10);
+    r.clockMs=int(p[30]*1000);
+    bench.sample(p);
     int64_t before=drive_ns();
     if (frameDt>0 && !paused) stats.tick(frameDt,p[28]);
     render(p);
@@ -605,13 +688,17 @@ extern "C" void drive_frame(float *p) {
     advanceSound(mode && !paused?p[7]:0,p[9],p[6],p[27]);
     const int64_t mixed=drive_ns();
     r.audio=trace::micros(mixed-drawn);
+    if (bench.active() && bench.test==live::Preview) live::preview(output);
+    int64_t ready=drive_ns();
+    r.streamUs+=trace::micros(ready-mixed);
     present();
-    r.swap=trace::micros(drive_ns()-mixed);
+    r.swap=trace::micros(drive_ns()-ready);
 }
 
 extern "C" void drive_close(int error){
     stopSound();
     if (opened) {
+        live::closeSession();
         if (saveOnExit && !error) {
             hud::loading(1.f,"SAVING FRAME LOG");
             if (!trace::save()) fail("Frame log could not be saved. Check SD card free space.");

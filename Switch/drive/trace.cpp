@@ -12,10 +12,10 @@
 
 namespace trace {
 // Store the last few minutes in RAM. Never open a file during the drive.
-// Export is opt-in, on a normal + exit after at least one manual marker.
-constexpr unsigned capacity=16384;
+// Export after an explicit benchmark or on + exit after a manual marker.
+constexpr unsigned capacity=24576;
 static Frame ring[capacity];
-static_assert(sizeof(ring)<=1536*1024);
+static_assert(sizeof(ring)<=3072*1024);
 static unsigned count;
 static int64_t lastCPU=-1, lastMark;
 static int usedKiB=-1;
@@ -43,7 +43,11 @@ int64_t begin() {
     lastCPU=cpu;
     current={};
     current.start=now;
+    current.movie=-1;
+    current.tailX=-1;
+    current.dock=-1;
 #ifdef __SWITCH__
+    current.dock=appletGetOperationMode()==AppletOperationMode_Console;
     static int64_t memoryNext;
     if (now>=memoryNext) {
         u64 bytes=0;
@@ -55,11 +59,26 @@ int64_t begin() {
     return now;
 }
 
+const Frame *previous(unsigned &sequence) {
+    if (!count) return nullptr;
+    sequence=count-1;
+    return &ring[sequence%capacity];
+}
+
 void mark() {
     current.mark=++marks;
     lastMark=current.start;
 }
 float sinceMark() {return (current.start-lastMark)*1e-9f;}
+
+const char header[]="frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us\n";
+
+int format(char *out,size_t bytes,unsigned i,const Frame &r) {
+    return snprintf(out,bytes,"%u,%lld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+        i,(long long)(r.start/1000),r.elapsed,r.cpu,r.input,r.sim,r.draw,r.audio,r.swap,r.steps,
+        r.mode,r.view,r.height,r.lap,r.meters,r.calls,r.tris,r.mark,r.message,r.gc,r.usedKiB,
+        r.scenario,r.pass,r.dock,r.movie,r.movieUs,r.tailX,r.clockMs,r.streamUs);
+}
 
 bool save() {
     if (!marks || !count) return true;
@@ -70,20 +89,19 @@ bool save() {
 #endif
     if (mkdir(folder,0755)<0 && errno!=EEXIST) return false;
     char path[160];
-    snprintf(path,sizeof path,"%s/nx021-%lld.csv",folder,(long long)(drive_ns()/1000));
+    snprintf(path,sizeof path,"%s/nx022-%lld.csv",folder,(long long)(drive_ns()/1000));
     int fd=open(path,O_WRONLY|O_CREAT|O_EXCL,0644);
     if (fd<0) return false;
     FILE *out=fdopen(fd,"w");
     if (!out) {close(fd);return false;}
     static char buffer[65536];
     setvbuf(out,buffer,_IOFBF,sizeof buffer);
-    bool ok=fputs("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib\n",out)>=0;
+    bool ok=fputs(header,out)>=0;
     const unsigned first=count>capacity?count-capacity:0;
     for (unsigned i=first;i<count && ok;i++) {
-        const auto &r=ring[i%capacity];
-        ok=fprintf(out,"%u,%lld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
-            i,(long long)(r.start/1000),r.elapsed,r.cpu,r.input,r.sim,r.draw,r.audio,r.swap,r.steps,
-            r.mode,r.view,r.height,r.lap,r.meters,r.calls,r.tris,r.mark,r.message,r.gc,r.usedKiB)>0;
+        char line[448];
+        int n=format(line,sizeof line,i,ring[i%capacity]);
+        ok=n>0 && size_t(n)<sizeof line && fwrite(line,1,n,out)==size_t(n);
     }
     if (fflush(out) || ferror(out) || fsync(fd)) ok=false;
     if (fclose(out)) ok=false;

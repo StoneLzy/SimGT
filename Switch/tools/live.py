@@ -1,0 +1,170 @@
+"""Deploy a SimGT NX test with devkitPro nxlink and consume its return stream."""
+import argparse
+from datetime import datetime
+import hashlib
+import ipaddress
+import math
+import os
+from pathlib import Path
+import signal
+import struct
+import subprocess
+import sys
+import zlib
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT/"Builds/NX"
+NX = Path(os.environ.get("NX_DEV_ROOT",ROOT.parent/"Switch_Games_Devs"))/".local/bin/nxlink"
+TESTS = {"laps":1, "save":2, "preview":3, "suite":4}
+FIELDS = ("frame,start_us,frame_us,thread_us,input_us,sim_us,draw_us,audio_us,swap_us,steps,"
+          "mode,view,height,lap_ms,station_dm,draws,tris,mark,applet,gc0,used_kib,scenario,pass,"
+          "docked,capture_rc,capture_us,tail_mpx,simulation_ms,stream_us")
+PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+
+
+def private(text):
+    try:
+        address=ipaddress.IPv4Address(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+    if not any(address in block for block in PRIVATE):
+        raise argparse.ArgumentTypeError("Use the Switch's private LAN IPv4 address.")
+    return str(address)
+
+
+def write_picture(data, folder):
+    # The game already blitted top-down RGBA8. Store without scaling or filtering.
+    width,height=320,180
+    if len(data)!=width*height*4:
+        raise ValueError("Incomplete preview")
+    def chunk(name, body):
+        return struct.pack(">I",len(body))+name+body+struct.pack(">I",zlib.crc32(name+body))
+    header=struct.pack(">IIBBBBB",width,height,8,6,0,0,0)
+    rows=b"".join(b"\x00"+data[i:i+4*width] for i in range(0,len(data),4*width))
+    png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",header)+chunk(b"IDAT",zlib.compress(rows,1))+chunk(b"IEND",b"")
+    temp=folder/".frame.tmp"
+    temp.write_bytes(png)
+    temp.replace(folder/"latest.png")
+
+
+def summary(rows):
+    times=sorted(r['frame_us'] for r in rows)
+    if not times or not sum(times): return "no frames"
+    return (f"{len(times)*1e6/sum(times):5.1f} FPS   "
+            f"p99 {times[math.ceil(len(times)*.99)-1]/1000:6.2f} ms   max {max(times)/1000:6.2f} ms")
+
+
+def read_stream(stream,folder,test):
+    path=folder/"frames.csv"
+    header=f"SimGT-NX/022 {TESTS[test]}".encode()
+    for _ in range(64):
+        line=stream.readline(1024)
+        if not line:
+            raise ValueError("No test stream from the NRO")
+        if line.strip()==header: break
+        print(line.decode(errors="replace").strip(),flush=True)
+    else:
+        raise ValueError("Wrong nxlink return stream")
+    if stream.readline(1024).strip()!=FIELDS.encode(): raise ValueError("Unexpected trace schema")
+    state=[]
+    pictures=0
+    last=None
+    count=0
+    start=0
+    complete=False
+    marks=[]
+    keys=FIELDS.split(",")
+    with path.open("x",encoding="ascii") as out:
+        out.write(FIELDS+"\n")
+        while True:
+            raw=stream.readline(512)
+            if not raw: break
+            if raw.startswith(b"@end "):
+                complete=raw==b"@end ok\n"
+                break
+            if raw.startswith(b"@pic "):
+                if test!="preview" or not raw[5:].strip().isdigit():
+                    raise ValueError("Unexpected image")
+                write_picture(stream.read(320*180*4),folder)
+                pictures+=1
+                continue
+            if len(raw)>=512 or not raw.endswith(b"\n"):raise ValueError("Incomplete frame record")
+            values=[int(x) for x in raw.split(b",")]
+            if len(values)!=len(keys):raise ValueError("Malformed frame record")
+            row=dict(zip(keys,values))
+            if row["frame_us"]<=0 or row["scenario"]!=TESTS[test]:
+                raise ValueError("Invalid timing or unexpected test")
+            if row["mark"]:
+                marks.append(row["pass"])
+            if last and (row["frame"]!=last["frame"]+1 or
+                    abs(row["start_us"]-last["start_us"]-last["frame_us"])>1):
+                raise ValueError("Non-contiguous frames")
+            last=row
+            out.write(",".join(map(str,values))+"\n")
+            count+=1
+            if not state or row["pass"]!=state[-1]["pass"]:
+                start=row["start_us"]
+                state.clear()
+            state.append(row)
+            if row["mark"] or row["start_us"]-start>=1000000:
+                out.flush()
+                mode={0:"handheld",1:"docked",-1:"Mac test"}.get(row["docked"],"?")
+                print(f"{mode}   pass {row['pass']}   {row['height']}p   lap {row['lap_ms']/1000:6.3f}s   "
+                      +summary(state)+(f"   MARK {row['mark']} rc={row['capture_rc']}" if row["mark"] else ""),flush=True)
+                state.clear()
+    if not complete or not count:
+        raise ValueError(f"Interrupted run. Retained {count} frames.")
+    expected={"suite":[1,2,3,4], "laps":[1,2], "save":[1,2], "preview":[1]}
+    if marks!=expected[test]:
+        raise ValueError(f"Incomplete test. Markers received in passes {marks}")
+    if test=="preview" and not pictures: raise ValueError("No preview frames received")
+    print(f"Completed {count} frames, {pictures} previews. {path}",flush=True)
+    return path
+
+
+def run(address, test, rebuild=False, timeout=540):
+    if rebuild:
+        subprocess.run([str(ROOT/"Switch/build.sh"),"Drive"],check=True,cwd=ROOT)
+    subprocess.run([sys.executable,str(ROOT/"Switch/tools/check.py"),"Drive"],check=True)
+    if not NX.is_file():raise FileNotFoundError(NX)
+    folder=OUT/"live"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    folder.mkdir(parents=True)
+    nro=OUT/"SimGT-NX-Drive.nro"
+    (folder/"SHA256SUMS").write_text(f"{hashlib.sha256(nro.read_bytes()).hexdigest()}  {nro.name}\n")
+    name="SimGT-NX-Drive-022"
+    cmd=[str(NX),"-a",address,"-s","-p",f"{name}/{name}.nro",str(nro),"sg-"+test]
+    print(f"Sending 0.2.2 with nxlink, {test}. Results in {folder}",flush=True)
+    def expired(*_):
+        raise TimeoutError("Timed out waiting for nxlink")
+    old=signal.signal(signal.SIGALRM,expired)
+    signal.alarm(timeout)
+    try:
+        with subprocess.Popen(cmd,stdout=subprocess.PIPE) as proc:
+            try:
+                log=read_stream(proc.stdout,folder,test)
+                if proc.wait(timeout=12)!=0: raise RuntimeError("nxlink reported an error")
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try: proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired: proc.kill()
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM,old)
+    report=subprocess.check_output([sys.executable,str(ROOT/"Switch/tools/trace.py"),str(log),
+                                    "--summary",str(folder/"summary.csv")],text=True)
+    (folder/"report.txt").write_text(report)
+    print(report,end="")
+
+
+if __name__=="__main__":
+    cli=argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("ip",type=private,help="Sphaira IPv4. Only the supplied device is addressed.")
+    cli.add_argument("--test",choices=TESTS,default="laps",
+                     help="laps = 540p/720p. save = request one system clip. suite = laps + save. preview = small pictures.")
+    cli.add_argument("--build",action="store_true",help="rebuild before sending")
+    args=cli.parse_args()
+    try:
+        run(args.ip,args.test,args.build)
+    except (ValueError,OSError,RuntimeError,subprocess.SubprocessError) as exc:
+        sys.exit(str(exc))

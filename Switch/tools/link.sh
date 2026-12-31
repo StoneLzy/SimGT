@@ -15,8 +15,8 @@ if [[ ${1:-M1} == Drive ]]; then
     cp /src/drive/aot_config.ini tsukuba.pack native/aot/romfs/
     sed -i 's/-pthread -lnx -lm -lstdc++/-pthread -lzstd -lglad -lEGL -lglapi -ldrm_nouveau -lnx -lm -lstdc++/' native/aot/Makefile
     target=SimGT-NX-Drive
-    title='SimGT NX - Tsukuba 0.2.1'
-    version=0.2.1
+    title='SimGT NX - Tsukuba 0.2.2'
+    version=0.2.2
 else
     cp /src/capture.h native/aot/
     cp /src/m1/screen.c native/aot/source/
