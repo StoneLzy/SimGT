@@ -9,6 +9,9 @@
 #include "atmosphere.h"
 #include <zstd.h>
 #include <zlib.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include <png.h>
 #include <vector>
 #include <array>
 #include <algorithm>
@@ -91,6 +94,10 @@ struct AcademyPanel {
     bool ready=false;
     vector<float> stations;
 } academy;
+struct IdentityPanel {
+    int page=0,row=0,n=0,colors[8]{};
+    char text[24][128]{},driver[64]{};
+} driverIdentity;
 bool inCup=false,directing=false,inCareer=false,radioCamera=false;
 char currentRadio[160]{};
 char market[6][64]{};
@@ -307,6 +314,8 @@ GLuint program(const char *vs,const std::string &fs) {
     return prog;
 }
 
+#include "driver_studio.h"
+
 namespace hud {
 struct Point { vec2 position,uv;vec4 color;float field=0; };
 GLuint array,buffer;
@@ -427,7 +436,8 @@ void standings(const float* p,int mode) {
         rect(183,y+45,912,1,vec4(.16,.24,.32,.76));
         snprintf(s,sizeof s,"%02d",position);
         text(s,193,y+32,28,color,1);
-        text(models[i].names.driver,275,y+32,22,color);
+        const char* name=i||!driverIdentity.driver[0]?models[i].names.driver:driverIdentity.driver;
+        text(name,275,y+32,fitSize(name,214,22),color);
         text(car.label,500,y+32,std::min(21.f,21.f*(enduro?200.f:256.f)/measure(car.label,21)),color);
         if(enduro){
             snprintf(s,sizeof s,"%d",int(p[grid::stops+2*i]));
@@ -571,7 +581,7 @@ void schedule(){
         choice("时段",hoursMenu[draft.hour]);
         choice("天气",skiesMenu[draft.sky]);
     }
-    text(draft.driverPage?"↑ ↓   选择     ← →   调整     X   赛事":
+    text(draft.driverPage?"↑ ↓   选择     ← →   调整     R3   车手资料     X   赛事":
          "L / R  赛道    X  驾驶    Y  锦标赛    −  生涯    R3  驾照",154,637,18,ice);
     right("A   应用          B   取消",1124,638,22,teal,1);
 }
@@ -774,10 +784,12 @@ void strategy(const float *p,bool demo){
                    finalLap?"手动进站":"R3   预约进站",925,484,17,teal);
 }
 #include "school_hud.h"
+#include "identity_hud.h"
 void layout(const float* p,int mode,bool paused,bool profile,int view) {
     char s[128];
     const int entries=int(p[grid::count]);
     const bool sprint=entries>1;
+    if(!bench.done && !mode && driverIdentity.page){identityPanel();flush();return;}
     if(!bench.done && (academy.view==1 || academy.view==3 || academy.view==4)){academyPanel();flush();return;}
     if (mode && !bench.done && !academy.view && p[grid::state]>0) {standings(p,mode);flush();return;}
     if (mode==0 && cups.view) {calendar();flush();return;}
@@ -1928,6 +1940,45 @@ static bool selectCircuit(int id){
     hud::loading(1,"准备完成");
     return true;
 }
+extern "C" int drive_identity_text(const char* name){
+    return hud::nameGlyphs(name);
+}
+extern "C" int drive_identity_font(const unsigned char* bytes,int length){
+    return hud::loadNameFont(bytes,length);
+}
+extern "C" int drive_identity_gear(const unsigned char* bytes,int length){
+    return driverStudio::upload(bytes,length);
+}
+extern "C" int drive_identity_numbers(const unsigned char* bytes,int length){
+    return driverStudio::uploadNumbers(bytes,length);
+}
+extern "C" void drive_identity_number(int number){driverStudio::number=clamp(number,0,99);}
+extern "C" void drive_identity(int page,int row,int n,const char* labels,const int* colors){
+    if(page<=0){driverIdentity.page=0;return;}
+    if(page>2 || n<1 || n>7 || row<0 || row>=n || !labels || !colors)return;
+    memcpy(driverIdentity.text,labels,sizeof driverIdentity.text);memcpy(driverIdentity.colors,colors,sizeof driverIdentity.colors);
+    driverIdentity.page=page;driverIdentity.row=row;driverIdentity.n=n;
+}
+extern "C" void drive_identity_name(const char* name){snprintf(driverIdentity.driver,sizeof driverIdentity.driver,"%s",name?name:"");}
+extern "C" int drive_card_text(int field,char* value,int cap){
+    if(!value||cap<16||cap>512)return -1;
+#ifdef __SWITCH__
+    SwkbdConfig keyboard{};if(R_FAILED(swkbdCreate(&keyboard,0)))return -1;
+    swkbdConfigMakePresetDefault(&keyboard);swkbdConfigSetType(&keyboard,field?SwkbdType_QWERTY:SwkbdType_Normal);
+    swkbdConfigSetGuideText(&keyboard,field?"车牌号码":"车手名");
+    swkbdConfigSetStringLenMax(&keyboard,field?8:12);
+    swkbdConfigSetInitialText(&keyboard,value);
+    char fresh[512]{};Result r=swkbdShow(&keyboard,fresh,sizeof fresh);swkbdClose(&keyboard);
+    if(R_FAILED(r)||!*fresh || strlen(fresh)>=size_t(cap))return -1;
+    memcpy(value,fresh,strlen(fresh)+1);last=0;
+#else
+    if(!getenv("NX_IDENTITY_TEST"))return -1;
+    const char* text=getenv(field?"NX_PLATE_INPUT":"NX_NAME_INPUT");
+    if(!text||strlen(text)>=size_t(cap))return -1;
+    memcpy(value,text,strlen(text)+1);
+#endif
+    return int(strlen(value));
+}
 extern "C" void drive_school(int view,int row,int flags,const char* lines){
     if(lines && view>0 && view<=5){memcpy(academy.lines,lines,sizeof academy.lines);}
     if(!academy.view && view==1){academy.homeCourse=venue;academy.homeChoice=eventChoice;}
@@ -2198,6 +2249,12 @@ extern "C" int drive_input(float *axes) {
         else if(bench.test==live::Guides){in=guideInput(bench.tickWait);axes[43]=(bench.tickWait==16||bench.tickWait==19||bench.tickWait==22)?1.f:0.f;}
         else {in=schoolInput(bench.tickWait);axes[43]=(bench.tickWait==14||bench.tickWait==17)?1.f:0.f;}
     }
+    if(driverIdentity.page){
+        driverStudio::move(in);
+        int k=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
+            in.previous?5:in.camera?6:in.demo?8:in.reset?9:0;
+        if(k){axes[9]=7;axes[10]=k;}in={};
+    }
     if(academy.view && (!bench.test || lessonReplay)){
         int key=0;
         if(academy.view==5){if(in.back){key=12;in={};}}
@@ -2359,6 +2416,7 @@ extern "C" int drive_input(float *axes) {
        !academy.view && !bench.requested && (planning || in.back)){
         if(!planning){draft=options;draft.driverPage=false;optionRow=0;planning=true;sheet.openKey=false;}
         else if(in.back)planning=false;
+        else if(in.spin && draft.driverPage && ledger.visible){axes[9]=7;axes[10]=0;}
         else if(in.spin && !draft.driverPage && ledger.visible){
             planning=false;axes[9]=6;axes[10]=0;
         }
@@ -2627,6 +2685,8 @@ extern "C" void drive_close(int error){
             hud::loading(1.f,"正在保存运行记录");
             if (!trace::save()) fail("Frame log could not be saved. Check SD card free space.");
         }
+        driverStudio::release();
+        hud::releaseNameFont();
         shutdownDisplay();
         if (error) snprintf(failure,sizeof failure,"Simulation error %08X",(unsigned)error);
         if (failure[0]) reportFailure(failure);

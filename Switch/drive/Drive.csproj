@@ -17,10 +17,13 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Drive.cs" />
+    <EmbeddedResource Include="../../Assets/Resources/Models/Overalls.sgmesh" LogicalName="Overalls" />
+    <EmbeddedResource Include="../../Assets/Resources/Style/KoyoSC.ttf" LogicalName="IdentityFont" />
+    <EmbeddedResource Include="../../Assets/Resources/Surface/Numbers.png" LogicalName="IdentityNumbers" />
     <EmbeddedResource Include="../tests/fixtures/academy99.bin" LogicalName="Test.School99" />
     <EmbeddedResource Include="../../Assets/Resources/Style/MenuGlyphs.bytes" LogicalName="MenuGlyphs" />
-    <Compile Include="Weekend.cs;SchoolSession.cs;SchoolStorage.cs;SchoolMenu.cs;GuideDisplay.cs;NxGhost.cs" />
-    <Compile Include="../../Assets/Scripts/Game/SchoolProgress.cs;../../Assets/Scripts/Game/Recorder.cs" />
+    <Compile Include="Weekend.cs;SchoolSession.cs;SchoolStorage.cs;SchoolMenu.cs;GuideDisplay.cs;NxGhost.cs;DriverIdentity.cs" />
+    <Compile Include="../../Assets/Scripts/Game/SchoolProgress.cs;../../Assets/Scripts/Game/Recorder.cs;../../Assets/Scripts/Game/DriverCard.cs;../../Assets/Scripts/Game/Registration.cs" />
     <Compile Include="Instruments.cs" />
     <Compile Include="../../Assets/Scripts/Frontend/DriverDisplay.cs" />
     <EmbeddedResource Include="../../Assets/Resources/FX/ShiftDial.cginc" LogicalName="ShiftDial" />

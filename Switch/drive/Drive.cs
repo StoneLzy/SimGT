@@ -183,11 +183,12 @@ internal static unsafe class Drive
             if(book!=null)id=book.Selected;
             RegisterCars(id);
             WeatherView.Upload();
-            book?.Register();
+            book?.Register();if(book!=null)DriverMenu.Name(book);
             using var sound = new DriveAudio(id,Data);
             WorkshopMenu workshop=null;
             CupMenu cups=null;
             SchoolMenu school=null;
+            DriverMenu profileEditor=null;
             Instructor testDriver=null;
             int parkedCar=id,freeRuns=0;bool freeReported=false;
             bool cupWorkshop=false;
@@ -205,6 +206,7 @@ internal static unsafe class Drive
             if(weatherTest)for(int i=0;i<Tracks.Count;i++)WeatherView.Prepare(i,Sky.Storm,DayPart.Night);
             bool weekend=Environment.GetEnvironmentVariable("NX_WEEKEND_TEST")!=null;
             bool tuning=Environment.GetEnvironmentVariable("NX_TUNE_TEST")!=null;
+            bool identityTest=Environment.GetEnvironmentVariable("NX_IDENTITY_TEST")!=null;
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
             int frame = 0;
 #endif
@@ -237,7 +239,9 @@ internal static unsafe class Drive
                 if(book!=null && axes[9]>0){
                     axes[0]=0; // A garage action must not integrate menu time.
                     int request=(int)axes[9],value=(int)axes[10];
-                    if(request==6){
+                    if(request==7){
+                        if(profileEditor==null)profileEditor=new DriverMenu(book);else if(!profileEditor.Handle(value))profileEditor=null;
+                    }else if(request==6){
                         school??=new SchoolMenu(book);
                         var result=school.Input(value,game);
                         if(result==SchoolMenu.Action.Start){
@@ -446,6 +450,10 @@ internal static unsafe class Drive
                 if(tuning){
                     var setup=run.player.car.spec.setup;
                     Console.WriteLine($"tune {++frame} {action} {book.Slot} {book.Balance} {setup.ecu} {setup.tyre} {run.ticks} {book.Paint} {book.State} {run.mode}");
+                }
+                if(identityTest){
+                    var c=book.Card;
+                    Console.WriteLine($"identity {++frame} {(profileEditor!=null?1:0)} {book.State} {book.Balance} {book.Vin} {book.Slot} {c.name} {c.number} {c.plate.style} {c.plate.region} {c.plate.text} {c.helmet} {c.decoration} {c.ink} {c.visor} {c.overall} {c.seams} {c.gloves}");
                 }
                 if(events) Console.WriteLine($"event {++frame} {run.mode} {run.field.Length} {run.laps} {run.ticks} {run.player.startPosition}");
                 if (action >= 2 || game.Steps > 0 && run.ticks % 2400 == 0)

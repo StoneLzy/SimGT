@@ -59,12 +59,17 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
         assert log[1][2]=="76500" and log[1][6]==str(int(version==2))
         assert log[14][1:5]==["1","75180","1","8"]
         data=zstd.ZstdDecompressor().decompress(second.read_bytes())
-        assert struct.unpack_from("<4i",data)==(0x584e4753,9,18,2)
+        assert struct.unpack_from("<4i",data)==(0x584e4753,10,18,2)
         assert struct.unpack_from("<i",data,44)[0]==int(version==2)
         restored=run(NX_DRIVER_DIR=str(profile),NX_TUNE_RELOAD="1")
         assert restored[1][1:5]==["1","75180","1","8"]
     # Recreate the previous workshop header with its smaller records table.
     # Strip the season extension for true pre-season records.
+    data=data[:data.rindex(b"D10A")]
+    prior=out/"older-9";prior.mkdir();old=bytearray(data);struct.pack_into("<i",old,4,9)
+    (prior/"driver-0.zst").write_bytes(zstd.ZstdCompressor(write_checksum=True).compress(old))
+    restored=run(NX_DRIVER_DIR=str(prior),NX_TUNE_RELOAD="1")
+    assert restored[1][1:5]==["1","75180","1","8"] and restored[1][6:8]==["1","0"]
     data=data[:data.rindex(b"GRF9")]
     prior=out/"older-8";prior.mkdir();old=bytearray(data);struct.pack_into("<i",old,4,8)
     (prior/"driver-0.zst").write_bytes(zstd.ZstdCompressor(write_checksum=True).compress(old))
@@ -109,4 +114,4 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
     (prior/"driver-0.zst").write_bytes(zstd.ZstdCompressor(write_checksum=True).compress(old))
     restored=run(NX_DRIVER_DIR=str(prior),NX_TUNE_RELOAD="1")
     assert restored[1][1:5]==["1","75180","1","8"] and restored[1][6:8]==["1","0"]
-    print("Workshop migration OK. V1, V2 additional VINs, V3 tuned car V4 workshop, V5 cups, V6 career, V7 school, V8 guide preferences and V9 restart. Unknown versions protected.")
+    print("Workshop migration OK. V1, V2 additional VINs, V3 tuned car V4 workshop, V5 cups, V6 career, V7 school, V8 guide preferences and V9 restart, V10 identity. Unknown versions protected.")

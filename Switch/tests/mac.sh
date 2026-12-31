@@ -20,8 +20,8 @@ fi
 NX_LAPS_TEST=1 dotnet "$dir/SimGTNX.dll" > "$dir/all-laps.csv"
 NX_MOTION_TEST=1 dotnet "$dir/SimGTNX.dll"
 NX_REPLAY=Switch/tests/save-0.2.2.csv dotnet "$dir/SimGTNX.dll"
-clang++ -std=c++17 -O2 -dynamiclib -Wall -I"$dir/include" -I/opt/homebrew/include -L/opt/homebrew/lib \
-    -lzstd -lz -framework OpenGL -framework CoreFoundation -framework CoreGraphics -framework ImageIO \
+clang++ -std=c++17 -O2 -dynamiclib -Wall -I"$dir/include" -I/opt/homebrew/include -I/opt/homebrew/include/freetype2 -L/opt/homebrew/lib \
+    -lfreetype -lpng16 -lzstd -lz -framework OpenGL -framework CoreFoundation -framework CoreGraphics -framework ImageIO \
     Switch/drive/{renderer,platform,audio,trace,lab,probes,journal}.cpp -o "$dir/libsimdrive.dylib"
 book=$(mktemp -d "$dir/journal.XXXXXX")
 trap 'rm -rf "$book"' EXIT
@@ -32,6 +32,7 @@ if [[ ${1:-} == --features ]]; then
     export NX_CHECK_TYPE=1
     "$py" Switch/tests/smoke.py "$dir"
     "$py" Switch/tests/workshop.py "$dir"
+    "$py" Switch/tests/identity.py "$dir"
     "$py" Switch/tests/circuits.py "$dir"
     NX_DRIVER_DIR="$book/school" NX_SCHOOL_TEST=all dotnet "$dir/SimGTNX.dll" > "$dir/school-all.log"
     NX_DRIVER_DIR="$book/guides" NX_SCHOOL_TEST=guides dotnet "$dir/SimGTNX.dll" > "$dir/guides-all.log"
@@ -46,6 +47,7 @@ clang++ -std=c++17 -Wall -Wextra -O2 Switch/tests/resolution.cpp -o "$dir/resolu
 "$py" Switch/tests/terrain.py
 "$py" Switch/tests/smoke.py "$dir"
 "$py" Switch/tests/workshop.py "$dir"
+"$py" Switch/tests/identity.py "$dir"
 "$py" Switch/tests/circuits.py "$dir"
 "$py" Switch/tests/sprint.py "$dir"
 "$py" Switch/tests/bench.py "$dir"

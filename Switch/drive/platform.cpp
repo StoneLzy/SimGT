@@ -192,6 +192,7 @@ void present() {
     if (getenv("NX_SKY_TEST") && (frame==9||frame==13||frame==22||frame==26))snapshot(frame);
     if (getenv("NX_PIT_TEST") && (frame==5||frame==14||frame==132||frame==136))snapshot(frame);
     if (getenv("NX_WEEKEND_TEST") && (frame==21||frame==23||frame==24||frame==170))snapshot(frame);
+    if (getenv("NX_IDENTITY_TEST") && (frame==4||frame==7||frame==8||frame==9||frame==19||frame==23||frame==26||frame==27||frame==31))snapshot(frame);
     if (getenv("NX_TUNE_TEST") && (frame==7 || frame==10 || frame==14 || frame==20 || frame==25)) snapshot(frame);
     if (frame==2271*6+1) snapshot(frame);
 }
@@ -265,6 +266,22 @@ bool poll(Input &s) {
         s.color=s.aa||s.mark;
         s.start=frame==22||frame==24;
         return frame<=181;
+    }
+    if (getenv("NX_IDENTITY_TEST")) {
+        // Actual garage -> driver settings -> profile, not a direct journal write.
+        if(getenv("NX_IDENTITY_RELOAD")){
+            s.back=frame==2||frame==7||frame==8;s.reset=frame==3;s.spin=frame==4;s.camera=frame==6;
+            return frame<=9;
+        }
+        s.back=frame==2||frame==8||frame==31||frame==32;
+        s.reset=frame==3||frame==26;
+        s.spin=frame==4||frame==9||frame==27;
+        s.start=frame==5||frame==10||frame==19;
+        s.quality=frame==6||frame==11||frame==13||frame==16||frame==18||frame==22||frame==24;
+        s.mark=frame==7||frame==12||frame==14||frame==15||frame==17||frame==21||frame==23||frame==25||frame==29;
+        s.camera=frame==20||frame==28;
+        s.demo=frame==30;
+        return frame<=33;
     }
     if (getenv("NX_TUNE_TEST")) {
         if (getenv("NX_TUNE_RELOAD")) {s.start=frame==2;return frame<=5;}

@@ -52,7 +52,8 @@ void raceClock(const float* p){
             vec4 c=i?white:amber;
             snprintf(s,sizeof s,"%d",r);
             right(s,67,y,18,c,Headline);rect(79,y-14,1,15,rule);
-            text(models[i].names.driver,92,y,17,c,Headline);
+            const char* name=i||!driverIdentity.driver[0]?models[i].names.driver:driverIdentity.driver;
+            text(name,92,y,fitSize(name,94,17,Headline),c,Headline);
             if(q[grid::finish]>0)strcpy(s,"冲线");
             else if(p[grid::hud+24+i])strcpy(s,"进站");
             else if(i && fabsf(q[26]-p[26])>p[grid::track])strcpy(s,"相隔一圈");

@@ -15,6 +15,21 @@ vector<uint16_t> dictionary;
 float baselines[13];
 int em,margin,side;
 bool outline=false;
+FT_Library nameLibrary=nullptr;
+FT_Face nameFace=nullptr;
+vector<unsigned char> nameFont;
+int extraRow=0,extraCol=0;
+constexpr int extraTile=72;
+void releaseNameFont(){if(nameFace)FT_Done_Face(nameFace);if(nameLibrary)FT_Done_FreeType(nameLibrary);nameFace=nullptr;nameLibrary=nullptr;nameFont.clear();}
+int loadNameFont(const unsigned char* p,int n){
+    if(nameFace)return 1;
+    if(!p||n<=0||n>20*1024*1024)return 0;
+    nameFont.assign(p,p+n);
+    if(FT_Init_FreeType(&nameLibrary)||FT_New_Memory_Face(nameLibrary,nameFont.data(),n,0,&nameFace)||
+       FT_Set_Pixel_Sizes(nameFace,0,em)){releaseNameFont();return 0;}
+    return 1;
+}
+
 bool fontBank(const unsigned char* pack,int length){
     if(!pack || length<=0)return false;
     const size_t cap=17*1024*1024;
@@ -40,6 +55,7 @@ bool fontBank(const unsigned char* pack,int length){
         const auto &g=glyph[i];
         if(g.face>=13 || g.u+g.w>side || g.v+g.h>side || !std::isfinite(g.advance))return false;
         dictionary[(int(g.face)<<16)+g.code]=uint16_t(i);
+        extraRow=std::max(extraRow,int(g.v)+g.h+margin+2);
     }
     glGenTextures(1,&letters);glBindTexture(GL_TEXTURE_2D,letters);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
@@ -64,6 +80,54 @@ unsigned nextLetter(const char*& s){
         code=(code<<6)|(q&63);++s;
     }
     return code>65535?'?':code;
+}
+// User-entered names can contain uncommon Chinese/Japanese characters
+// outside the finite menu repertoire. Build only missing glyphs from the
+// exact bundled original CJK typeface, in the unused top atlas rows.
+bool addNameGlyph(unsigned c){
+    if(dictionary[c]||dictionary[(Medium<<16)+c])return true;
+    if(!nameFace||!FT_Get_Char_Index(nameFace,c)||FT_Load_Char(nameFace,c,FT_LOAD_RENDER|FT_LOAD_TARGET_NORMAL))return false;
+    auto g=nameFace->glyph;const auto& bm=g->bitmap;
+    int gw=int(bm.width),gh=int(bm.rows),t=margin;
+    if(!gw||!gh||gw+2*t>extraTile-2||gh+2*t>extraTile-2||glyph.size()>=65535)return false;
+    if(extraCol+extraTile>side){extraCol=0;extraRow+=extraTile;}
+    if(extraRow+extraTile>side)return false;
+    int u=extraCol+t+1,v=extraRow+t+1;
+    int tw=gw+2*t,th=gh+2*t;
+    vector<unsigned char> field(tw*th);
+    auto coverage=[&](int x,int y){if(x<0||x>=gw||y<0||y>=gh)return 0.f;
+        return bm.buffer[(bm.pitch>=0?y:gh-1-y)*std::abs(bm.pitch)+x]/255.f;};
+    // Approximate signed Euclidean distance only near the three-pixel
+    // contour. This is bounded to a few thousand texels per new name glyph.
+    for(int y=0;y<th;y++)for(int x=0;x<tw;x++){
+        float alpha=coverage(x-t,y-t),d=t;
+        if(alpha>0&&alpha<1)d=alpha-.5f;
+        else {
+            bool inside=alpha>.5f;
+            for(int j=-t-1;j<=t+1;j++)for(int i=-t-1;i<=t+1;i++){
+                float z=coverage(x-t+i,y-t+j);
+                if((z>.5f)!=inside)d=std::min(d,std::max(0.f,sqrtf(float(i*i+j*j))-.5f));
+            }
+            if(!inside)d=-d;
+        }
+        field[(th-1-y)*tw+x]=uint8_t(lrintf(clamp(.5f+d/(2.f*t),0.f,1.f)*255.f));
+    }
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,letters);
+    GLint alignment=4;glGetIntegerv(GL_UNPACK_ALIGNMENT,&alignment);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    glTexSubImage2D(GL_TEXTURE_2D,0,u-t,v-t,tw,th,GL_RED,GL_UNSIGNED_BYTE,field.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT,alignment);glActiveTexture(GL_TEXTURE0);
+    if(glGetError()!=GL_NO_ERROR)return false;
+    Glyph entry{uint16_t(CN),uint16_t(c),uint16_t(u),uint16_t(v),uint8_t(gw),uint8_t(gh),
+                int8_t(g->bitmap_left),int8_t(-g->bitmap_top),float(g->advance.x)/64.f/em};
+    dictionary[c]=dictionary[(Medium<<16)+c]=uint16_t(glyph.size());glyph.push_back(entry);
+    extraCol+=extraTile;
+    return true;
+}
+int nameGlyphs(const char* s){
+    if(!s)return 0;
+    bool ok=true;
+    while(*s){unsigned c=nextLetter(s);if(!addNameGlyph(c))ok=false;}
+    return ok?1:0;
 }
 const Glyph& letter(unsigned code,int face){
     auto index=dictionary[(face<<16)+code];

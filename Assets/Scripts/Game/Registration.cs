@@ -1,6 +1,10 @@
 using System;
 using System.Text;
+#if SIMGT_DRIVE
+using Mathf=SimGT.NXReplayMath;
+#else
 using UnityEngine;
+#endif
 
 namespace SimGT
 {

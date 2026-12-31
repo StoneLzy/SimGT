@@ -13,7 +13,8 @@ sed -i '/^    heap_debug();/d' native/shared/core.c
 if [[ ${1:-M1} == Drive ]]; then
     cp /src/drive/*.{cpp,h} native/aot/source/
     cp /src/drive/aot_config.ini circuits.pack native/aot/romfs/
-    sed -i 's/-pthread -lnx -lm -lstdc++/-pthread -lzstd -lz -lglad -lEGL -lglapi -ldrm_nouveau -lnx -lm -lstdc++/' native/aot/Makefile
+    sed -i 's/-pthread -lnx -lm -lstdc++/-pthread -lfreetype -lbz2 -lpng16 -lharfbuzz -lzstd -lz -lglad -lEGL -lglapi -ldrm_nouveau -lnx -lm -lstdc++/' native/aot/Makefile
+    sed -i 's@-I$(ICU_NX_INSTALL_DIR)/include@-I$(ICU_NX_INSTALL_DIR)/include -I$(DEVKITPRO)/portlibs/switch/include/freetype2@' native/aot/Makefile
     target=SimGT-NX-Drive
     version=$(awk -F'"' '/^#define SIMGT_NX_VERSION/ { print $2 }' /src/drive/version.h)
     title="SimGT NX - Drive $version"

@@ -170,6 +170,22 @@ internal static class DriverBookTest
             SetupBinary.ReadBuild(reader,copy);
             Check(WorkshopSession.Same(copy,t)&&stream.Position==stream.Length,"Setup binary "+model);
         }
+        // V10 card writes use the same journal as tuning and results.
+        var cardBook=new DriverBook(id);
+        var card=cardBook.Card.Copy();card.name="TEST 71";card.number=71;
+        card.plate=new Registration{style=4,region=2,text="1234"};card.helmet=3;card.decoration=4;card.ink=9;
+        long cardBalance=cardBook.Balance;int cardVin=cardBook.Vin;
+        Check(cardBook.SaveCard(card)&&new DriverBook(id).Card.Same(card),"Card save/reload");
+        var oldCard=cardBook.Card.Copy();var newCard=oldCard.Copy();newCard.name="ROLLBACK";newCard.number=88;
+        var active=(int)typeof(DriverBook).GetField("current",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).GetValue(cardBook);
+        string inactive=active==0?b:a;
+        File.Move(inactive,inactive+".old");Directory.CreateDirectory(inactive);
+        Check(!cardBook.SaveCard(newCard)&&cardBook.State==3&&cardBook.Card.Same(oldCard)&&
+              cardBook.Balance==cardBalance&&cardBook.Vin==cardVin,"Failed card write changed original");
+        Directory.Delete(inactive);File.Move(inactive+".old",inactive);
+        Check(new DriverBook(id).Card.Same(oldCard),"Failed card write damaged valid journal");
+        Check(cardBook.SaveCard(newCard)&&new DriverBook(id).Card.Same(newCard),"Card save recovery");
+        Console.WriteLine("Driver identity journal: save/reload, blocked write rollback and retry OK.");
         File.WriteAllBytes(a,new byte[]{1});File.WriteAllBytes(b,new byte[]{2});
         var locked=new DriverBook(id);locked.Begin(0);locked.Checkpoint();
         Check(locked.State==2&&File.ReadAllBytes(a)[0]==1&&File.ReadAllBytes(b)[0]==2,"Damaged files replaced");

@@ -111,7 +111,7 @@ PROJECTION_PLACEHOLDER'''.replace("PROJECTION_PLACEHOLDER",projection))
             replace(f,"#define NX_GRAIN_REFERENCE\\n","#define NX_SCENERY_SAME_REFERENCE\\n")
         env=dict(os.environ,PATH=sdk+":"+os.environ["PATH"],DOTNET_CLI_TELEMETRY_OPTOUT="1",DOTNET_NOLOGO="1")
         subprocess.run(["dotnet","build",str(C/"Drive.csproj"),"-c","Release","-p:NX=false","-o",str(out)],env=env,check=True,stdout=subprocess.DEVNULL)
-        subprocess.run(["clang++","-std=c++17","-O2","-dynamiclib","-DNX_SCENERY_FIXTURE","-I"+str(R/".work/nx/mac/include"),"-I/opt/homebrew/include","-L/opt/homebrew/lib","-lzstd","-lz","-framework","OpenGL","-framework","CoreFoundation","-framework","CoreGraphics","-framework","ImageIO",*[str(C/(n+".cpp")) for n in ("renderer","platform","audio","trace","lab","probes","journal")],"-o",str(out/"libsimdrive.dylib")],check=True)
+        subprocess.run(["clang++","-std=c++17","-O2","-dynamiclib","-DNX_SCENERY_FIXTURE","-I"+str(R/".work/nx/mac/include"),"-I/opt/homebrew/include","-I/opt/homebrew/include/freetype2","-L/opt/homebrew/lib","-lfreetype","-lpng16","-lzstd","-lz","-framework","OpenGL","-framework","CoreFoundation","-framework","CoreGraphics","-framework","ImageIO",*[str(C/(n+".cpp")) for n in ("renderer","platform","audio","trace","lab","probes","journal")],"-o",str(out/"libsimdrive.dylib")],check=True)
         parent,child=socket.socketpair();parent.settimeout(40)
         env.update(NX_LAB="sg-roadgrain",NX_LAB_FD=str(child.fileno()),NX_FRAMES="2850",NX_CHECK_TYPE="1")
         with parent,child,subprocess.Popen(["dotnet",str(out/"SimGTNX.dll")],cwd=out,env=env,pass_fds=[child.fileno()]) as game:

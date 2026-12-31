@@ -1,6 +1,10 @@
 using System;
 using System.Text;
+#if SIMGT_DRIVE
+using Mathf=SimGT.NXReplayMath;
+#else
 using UnityEngine;
+#endif
 
 namespace SimGT
 {
@@ -23,8 +27,12 @@ namespace SimGT
         public static readonly string[] Artwork={"纯色","双纵纹","流线","折线","棋格","环带"};
         public static readonly string[] LensNames={"烟蓝","钛银","琥珀金","暮光紫","翡翠绿"};
         static readonly int[] Lenses={0x14283b,0x59626c,0x835021,0x49305a,0x144840};
-        public static Color Paint(int n)=>VFX.Hex(Colors[n]);
-        public Color Lens=>VFX.Hex(Lenses[visor]);
+        public static int PaintRGB(int n)=>Colors[n];
+        public int LensRGB=>Lenses[visor];
+#if !SIMGT_DRIVE
+        public static Color Paint(int n)=>VFX.Hex(PaintRGB(n));
+        public Color Lens=>VFX.Hex(LensRGB);
+#endif
         public DriverCard Copy()=>(DriverCard)MemberwiseClone();
         public bool Same(DriverCard other)=>other!=null&&other.name==name&&other.plate.Equals(plate)&&other.number==number&&other.helmet==helmet&&
             other.decoration==decoration&&other.ink==ink&&other.visor==visor&&other.overall==overall&&other.seams==seams&&other.gloves==gloves;
