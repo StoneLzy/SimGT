@@ -216,3 +216,20 @@ AI 视频第 3.73–3.90 秒，外尾灯中点的横向位置在约 687 和 679 
 - Mac 离线固定 R34 满油门从 2,200 升到 7,000 rpm，再单独维持 6,000 rpm。稳态最后两秒的主峰由 600 Hz 回到 300 Hz，与直六四冲程的点火频率一致。本机 Builds/NX/0.2.4 下的两段同响度 WAV 只含前七秒加速。未做主机扬声器听感验收。
 - 新版 A/B 分别为 540p 50.63 / 53.17 FPS 和 720p 37.10 / 41.03 FPS。B 组 540p 两次均为 53.17 FPS。计时圈没有新增 GC0。正常驾驶采用 B。Mac 收到 21,808 个连续帧，Perfetto 复核 21,800 个 GPU 计时，AI 重放里程与圈表最大差异为 1 dm、1 ms。前台活动报告 23 次全部成功。记录目录为 Builds/NX/live/20261231-154725-537885。
 - 最后一次采样累计 45,433 个音频块。audio_gap_us、audio_mix_us 是每段呈现间隔内最大的提交间隔和混音时长，audio_empty 统计发现在设备释放缓冲后队列为空的次数。全程未观测到空队列，不能排除其他时刻或系统混音阶段的变化。保存时连续 16 帧超过 40 ms，合计 1.85 秒，8.65 FPS。只将它用于保存时的图形性能测量，不从录像音量判断断音或解释正常加速听感。
+
+### 0.2.5 掌机性能档对照
+
+2026-12-31 15:58，提交 0243ad3，NRO SHA-256 为 `86cbb7857873b576caf59dd9b6cf41172fc9c8442d4bf28c2cf3d60f7dfff625`。同一台续航版掌机连接 Mac USB，应用模式，AI R34 单车筑波，B 绘制路径，未请求保存视频或在计时圈读回画面。[分圈记录](tests/handheld-0.2.5.csv) · [APM](https://switchbrew.github.io/libnx/apm_8h.html) · [配置表](https://switchbrew.org/wiki/PTM_services#PerformanceConfiguration) · [libnx 预置示例](https://github.com/switchbrew/libnx/blob/master/nx/source/services/applet.c#L12-L13)
+
+| 顺序 | 内部分辨率 | GPU / EMC MHz | 平均 FPS | P99 ms | 最慢 ms | >40 ms 帧数 | 平均 GL ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 起始 | 720p | 307.2 / 1331.2 | 41.04 | 49.99 | 50.04 | 65 | 14.85 |
+| GPU | 720p | 460.8 / 1331.2 | 53.73 | 33.37 | 33.54 | 0 | 10.45 |
+| GPU 和内存 | 720p | 460.8 / 1600 | 54.05 | 33.37 | 33.42 | 0 | 10.33 |
+| 降分辨率 | 540p | 460.8 / 1600 | 59.59 | 16.81 | 33.40 | 0 | 7.38 |
+| 恢复 | 720p | 307.2 / 1331.2 | 41.04 | 49.99 | 50.05 | 65 | 14.85 |
+
+- 共 18,899 帧，Perfetto 复核 18,892 个 GL 样本。Mac AI 重放最大偏差 1 dm、1 ms。五个计时圈各有 631–667 次时钟采样，CPU 均为 1020 MHz，测到的三个时钟都与目标相符。每圈单独重新发车，起终点因呈现时刻不同有帧级偏差。局部对照按帧起点选 23.50–24.75 秒弯道，五组分别为 34.05、49.60、50.40、60.00、33.95 FPS。
+- 720p 同一场景提高 GPU 频率带来约 31% 增益，再提高内存频率约 0.6%。仅此一组数据不足以判断后者是否稳定可重复。540p 高档有 32 个间隔超过 20 ms，不能称为锁 60。完整数据在本机 Builds/NX/live/20261231-155841-449218。
+- [PSM](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/psm.h) 报充电类型 2，低功率。电池显示 99% 到 98%，[SoC 外部传感器](https://switchbrew.github.io/libnx/ts_8h.html) 计时段 32.6–36.1 °C。电池百分比不用于换算平均耗电。HOS 23.6 读取 PSM 扩展字段为 6 和 5000，电压值不可信，两列只保留在原始日志，后续版本记 −1。
+- 底座的常见参照为 CPU 1020、GPU 768、EMC 1600 MHz。[sys-clk 频率表](https://github.com/retronx-team/sys-clk#capping)列出了该模块在不同供电下的上限。它和[临时覆盖](https://github.com/retronx-team/sys-clk/blob/master/sysmodule/src/clock_manager.cpp)是全局模块行为，不能用作本应用已获得这个档位的证据。[ReverseNX-RT](https://github.com/masagrator/ReverseNX-RT) 改变软件看到的模式，同样不能代替时钟读数。这轮只向应用的 Normal 档申请两种掌机配置，未使用超频模块。真实底座表现和整机瓦数尚未测量。
