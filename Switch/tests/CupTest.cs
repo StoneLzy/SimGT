@@ -12,9 +12,9 @@ internal static class CupTest
     static Weekend Start(DriverBook book,Series s){
         var p=s.Plan();
         book.BeginCup(s);
-        return new Weekend(Drive.Course(p.course),s.car,false,4,p.Length,
+        return new Weekend(Drive.Course(p.course,true),s.car,false,4,p.Length,
             book.Prepared(s),book.EntryStock(s),p,tyre:book.AutoTyre(s,p.sky),
-            cup:s.cup,team:book.Team,round:s.round);
+            cup:s.cup,team:book.Team,round:s.round,serial:book.Briefing());
     }
     // Like Tests/Directing.cs, cross the line through the pit lane.
     // On the two long Eifel routes the second car can take over 495 s.

@@ -5,20 +5,21 @@ using SimGT;
 // single-car pose ABI. All entries use one shared simulation time.
 internal sealed unsafe class Weekend
 {
-    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, CommandInfo=Climate+32, Size=CommandInfo+8;
+    internal const int Stride=40, Timing=8*Stride, Pit=Timing+12, Stops=Pit+18, Climate=Stops+2*8, CommandInfo=Climate+32, CareerInfo=CommandInfo+8, Size=CareerInfo+10;
     internal readonly Session Run;
     readonly int course,round;
+    internal readonly int CommandRound;
     internal readonly FrameSampler[] samples;
     double remaining,carry;
     internal int Steps {get; private set;}
     internal Weekend(Road road,int id,bool demo,int mode=0,int laps=1,Setup tune=null,int stock=0,WeekendPlan options=null,
                      Assists assists=null,int energy=-1,int tyre=-1,bool automaticWet=true,
-                     int cup=0,TeamBook team=null,int round=0)
+                     int cup=0,TeamBook team=null,int round=0,int serial=0)
     {
         var plan=options?.Copy()??new WeekendPlan{level=3};
-        course=plan.course;this.round=round;
+        course=plan.course;this.round=round;CommandRound=plan.commandRound;
         plan.mode=mode==1 ? Discipline.Sprint : mode==2 ? Discipline.TimeTrial : mode==3 ? Discipline.Endurance :
-                  mode==4 ? Discipline.Cup : Discipline.Free;
+                  mode==4 ? Discipline.Cup : mode==5 ? plan.mode : Discipline.Free;
         plan.laps=laps;
         bool manual=tune!=null && !demo;
         if(tune!=null && tune.car!=id)throw new ArgumentException("Wrong vehicle setup");
@@ -32,11 +33,12 @@ internal sealed unsafe class Weekend
         Run=new Session(road,entry,assists??new Assists(),plan.mode,plan.sky,plan.Length,plan.level,
                         championship:cup,academy:manual?team:null,directing:plan.directing,
                         initialEnergy:manual&&energy>0?energy:-1,preferredDry:dry,
-                        demo:demo,entries:plan.Count,period:plan.TimeOfDay,openGrid:manual,
-                        startPosition:manual?plan.startPosition:0,noContact:manual&&!plan.OpenLaps&&plan.noContact,
+                        demo:demo,entries:plan.Count,period:plan.TimeOfDay,openGrid:manual&&CommandRound==0,
+                        startPosition:manual&&CommandRound==0?plan.startPosition:0,noContact:manual&&!plan.OpenLaps&&plan.noContact,
                         rolling:!plan.OpenLaps&&plan.startMode>0,interval:Session.SpacingChoice(plan.startMode),
                         freeFly:plan.freeFly,freeConsumption:plan.freeConsumption);
         Run.suggestWet=automaticWet;
+        if(serial>0)Run.BriefDrivers(serial);
         if(manual)Run.SetPitStock(stock);
         // Same stage duration and split at the green light as Competition.Tick.
         remaining=Run.FreeRun || Run.rolling ? 0 : Run.TimeTrial ? 1.85 : 3.27;
@@ -136,6 +138,16 @@ internal sealed unsafe class Weekend
         p[CommandInfo+3]=Run.CallRemaining;p[CommandInfo+4]=Run.MarkedDriver;
         p[CommandInfo+5]=Run.mode==Discipline.Cup?Run.cup+1:0;
         p[CommandInfo+6]=round+1;p[CommandInfo+7]=(int)Run.PaceOrder;
+        p[CareerInfo]=CommandRound;
+        if(CommandRound>0){
+            var goal=TeamRound.Calendar[CommandRound-1];
+            p[CareerInfo+1]=(int)goal.task;p[CareerInfo+2]=goal.goal;
+            p[CareerInfo+3]=goal.Progress(Run);p[CareerInfo+4]=goal.target;
+            p[CareerInfo+5]=goal.Marks(Run);
+        }
+        var input=Run.Intervention;
+        p[CareerInfo+8]=input.Active?(input.overtake?1:input.slipstream?2:input.brake>0?3:input.throttle>0?4:5):0;
+        p[CareerInfo+9]=input.lane;
         p[Pit]=(int)player.service;p[Pit+1]=player.stops;p[Pit+2]=Run.NeedsPit?1:0;
         p[Pit+3]=car.Stored;p[Pit+4]=car.Capacity;p[Pit+5]=car.spec.model.Electric?1:0;
         p[Pit+6]=car.Wear;p[Pit+7]=(int)car.tyre;p[Pit+8]=car.Temp;

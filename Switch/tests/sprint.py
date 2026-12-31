@@ -15,13 +15,13 @@ import live
 import trace
 
 root=Path(sys.argv[1]).resolve()
-for case in sys.argv[2:] or ("fleet","grid","race","quality","enduro","climate","wet","cup"):
+for case in sys.argv[2:] or ("fleet","grid","race","quality","enduro","climate","wet","cup","career"):
     with tempfile.TemporaryDirectory(dir=root) as folder:
         out=Path(folder)
         (out/"circuits.pack").symlink_to(root/"circuits.pack")
         parent,child=socket.socketpair()
         parent.settimeout(25)
-        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="495" if case=="fleet" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
+        env=dict(os.environ,NX_LAB="sg-"+case,NX_LAB_FD=str(child.fileno()),NX_FRAMES="495" if case=="fleet" else "3600" if case=="career" else "5600" if case=="cup" else "12000" if case=="enduro" else "4800" if case=="wet" else "1500" if case=="climate" else "2850")
         with parent,child,subprocess.Popen(["dotnet",str(root/"SimGTNX.dll")],cwd=out,env=env,
                                          pass_fds=[child.fileno()]) as game:
             child.close()
@@ -35,19 +35,19 @@ for case in sys.argv[2:] or ("fleet","grid","race","quality","enduro","climate",
         assert frames.read_bytes()==backup.read_bytes()
         rows=trace.read_log(frames)
         assert all(r["height"]==540 and r["capture_rc"]==-1 and r["variant"]==(3 if case=="quality" else 2) for r in rows)
-        if case=="cup":
+        if case in ("cup","career"):
             with (out/"classification.csv").open() as f: results=list(csv.DictReader(f))
-            assert len(results)==8 and all(int(r["laps"])==2 for r in results)
+            assert len(results)==(6 if case=="career" else 8) and all(int(r["laps"])==(1 if case=="career" else 2) for r in results)
             assert not list(out.glob("check-*")) and not list(out.glob("driver-*.zst"))
             assert not list(trace.measurements(rows))
             for i in range(1,4):
-                path=out/f"cup-{i}.png"
+                path=out/f"{case}-{i}.png"
                 with Image.open(path) as img:
                     assert img.size==(1280,720) and min(ImageStat.Stat(img).stddev[:3])>8
                 (root/path.name).write_bytes(path.read_bytes())
             for name in ("season.csv","classification.csv"):
-                (root/("cup-"+name)).write_bytes((out/name).read_bytes())
-            print("Cup OK. B-Spec, two laps, 8 classified, scratch reload and cleanup.",len(rows))
+                (root/(case+"-"+name)).write_bytes((out/name).read_bytes())
+            print(case,"OK. B-Spec field classified, scratch reload and cleanup.",len(rows))
             continue
         if case=="climate":
             with (out/"weather.csv").open() as f: samples=list(csv.DictReader(f))

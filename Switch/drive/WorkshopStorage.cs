@@ -52,10 +52,11 @@ internal sealed unsafe partial class DriverBook
             }
         }
         WriteSeasons(w);
+        WriteTeam(w);
         return stream.ToArray();
     }
 
-    Pilot Unpack(int[] fields,byte[] raw,int length,int garageOffset=Words*4,bool seasons=false){
+    Pilot Unpack(int[] fields,byte[] raw,int length,int garageOffset=Words*4,int revision=0){
         int[] extra=new int[fields[Extras]];
         var owned=new bool[Model.All.Length];
         for(int i=0;i<owned.Length;i++)owned[i]=(fields[Stock+i]&4)!=0;
@@ -86,7 +87,8 @@ internal sealed unsafe partial class DriverBook
                 if(!result.HasTyre(row,t.tyre))throw new InvalidDataException();
             }
         }
-        if(seasons)ReadSeasons(r,result);
+        if(revision>=5)ReadSeasons(r,result);
+        if(revision>=6)ReadTeam(r,result);
         if(stream.Position!=length)throw new InvalidDataException();
         return result;
     }
@@ -102,7 +104,7 @@ internal sealed unsafe partial class DriverBook
             Array.Clear(fields);
             Buffer.BlockCopy(bytes,0,fields,0,LegacyStock*4);
             int garageOffset=Words*4;
-            bool seasons=fields[1]==Version;
+            int revision=fields[1];
             bool old=fields[1]>=1 && fields[1]<=3;
             if(old && (uint)fields[Count]>128){readOnly=true;continue;}
             if(fields[1]==1 && len==LegacyStock*4){
@@ -112,14 +114,14 @@ internal sealed unsafe partial class DriverBook
                 Buffer.BlockCopy(bytes,LegacyStock*4,fields,Stock*4,(LegacyWords-LegacyStock)*4);
                 garageOffset=LegacyWords*4;
                 if(fields[1]==2)len=0;
-            } else if((fields[1]==4 || seasons) && len>Words*4) {
+            } else if((revision>=4 && revision<=Version) && len>Words*4) {
                 Buffer.BlockCopy(bytes,0,fields,0,Words*4);
             } else {readOnly=true;continue;}
             fields[1]=Version;
             if(!Valid(fields)){readOnly=true;continue;}
             if(fields[Generation]<=data[Generation])continue;
             try {
-                Pilot restored=Unpack(fields,bytes,len,garageOffset,seasons);
+                Pilot restored=Unpack(fields,bytes,len,garageOffset,revision);
                 Array.Copy(fields,data,Words);
                 current=slot;pilot=restored;
             }

@@ -43,11 +43,9 @@ namespace SimGT
         void OpenCareerGrid(){
             int id=pilot.career.selected;
             if(!pilot.career.Open(id)){Notice("先完成上一站和阶段晋级目标");return;}
-            var r=CareerRace;
             elapsedToast=0;
             gridFrom=Page.Career;gridSeries=null;
-            gridPlan=new WeekendPlan{course=r.venue,mode=r.Mode,grid=r.grid,laps=r.laps,level=r.difficulty,
-                sky=r.weather,period=r.hour,directing=true,commandRound=id+1,startMode=r.rolling?1:0};
+            gridPlan=WeekendPlan.ForCommand(id);
             gridCar=Tune.Copy();
             gridTyre=pilot.automaticWet?pilot.StartingTyre(GridRow,gridPlan.sky,gridCar.tyre):gridCar.tyre;
             gridEnergy=Model.All[gridCar.car].EnergyCapacity;

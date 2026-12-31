@@ -72,6 +72,8 @@ bool poll(Input &s) {
     s.aa=d&HidNpadButton_Left;
     s.color=d&(HidNpadButton_Left|HidNpadButton_Right);
     s.handbrake=h&HidNpadButton_L;
+    s.radio=h&HidNpadButton_R;s.pass=h&HidNpadButton_X;s.tow=h&HidNpadButton_A;
+    s.side=h&HidNpadButton_Left?-1:h&HidNpadButton_Right?1:0;
     auto right=padGetStickPos(&pad,1);
     s.steer=axis(padGetStickPos(&pad,0).x);
     s.x=axis(right.x); s.y=axis(right.y);
@@ -156,6 +158,22 @@ bool beforeStart() { return true; }
 void loadingPresent() {}
 bool poll(Input &s) {
     ++frame;
+    if (getenv("NX_CAREER_TEST")) {
+        s.back=frame==2||frame==322||frame==323||frame==324;
+        s.pause=frame==3;
+        s.quality=frame==4;
+        s.start=frame==5||frame==7||frame==155;
+        s.demo=frame==6;
+        s.radio=frame>=295&&frame<308;
+        s.pass=s.reset=frame==295;
+        s.tow=frame>295&&frame<301;
+        s.camera=frame==295||frame==315;
+        s.side=frame>=301&&frame<304?-1:0;
+        s.aa=frame==301;
+        s.brake=frame==304;
+        s.gas=frame>=305&&frame<308;
+        return frame<=325;
+    }
     if (getenv("NX_CUP_TEST")) {
         // Club to City, compare points and training, workshop, direct the
         // loan car, restart, leave the season without scoring, drive manually.

@@ -38,11 +38,14 @@
     <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs" />
     <Compile Include="FrameSampler.cs" />
     <Compile Include="DriveAudio.cs" />
-    <Compile Include="../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/CupTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
+    <Compile Include="../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/CupTest.cs;../tests/CareerTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
     <Compile Include="../../Assets/Scripts/View/ChaseResponse.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/**/*.cs" />
     <EmbeddedResource Include="../../Assets/Resources/Audio/Trackside.bytes" LogicalName="Trackside" />
     <EmbeddedResource Include="../../Assets/Resources/Audio/Orders.bytes" LogicalName="Orders" />
+    <EmbeddedResource Include="../../Assets/Resources/School/??.bytes;../../Assets/Resources/School/ProLines.bytes">
+      <LogicalName>School.%(Filename)</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="../../Assets/Resources/Courses/??.bytes;../../Assets/Resources/Courses/??Drain.bytes;../../Assets/Resources/Courses/??Space.bytes;../../Assets/Resources/Courses/??Night.bytes">
       <LogicalName>%(Filename)</LogicalName>
     </EmbeddedResource>

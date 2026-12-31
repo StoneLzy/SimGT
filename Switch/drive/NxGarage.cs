@@ -9,7 +9,8 @@ namespace SimGT
         internal Func<bool> WriteProfile;
         bool Save()=>WriteProfile!=null&&WriteProfile();
         int version=10;
-        public int car=2,wins,titles;
+        public int car=2,wins,titles,raceSerial;
+        public TeamCareer career=new TeamCareer();
         public TeamBook team=new TeamBook();
         internal void InstallSeasons(Series[] races,int[] best,int selected){
             seasons=races;finishes=best;tour=seasons[selected];

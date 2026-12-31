@@ -95,3 +95,17 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
         for n in (4,5,6,8,10,124,130,134):
             (root/f"season-menu-{n}.png").write_bytes((path/f"nx-{n:04}.png").read_bytes())
         print("Cup controls OK. Loan, workshop, driver training screen, commands, restart, abandon and manual entry.")
+
+    with tempfile.TemporaryDirectory(dir=root) as garage:
+        path=Path(garage)
+        (path/"circuits.pack").symlink_to(root/"circuits.pack")
+        env=dict(os.environ,NX_CAREER_TEST="1",NX_DRIVER_DIR=str(path/"records"))
+        log=subprocess.check_output(["dotnet",str(root/"SimGTNX.dll")],cwd=path,env=env,timeout=40,text=True)
+        rows={int(r[1]):r[2:] for r in map(str.split,log.splitlines()) if r and r[0]=="career"}
+        assert rows[5][0]=="0" and rows[5][-1]=="0" and rows[7][:2]==["1","True"]
+        assert rows[155][2]=="Push" and rows[295][3]=="1" and rows[300][3]=="2"
+        assert rows[301][3:5]==["5","-1"] and rows[304][3]=="3" and rows[305][3]=="4"
+        assert rows[308][2:5]==["Push","0","0"]
+        assert rows[322][0]=="0" and rows[325][-1]=="1"
+        assert all(r[5:8]==["0","175000","0"] for r in rows.values())
+        print("Career controls OK. Locked entry, push, pass, tow, lane, brake, gas, release and abandonment.")

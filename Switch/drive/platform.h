@@ -18,6 +18,8 @@
 
 struct Input {
     bool mark=false, exitRequested=false;
+    bool radio=false,pass=false,tow=false;
+    int side=0;
     uint32_t message=0;
     bool start=false, demo=false, back=false, reset=false, camera=false, pause=false;
     bool previous=false, stats=false, power=false, aa=false, quality=false, spin=false, handbrake=false, color=false;

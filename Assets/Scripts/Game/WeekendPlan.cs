@@ -14,6 +14,11 @@ namespace SimGT
         public DayPart period=DayPart.Noon;
         public DayPart TimeOfDay=>Weather.ClockFor(sky,period);
         public Discipline mode=Discipline.Sprint;
+        public static WeekendPlan ForCommand(int id){
+            var r=TeamRound.Calendar[id];
+            return new WeekendPlan{course=r.venue,mode=r.Mode,grid=r.grid,laps=r.laps,level=r.difficulty,
+                sky=r.weather,period=r.hour,directing=true,commandRound=id+1,startMode=r.rolling?1:0};
+        }
         public WeekendPlan Copy()=>(WeekendPlan)MemberwiseClone();
         public int Count=>OpenLaps?1:grid;
         public int Length=>mode==Discipline.Endurance?Math.Max(laps,4):laps;

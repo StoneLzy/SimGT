@@ -119,6 +119,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-fleet")) return Fleet;
     if (arg && !strcmp(arg,"sg-tour")) return Tour;
     if (arg && !strcmp(arg,"sg-climate")) return Climate;
+    if (arg && !strcmp(arg,"sg-career")) return Career;
     if (arg && !strcmp(arg,"sg-cup")) return Cup;
     if (arg && !strcmp(arg,"sg-wet")) return Wet;
     if (arg && !strcmp(arg,"sg-enduro")) return Enduro;

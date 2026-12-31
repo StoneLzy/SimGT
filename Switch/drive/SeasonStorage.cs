@@ -7,7 +7,45 @@ using SimGT;
 internal sealed unsafe partial class DriverBook
 {
     const int CupMagic=0x35434753; // SGC5
+    const int CareerMagic=0x36544753; // SGT6
     Series entered;
+    int commandRound;
+    internal TeamCareer Career=>pilot.career;
+    internal int CareerBonus{get;private set;}
+    internal int MarksGained{get;private set;}
+    internal int RaceSerial=>pilot.raceSerial;
+    internal int Briefing(){
+        pilot.raceSerial=pilot.raceSerial==int.MaxValue?1:pilot.raceSerial+1;
+        dirty=true;
+        return pilot.raceSerial;
+    }
+    internal void BeginCommand(WeekendPlan p){
+        int id=p.commandRound-1;
+        if(!Career.Open(id) || !p.directing)throw new InvalidOperationException("Locked career event");
+        BeginEvent(p.course,p.sky,p.TimeOfDay);
+        commandRound=id+1;
+        Career.selected=id;
+    }
+    void WriteTeam(BinaryWriter w){
+        w.Write(CareerMagic);w.Write(pilot.raceSerial);w.Write(Career.selected);w.Write(Career.marks.Length);
+        for(int i=0;i<Career.marks.Length;i++){w.Write(Career.marks[i]);w.Write(Career.best[i]);}
+    }
+    static void ReadTeam(BinaryReader r,Pilot p){
+        if(r.ReadInt32()!=CareerMagic)throw new InvalidDataException("Team header");
+        p.raceSerial=r.ReadInt32();
+        var c=p.career;
+        c.selected=r.ReadInt32();
+        int n=r.ReadInt32();
+        if(p.raceSerial<0 || n<=0 || n>c.marks.Length || (uint)c.selected>=n)throw new InvalidDataException("Career header");
+        for(int i=0;i<n;i++){
+            int flags=r.ReadInt32(),rank=r.ReadInt32();
+            if((uint)flags>7 || (flags!=0 && ((flags&1)==0 || rank<1 || rank>TeamRound.Calendar[i].grid)) ||
+               (flags==0 && rank!=0))throw new InvalidDataException("Invalid event result");
+            c.marks[i]=flags;c.best[i]=rank;
+        }
+        c.Validate();
+        for(int i=0;i<n;i++)if(c.marks[i]!=0 && !c.Open(i))throw new InvalidDataException("Locked event");
+    }
     internal Series Tour=>pilot.tour;
     internal TeamBook Team=>pilot.team;
     internal int Titles=>pilot.titles;
@@ -40,7 +78,7 @@ internal sealed unsafe partial class DriverBook
     void BeginEvent(int course,Sky sky,DayPart hour){
         Venue=course;conditions=sky;period=Weather.ClockFor(sky,hour);
         lastCompleted=Award=0;started=scored=false;
-        entered=null;
+        entered=null;commandRound=MarksGained=CareerBonus=0;
     }
     internal void BeginCup(Series s){
         if(s==null || s.round>=4 || !s.Group.Allows(s.car) || (uint)s.slot>=3 ||

@@ -18,7 +18,7 @@ internal sealed unsafe partial class DriverBook
     [DllImport(Native)] static extern void drive_rating(int model,int slot,int points,int redline,int mask,int compound,int capacity,int electric);
     [DllImport(Native)] static extern void drive_forecast(int* tyres,int count);
     [DllImport(Native)] static extern void drive_pick(int model,int serial,int paint,int freeSlots);
-    const int Magic=0x584e4753,Version=5,Header=12,Capacity=2048;
+    const int Magic=0x584e4753,Version=6,Header=12,Capacity=2048;
     const int LegacyStock=268,LegacyWords=768,Words=LegacyWords+(Capacity-128)*2;
     const int Serial=11,Stock=Header+Capacity*2,Extras=Stock+128,MaxExtra=Words-Extras-1;
     Pilot pilot;
@@ -109,7 +109,7 @@ internal sealed unsafe partial class DriverBook
         Checkpoint();
         if(failed||readOnly){
             Buffer.BlockCopy(before,0,data,0,Words*4);dirty=false;
-            pilot=Unpack(data,before,before.Length,seasons:true);
+            pilot=Unpack(data,before,before.Length,revision:Version);
             Register();return false;
         }
         drive_offer(model,ShowroomStock.Price(model),Copies(model));
@@ -226,6 +226,12 @@ internal sealed unsafe partial class DriverBook
             if(entered.round==4 && entered.Position(0)==1)pilot.titles++;
         }
         pilot.team.Settle(race,entered?.round==4);
+        if(commandRound>0){
+            CareerBonus=Career.Record(commandRound-1,race,out var gained);
+            MarksGained=gained;
+            Balance=checked(Balance+CareerBonus);
+            Award+=CareerBonus;
+        }
         Checkpoint();
     }
 }

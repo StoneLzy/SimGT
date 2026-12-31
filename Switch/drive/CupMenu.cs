@@ -17,7 +17,9 @@ internal unsafe sealed class CupMenu
     int model,serial,difficulty,position,start,row,view=1;
     bool directing,confirm,fresh;
     string note="";
+    int stage;
     internal Series Entry{get;private set;}
+    internal WeekendPlan Contract{get;private set;}
     Series current=>book.Tour;
     bool results=>current.round==4 && !fresh;
     bool locked=>current.Active||results;
@@ -38,7 +40,8 @@ internal unsafe sealed class CupMenu
     }
     internal void Resume(){
         book.RefreshCar();
-        Focus(current.cup);
+        if(view==4)stage=book.Career.selected;
+        else Focus(current.cup,fresh && Entry==null);
         note=book.State>=2?"SAVE FAILED   /   CHECK STORAGE":"";
         Show();
     }
@@ -66,8 +69,36 @@ internal unsafe sealed class CupMenu
         if(row==4)position=Roll(position,dir,count+1);
     }
     internal enum Result { Stay, Back, Start, Workshop }
+    // The command season always uses the selected garage vehicle. Open
+    // stages and promotion goals come from TeamCareer, never from the menu.
+    internal void CareerPage(){
+        view=4;stage=book.Career.selected;confirm=false;Contract=null;Entry=null;
+    }
+    Result CareerInput(int key){
+        int chapter=stage/3;
+        var career=book.Career;
+        if(key==1||key==2)stage=chapter*3+Roll(stage%3,key==1?-1:1,3);
+        if(key>=3 && key<=6){
+            chapter=Roll(chapter,key==3||key==5?-1:1,TeamRound.Chapters);
+            stage=career.Next/3==chapter?career.Next:chapter*3;
+        }
+        if(key==8)stage=career.Next;
+        if(key==11){
+            if(!career.Open(stage))note="LOCKED   /   COMPLETE PRIOR GOALS";
+            else if(book.State>=2)note="CHECK STORAGE BEFORE START";
+            else{
+                Contract=WeekendPlan.ForCommand(stage);
+                Entry=null;
+                if(drive_round(Contract.course,book.Paint,(int)new Spec(book.Tune).limit)==0)
+                    throw new InvalidOperationException("Cannot load command round");
+                Hide();return Result.Start;
+            }
+        }
+        Show();return Result.Stay;
+    }
     internal Result Input(int key){
         note="";
+        if(key==14){CareerPage();Show();return Result.Stay;}
         if(confirm){
             if(key==12)confirm=false;
             if(key==11){
@@ -79,8 +110,10 @@ internal unsafe sealed class CupMenu
             if(view!=1){view=1;row=0;}
             else {Hide();return Result.Back;}
         } else if(key==7){
-            view=view%3+1;row=0;
-        } else if(key==5||key==6){
+            if(view==3)CareerPage();
+            else {view=view%4+1;row=0;}
+        } else if(view==4)return CareerInput(key);
+        else if(key==5||key==6){
             Focus(Roll(current.cup,key==6?1:-1,Championship.All.Length));
         } else if(view==3){
             if(key==1||key==2)row=Roll(row,key==2?1:-1,3);
@@ -98,7 +131,7 @@ internal unsafe sealed class CupMenu
                 if(results)Focus(current.cup,true);
                 else if(book.State>=2)note="CHECK STORAGE BEFORE STARTING A SEASON";
                 else {
-                    Entry=Prepare();
+                    Contract=null;Entry=Prepare();
                     int venue=Entry.Plan().course;
                     var spec=new Spec(book.Prepared(Entry));
                     if(drive_round(venue,book.EntryPaint(model,serial),(int)spec.limit)==0)
@@ -114,7 +147,35 @@ internal unsafe sealed class CupMenu
     static readonly string[] hours={"DAWN","MORNING","NOON","DUSK","NIGHT","CYCLE"};
     static readonly string[] skies={"CLEAR","CLEAR","RAIN","SHOWERS","CLEARING","STORM","DYNAMIC","CLOUDY"};
     static void Hide()=>drive_cups(0,0,0,0,null);
+    static readonly string[] chapters={"ROOKIE","REGIONAL","INTERNATIONAL","PROFESSIONAL","WORLD FINALS"};
+    static readonly string[] tasks={"PUSH TIME   /   SEC","CLEAN PASSES","CLEAN LAPS","SAVE TIME   /   SEC","SUCCESSFUL CALLS","PIT AND CLEAN LAP","RACE WIN","SAFE LAPS"};
+    void ShowCareer(){
+        int chapter=stage/3;
+        var c=book.Career;
+        var r=TeamRound.Calendar[stage];
+        var t=new string[32];
+        t[0]="B-SPEC    /    "+chapters[chapter];
+        t[1]=$"{chapter+1} / {TeamRound.Chapters}";
+        t[2]=Model.All[book.Selected].name;
+        t[3]=c.Champion?"CHAMPION":$"GRADE {c.Grade}    /    {c.Points} OF {3*c.marks.Length} GOALS";
+        t[4]=$"CHAPTER     {c.ChapterScore(chapter)} / {TeamCareer.Required(chapter)} GOALS    +    ALL 3 FINISHES";
+        t[5]=tasks[(int)r.task]+"    "+r.goal;
+        t[6]=$"FINISH P{r.target} OR HIGHER";
+        t[7]=$"{r.laps} LAP{(r.laps==1?"":"S")}   /   {r.grid} CARS   /   {skies[(int)r.weather]}   /   {hours[(int)r.hour]}";
+        t[8]=$"{TeamCareer.Bonus(stage)} CR PER NEW GOAL";
+        t[9]=note!=""?note:c.Open(stage)?$"{book.Balance} CR":"LOCKED";
+        for(int i=0;i<3;i++){
+            int n=chapter*3+i;
+            var next=TeamRound.Calendar[n];
+            t[10+i]=$"{n+1:00}    {Tracks.Venues[next.venue]}";
+            t[14+i]=!c.Open(n)?"LOCKED":c.best[n]==0?"READY":$"BEST P{c.best[n]}    /    {TeamCareer.Count(c.marks[n])} OF 3";
+        }
+        t[17]=r.Mode==Discipline.Endurance?"FINISH   /   PIT REQUIRED":"FINISH THE RACE";
+        t[18]=$"LV {book.Team.Level(0)}    /    {book.Team.Available} TRAINING PTS";
+        Publish(t,stage%3,stage,c.marks[stage]|(c.Open(stage)?8:0));
+    }
     void Show(){
+        if(view==4){ShowCareer();return;}
         var s=locked?current:Prepare();
         var car=Model.All[model];
         var spec=new Spec(book.Prepared(s));
@@ -147,9 +208,12 @@ internal unsafe sealed class CupMenu
         for(int i=0;i<3;i++)text[27+i]=$"{branches[i]}     {team.training[i]} / {TeamBook.MaxTraining}";
         text[30]=$"{team.drivers[0].starts} STARTS    /    {team.drivers[0].podiums} PODIUMS";
         text[31]=results?"A   NEW SEASON":s.Active?"A   CONTINUE":"A   START";
+        Publish(text,row,s.round,(confirm?1:0)|(locked?2:0)|(results?4:0));
+    }
+    void Publish(string[] text,int cursor,int round,int flags){
         byte* lines=stackalloc byte[32*64];
         new Span<byte>(lines,32*64).Clear();
         for(int i=0;i<text.Length;i++)Drive.Label(lines+i*64,64,text[i]??"");
-        drive_cups(view,row,s.round,(confirm?1:0)|(locked?2:0)|(results?4:0),lines);
+        drive_cups(view,cursor,round,flags,lines);
     }
 }
