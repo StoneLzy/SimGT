@@ -39,3 +39,16 @@ Fit 和 Swift 筑波八车各持续 600 秒，真实物理 144,000 步、各完�
     Tests/run enginestint Swift /tmp/SimGT-Swift.f32 TC 600 cabin
 
 正式包 SHA-256：00ef0dae93b91ebcb14c8e4da1e05a8a01a9d194c0a95625f5ebabbf9459ad62。固定原始包 df5349a1b9c0395cbfedd21541eabc44ba738a065637da92676441a8d5831275 由原提交保留。所有原始录音及许可维持不变。音色与听觉疲劳仍需用户同一音量亲听确认；NPC 距离/扬声器/真实座舱与当前固定监听并不等价，不应宣布完成所有主观声音优化。下一轮清理仍以 [CLEANUP](../Builds/SimGT-Audio-20261231/CLEANUP.md) 为准。
+
+
+## 桌面 Combined 4.4.2 候选与存档边界
+
+本机可运行候选为 Builds/SimGT-4.4.2-Audio.app。与原 Builds/SimGT-4.4.2.app 具有相同 4.4.2、build 442、bundle ID 和已有公开项目配置。正式 Combined 构建成功（4354 MiB、54.1s），重新签名校验通过，63 份来源/许可文件与仓库字节一致。对实际 UnityFS 中的整个发动机样本包 10,616,135 字节做精确匹配，通过。[实际包声库校验脚本](../Builds/SimGT-Audio-20261231/Final/verify_player_bank.py)。只剩既有 Film.shader:695 关于 rearSample 的编译器警告，本轮未改画面。正式玩家端使用原有 fleet QA，仅 Fit、Swift，隔离档从经销商、购买、改装、ABC 重读到真实赛道行驶（各6.24秒）；13.0 秒零错误，退出 CHECK DRAINED 0。[运行证据](../Builds/SimGT-Audio-20261231/Final/combined-runtime.log)。
+
+正常双击候选和原 Combined 共用 Application.persistentDataPath/Club-Combined/Driver.json，并照常写回进度，非隔离环境。ProfileStore.cs 与 main 原版完全相同，Pilot 原字段/存档逻辑未变（共用类型仅移出独立文件）；此轮未读取或写入用户真实档，不能声称完成真实档往返。保留旧APP，可在首次正常试玩前自行备份 Club-Combined 目录。
+
+已经实际通过的隔离 QA 启动方法（并非手动自由游玩）：
+
+    SIMGT_TEST_MODELS=Fit,Swift SIMGT_BUILD="$PWD/Builds/SimGT-4.4.2-Audio.app" Tests/player fleet 960
+
+脚本附带 -simCheck，Pilot.Trial 为 true、Pilot.Load 创建新的内存档，Save 不写玩家档。不要以旧单机4.2.0标识作为新4.4.2发行包；本轮误打出的单机临时APP已经在验证正确Combined包后安全删除。不要重复上述通过的测试，后续以用户实际同音量试听为准。
