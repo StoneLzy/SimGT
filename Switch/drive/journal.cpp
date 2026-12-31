@@ -1,3 +1,6 @@
+#ifdef __SWITCH__
+#define _POSIX_C_SOURCE 200809L
+#endif
 // Driver records are separate from telemetry. Never truncate the active
 // generation. On SD a short write or power loss leaves the other slot intact.
 #include <cerrno>
