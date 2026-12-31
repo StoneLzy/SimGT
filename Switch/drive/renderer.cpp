@@ -54,6 +54,7 @@ mat4 lightVP;
 vec3 eye;
 const vec3 paints[]={vec3(.018,.098,.57),vec3(.82,.84,.86),vec3(.56,.012,.014),vec3(.026,.032,.04)};
 int paintIndex=0;
+vec3 playerCustomPaint{};bool hasCustomPaint=false;
 struct Mesh {
     size_t offset;
     int base;
@@ -121,6 +122,7 @@ struct IdentityPanel {
     int page=0,row=0,n=0,colors[8]{};
     char text[24][128]{},driver[64]{};
 } driverIdentity;
+struct TunerPanel {char lines[24][384]{};int open=0,row=0,count=0,flags=0;} tunerPanel;
 bool inCup=false,directing=false,inCareer=false,radioCamera=false;
 char currentRadio[160]{};
 char market[6][64]{};
@@ -338,6 +340,7 @@ GLuint program(const char *vs,const std::string &fs) {
 }
 
 #include "driver_studio.h"
+#include "vinyl.h"
 
 namespace hud {
 struct Point { vec2 position,uv;vec4 color;float field=0; };
@@ -574,7 +577,7 @@ void catalogue() {
                  (!stockModel(browseModel())?"改装车商店专售":canBuy?"X    购买":"余额不足"),156,655,18,canBuy?teal:red);
             if (car.copies>1) text("Y    下一辆",467,655,18,teal);
             if(browse.view==0)right("L / R 翻页    R3 切换车库 / 展厅",1123,621,17,ice);
-            else right("L / R 翻页    ← → 分类    L3 品牌 / 类别    R3 切换",1123,621,17,ice);
+            else right(browse.view==2?"L / R 翻页   ← → 分类   L3 品牌 / 类别   R3 切换   ZR 改装":"L / R 翻页    ← → 分类    L3 品牌 / 类别    R3 切换",1123,621,16,ice);
             right(browse.view==2&&car.copies==0?"ZL 对比    A 试车    B 返回":"ZL 对比    A 选择    B 返回",1122,655,20,teal);
         }
         return;
@@ -840,10 +843,41 @@ void strategy(const float *p,bool demo){
 }
 #include "school_hud.h"
 #include "identity_hud.h"
+void tunerSalon(){
+    const auto& t=tunerPanel;auto s=t.lines;const bool whole=t.flags&1,kit=t.flags&2;
+    rect(0,0,1280,720,vec4(.005,.017,.032,.74));rect(72,38,1136,644,vec4(.014,.038,.061,.98));
+    rect(72,38,1136,5,teal);text("改装车商店",117,109,44,white,Headline);
+    right(s[8],1159,106,27,teal,Medium);
+    text(s[17],119,154,19,ice);rect(119,171,474,1,rule);
+    for(int i=0;i<t.count;i++){
+        float y=176+i*50;bool active=i==t.row;
+        if(active){rect(119,y,473,48,vec4(.017,.195,.213,1));rect(119,y,4,48,teal);}
+        text(s[i],138,y+31,fitSize(s[i],434,22,Medium),active?teal:white,Medium);
+        rect(122,y+49,470,1,rule);
+    }
+    rect(620,172,539,432,vec4(.025,.068,.092,1));
+    text(s[9],643,220,fitSize(s[9],490,26,Headline),white,Headline);
+    text(s[10],643,257,27,teal,Medium);text(s[11],643,291,fitSize(s[11],492,21,Medium),ice,Medium);
+    text(s[12],643,339,25,white,Headline);text(s[13],643,371,19,ice,Medium);
+    rect(643,392,493,1,rule);
+    text("改装整车",643,434,22,white,Medium);
+    right(s[14],1136,434,27,whole?teal:red,Headline);
+    text("改装套件",643,486,22,white,Medium);
+    right(s[15],1136,486,27,kit?teal:ice,Headline);
+    text(s[18],643,521,19,ice,Medium);text(s[16],643,566,19,teal,Medium);
+    text("L / R 分类   ↑ ↓ 选择   X 整车   Y 套件   B 返回",117,651,21,ice);
+    if(t.flags&12){
+        rect(0,0,1280,720,vec4(.002,.01,.019,.76));rect(280,185,720,350,vec4(.012,.036,.058,1));rect(280,185,720,4,teal);
+        text(s[19],322,252,32,white,Medium);text(s[10],322,295,24,teal,Medium);
+        text(s[20],322,343,22,ice,Medium);right(s[22],960,384,28,white,Headline);
+        text(s[21],322,432,20,ice);text("A 确认交付       B 取消",322,493,22,teal,Medium);
+    }
+}
 void layout(const float* p,int mode,bool paused,bool profile,int view) {
     char s[128];
     const int entries=int(p[grid::count]);
     const bool sprint=entries>1;
+    if(!bench.done && !mode && tunerPanel.open){tunerSalon();flush();return;}
     if(!bench.done && !mode && driverIdentity.page){identityPanel();flush();return;}
     if(!bench.done && (academy.view==1 || academy.view==3 || academy.view==4)){academyPanel();flush();return;}
     if (mode && !bench.done && !academy.view && p[grid::state]>0) {standings(p,mode);flush();return;}
@@ -1652,8 +1686,8 @@ void render(const float *p,bool beforeHud=false) {
             const vec3 dir(sinf(q[3]),0,cosf(q[3])), side(dir.z,0,-dir.x);
             const mat4 base=id?chassis(q,pos,dir,side):body;
             const auto &asset=cars[models[int(q[grid::model])].asset+(id?1:0)];
-            set(carPass,"car",pos);
-            set(carPass,"paint",id?liveries[id]:paints[paintIndex]);
+            set(carPass,"car",pos);vinyl::use(carPass,id==0);
+            set(carPass,"paint",id?liveries[id]:hasCustomPaint?playerCustomPaint:paints[paintIndex]);
             set(carPass,"braking",q[10]);
             for (const Mesh &m:asset.parts) {
                 mat4 transform=base;
@@ -1868,6 +1902,20 @@ extern "C" void drive_probe_result(int success) {
     live::inventory(success!=0);
 }
 
+extern "C" int drive_vinyl_init(const unsigned char* data,int length){return vinyl::init(data,length);}
+extern "C" int drive_vinyl(const float* p,int count,float w,float h,float len,float bias,int bonnet,int canopy){
+    return vinyl::bake(p,count,w,h,len,bias,bonnet,canopy);
+}
+extern "C" void drive_player_paint(int encoded){
+    hasCustomPaint=encoded>0&&encoded<=0x1000000;
+    if(hasCustomPaint){int rgb=encoded-1;playerCustomPaint=pow(vec3((rgb>>16)&255,(rgb>>8)&255,rgb&255)/255.f,vec3(2.2f));}
+}
+extern "C" void drive_tuner(int open,int row,int n,int flags,const char* captions){
+    if(!open){tunerPanel.open=0;choosing=flags==1;if(choosing)browseRefresh(selectedCar);return;}
+    if(!captions||n<1||n>8||row<0||row>=n)return;
+    memcpy(tunerPanel.lines,captions,sizeof tunerPanel.lines);
+    tunerPanel.open=1;tunerPanel.row=row;tunerPanel.count=n;tunerPanel.flags=flags;
+}
 extern "C" int drive_shelf(int group,int index,int n,const char* labels,const int* membership){
     if(group<0||group>1||index!=int(shelves[group].size())||index>48||n!=modelCount||!labels||!membership)return 0;
     StockShelf shelf;
@@ -2316,6 +2364,10 @@ extern "C" int drive_input(float *axes) {
         else if(bench.test==live::Guides){in=guideInput(bench.tickWait);axes[43]=(bench.tickWait==16||bench.tickWait==19||bench.tickWait==22)?1.f:0.f;}
         else {in=schoolInput(bench.tickWait);axes[43]=(bench.tickWait==14||bench.tickWait==17)?1.f:0.f;}
     }
+    if(tunerPanel.open){
+        int key=in.back?12:in.start?11:in.stats?1:in.quality?2:in.previous?5:in.camera?6:in.demo?8:in.reset?9:0;
+        if(key){axes[9]=8;axes[10]=key;}in={};
+    }
     if(driverIdentity.page){
         driverStudio::move(in);
         int k=in.back?12:in.start?11:in.stats?1:in.quality?2:in.aa?3:in.mark?4:
@@ -2520,6 +2572,9 @@ extern "C" int drive_input(float *axes) {
                 axes[9]=1;axes[10]=float(browseModel());
             }
         } else if (in.back || in.pause) choosing=false;
+        else if(ledger.visible && !bench.test && browse.view==2 && in.gas>.95f) {
+            choosing=false;axes[9]=8;axes[10]=0;
+        }
         else if (ledger.visible && !bench.test && in.spin) {
             int old=browseModel();browse.view=(browse.view+1)%3;browse.group=0;browse.shelf=0;browseRefresh(old);
         } else if (ledger.visible && !bench.test && browse.view && in.power) {
@@ -2760,6 +2815,7 @@ extern "C" void drive_close(int error){
             hud::loading(1.f,"正在保存运行记录");
             if (!trace::save()) fail("Frame log could not be saved. Check SD card free space.");
         }
+        vinyl::release();
         driverStudio::release();
         hud::releaseNameFont();
         shutdownDisplay();

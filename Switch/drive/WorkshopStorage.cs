@@ -6,7 +6,8 @@ using SimGT;
 // serializes the workshop. Keep the full garage in memory while driving.
 internal sealed unsafe partial class DriverBook
 {
-    const int Limit=512*1024;
+    // 438 possible VIN rows × 3 slots × 48 marks × ≤38 bytes, plus existing records.
+    const int Limit=4*1024*1024;
     internal Setup Tune=>pilot.Tune;
     internal int Slot=>pilot.Slot;
     internal int Tyres=>pilot.Stock(pilot.Parked);
@@ -57,6 +58,7 @@ internal sealed unsafe partial class DriverBook
         WriteGuideSettings(w);
         w.Write(0x39465247);w.Write((byte)FreeReference);
         WriteIdentity(w,pilot.card);
+        WriteDesigns(w,pilot);
         return stream.ToArray();
     }
 
@@ -102,6 +104,7 @@ internal sealed unsafe partial class DriverBook
             result.ghost=m!=0;result.school.reference=Math.Max(0,m-1);
         }
         if(revision>=10)result.card=ReadIdentity(r);
+        if(revision>=11)ReadDesigns(r,result);
         if(stream.Position!=length)throw new InvalidDataException();
         return result;
     }

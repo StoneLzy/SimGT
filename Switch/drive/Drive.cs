@@ -120,6 +120,7 @@ internal static unsafe class Drive
 
     [DllImport(Native)] static extern int drive_shelf(int group,int index,int n,byte* labels,int* membership);
     [DllImport(Native)] static extern void drive_catalogue_state(int* state);
+    [DllImport(Native)] static extern void drive_player_paint(int encoded);
     static void RegisterShelves(){
         byte* text=stackalloc byte[64*3];int* membership=stackalloc int[Model.All.Length];
         void Add(int group,int row,StockShelf shelf){
@@ -146,8 +147,9 @@ internal static unsafe class Drive
         string replay = Environment.GetEnvironmentVariable("NX_REPLAY");
         bool books=Environment.GetEnvironmentVariable("NX_BOOK_TEST")!=null;
         bool courses=Environment.GetEnvironmentVariable("NX_LAPS_TEST")!=null;
+        string tunerTest=Environment.GetEnvironmentVariable("NX_TUNER_TEST");
         string schoolTest=Environment.GetEnvironmentVariable("NX_SCHOOL_TEST");
-        bool test = schoolTest!=null || courses || books || replay != null || Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
+        bool test = tunerTest!=null || schoolTest!=null || courses || books || replay != null || Environment.GetEnvironmentVariable("NX_MOTION_TEST") != null;
 #endif
         int error = 0;
         bool scratch=false,verifiedCup=false;
@@ -162,6 +164,7 @@ internal static unsafe class Drive
             int id = Array.FindIndex(Model.All, x=>x.file=="R34");
 #if !SWITCH_NX
             if(schoolTest!=null)return schoolTest=="guides"?SchoolTest.Guides(id):SchoolTest.Run(id,schoolTest=="all"||schoolTest=="fixture",schoolTest=="fixture");
+            if(tunerTest!=null)return TunerTest.Run(road,id,tunerTest);
             if(courses)return CircuitTest.Run(id);
             if(books)return DriverBookTest.CheckBook(road,id);
             Session NewSession(bool demo) => new Weekend(road,id,demo).Run;
@@ -203,6 +206,7 @@ internal static unsafe class Drive
             CupMenu cups=null;
             SchoolMenu school=null;
             DriverMenu profileEditor=null;
+            TunerMenu tuner=null;int lastPaint=-1;var vinylOutput=new VinylOutput();
             Instructor testDriver=null;
             int parkedCar=id,freeRuns=0;bool freeReported=false;
             bool cupWorkshop=false;
@@ -221,6 +225,7 @@ internal static unsafe class Drive
             bool weekend=Environment.GetEnvironmentVariable("NX_WEEKEND_TEST")!=null;
             bool tuning=Environment.GetEnvironmentVariable("NX_TUNE_TEST")!=null;
             bool identityTest=Environment.GetEnvironmentVariable("NX_IDENTITY_TEST")!=null;
+            bool tunerUi=Environment.GetEnvironmentVariable("NX_TUNER_UI_TEST")!=null;
             bool catalogueTest=Environment.GetEnvironmentVariable("NX_CATALOGUE_TEST")!=null;
             int* catalogueState=stackalloc int[8];
             bool events=Environment.GetEnvironmentVariable("NX_EVENT_TEST")!=null;
@@ -255,7 +260,17 @@ internal static unsafe class Drive
                 if(book!=null && axes[9]>0){
                     axes[0]=0; // A garage action must not integrate menu time.
                     int request=(int)axes[9],value=(int)axes[10];
-                    if(request==7){
+                    if(request==8){
+                        tuner??=new TunerMenu(book);
+                        var outcome=tuner.Input(value);
+                        if(outcome==TunerMenu.Result.Whole||outcome==TunerMenu.Result.Kit){
+                            if(outcome==TunerMenu.Result.Kit){
+                                workshop=new WorkshopMenu(book,tuner.DraftSlot,tuner.Offer.build);
+                                if(!workshop.Input(0))workshop=null;
+                            }
+                            tuner=null;axes[8]=book.Selected;action=2;
+                        }else if(outcome==TunerMenu.Result.Close)tuner=null;
+                    }else if(request==7){
                         if(profileEditor==null)profileEditor=new DriverMenu(book);else if(!profileEditor.Handle(value))profileEditor=null;
                     }else if(request==6){
                         school??=new SchoolMenu(book);
@@ -452,6 +467,9 @@ internal static unsafe class Drive
                     var call=(run.time-run.CallStamp<2.2f?ClubGame.RaceReply(run.LastCall):null)??ClubGame.DriverMessage(e.ai.Intent,e.ai.Order);
                     if(call!=lastRadio){lastRadio=call;SendRadio(call);}
                 }else lastRadio=null;
+                int currentPaint=run.player.car.spec.setup.enamel;
+                if(currentPaint!=lastPaint){drive_player_paint(currentPaint);lastPaint=currentPaint;}
+                vinylOutput.Update(run.player.car.spec.setup);
                 drive_frame(pose);
 #if !SWITCH_NX
                 if(careerTest)Console.WriteLine($"career {++frame} {game.CommandRound} {run.directing} {run.PaceOrder} {pose[Weekend.CareerInfo+8]} {pose[Weekend.CareerInfo+9]} {run.player.resets} {book.Balance} {book.Career.Completed} {book.RaceSerial}");
@@ -467,6 +485,7 @@ internal static unsafe class Drive
                     var setup=run.player.car.spec.setup;
                     Console.WriteLine($"tune {++frame} {action} {book.Slot} {book.Balance} {setup.ecu} {setup.tyre} {run.ticks} {book.Paint} {book.State} {run.mode}");
                 }
+                if(tunerUi)Console.WriteLine($"tunerui {++frame} {(tuner!=null?1:0)} {(workshop!=null?1:0)} {book.Selected} {book.Vin} {book.Slot} {book.Balance} {book.Tune.Layers} {(book.Tune.driftControls?1:0)}");
                 if(catalogueTest){
                     var v=catalogueState;drive_catalogue_state(v);
                     Console.WriteLine($"catalogue {++frame} {v[0]} {v[1]} {v[2]} {v[3]} {v[4]} {v[5]} {v[6]} {v[7]} {book.Selected} {book.Vin} {book.Balance}");

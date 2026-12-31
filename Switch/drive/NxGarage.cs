@@ -20,7 +20,6 @@ namespace SimGT
         }
         public int[] slots=new int[Model.All.Length];
         public Setup[] garage=new Setup[Model.All.Length*3];
-        public int[] tunerRights=new int[Model.All.Length];
         public Setup Tune=>garage[SlotIndex];
         static void Restrict(ref int n,int lo=0,int hi=3)=>n=SMath.Limit(n,lo,hi);
         internal void RestoreNx(int model,int serial,bool[] owned,int[] extras) {

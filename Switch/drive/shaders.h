@@ -50,7 +50,7 @@ layout(location=3) in vec2 uv;
 layout(location=4) in float id;
 uniform mat4 VP,model,sunVP;
 uniform vec3 eye;
-out vec3 world,N,vcolor;
+out vec3 world,N,vcolor,localP,panelNormal;
 out vec2 tex;
 out vec3 projected;
 flat out int material;
@@ -62,7 +62,7 @@ void main(){
     vec4 p=model*vec4(pos,1.);
     N=mat3(model)*normal;
 #endif
-    world=p.xyz;
+    world=p.xyz;localP=pos;panelNormal=normal;
     tex=uv;
     material=int(id+.5);
     vcolor=tint.rgb*tint.rgb;
@@ -78,7 +78,7 @@ void main(){ gl_Position=sunVP*vec4(pos,1.); }
 static const char *depthFrag = R"glsl(void main(){})glsl";
 
 static const char *varyings = R"glsl(
-in vec3 world,N,vcolor;
+in vec3 world,N,vcolor,localP,panelNormal;
 in vec2 tex;
 in vec3 projected;
 flat in int material;
@@ -356,6 +356,30 @@ uniform vec3 paint;
 uniform vec3 car;
 uniform float braking;
 uniform float showroom;
+uniform vec3 panelFlags,panelDimensions,bonnetPaint,canopyPaint;
+uniform float panelBias;
+uniform sampler2D transferMap;
+vec3 decals(vec3 c){
+    if(panelFlags.x+panelFlags.y+panelFlags.z<.5)return c;
+    vec3 p=localP,n=normalize(panelNormal);
+    vec3 u=vec3(p.x/panelDimensions.x,p.y/panelDimensions.y-.5,(p.z-panelBias)/panelDimensions.z);
+    if(panelFlags.y+panelFlags.z>.5){
+        float bonnet=smoothstep(.12,.128,u.z)*(1.-smoothstep(.437,.447,u.z))*
+            (1.-smoothstep(.349,.361,abs(u.x)))*smoothstep(.414,.596,n.y)*(1.-smoothstep(.706,.726,u.y+.5));
+        float roof=smoothstep(.838,.859,u.y+.5)*smoothstep(.16,.456,n.y);
+        c=mix(c,bonnetPaint,panelFlags.y*bonnet);c=mix(c,canopyPaint,panelFlags.z*roof);
+    }
+    if(panelFlags.x<.5)return c;
+    vec3 f=abs(n),du=dFdx(u),dv=dFdy(u);
+    vec2 uv,dx,dy;vec4 tile;
+    if(f.y>f.x&&f.y>f.z){tile=vec4(0,.5,.5,.5);uv=u.xz;dx=du.xz;dy=dv.xz;}
+    else if(f.x>=f.z){vec2 mirror=vec2(p.x<0.?-1.:1.,1.);tile=vec4(0,p.x<0.?0.:.25,1.,.25);uv=u.zy*mirror;dx=du.zy*mirror;dy=dv.zy*mirror;}
+    else {vec2 mirror=vec2(u.z>=0.?-1.:1.,1.);tile=vec4(.5,u.z>=0.?.5:.75,.5,.25);uv=u.xy*mirror;dx=du.xy*mirror;dy=dv.xy*mirror;}
+    vec2 st=tile.xy+clamp(uv+.5,.003,.997)*tile.zw;
+    vec4 coat=textureGrad(transferMap,st,dx*tile.zw,dy*tile.zw);
+    float cov=(1.-smoothstep(.492,.5,max(abs(uv.x),abs(uv.y))))*(1.-smoothstep(.016,.052,max(length(dx),length(dy))));
+    return c*(1.-coat.a*cov)+coat.rgb*cov;
+}
 void main(){
     vec3 n=normalize(N), v=normalize(eye-world);
     float f=pow(1.-clamp(dot(n,v),0.,1.),4.);
@@ -368,7 +392,7 @@ void main(){
     vec3 c=vcolor, highlight=vec3(1.,.95,.86);
     float reflectance=.024, gloss=48., rough=4.6;
     if(material==20){
-        c=paint*(.28+vcolor.b*1.46)*(.79+.22*n.y);
+        c=decals(paint)*(.28+vcolor.b*1.46)*(.79+.22*n.y);
         reflectance=.14+.46*f; gloss=390.;rough=1.55;
     } else if(material==21){
         c=vec3(.009,.014,.022);reflectance=.25+.54*f;gloss=470.;rough=1.1;

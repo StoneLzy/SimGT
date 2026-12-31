@@ -17,7 +17,7 @@
 #include <algorithm>
 
 namespace {
-constexpr size_t maxBytes=512*1024;
+constexpr size_t maxBytes=4*1024*1024;
 char scratch[256];
 bool location(int slot,char *path,size_t cap,bool create) {
 #ifdef __SWITCH__

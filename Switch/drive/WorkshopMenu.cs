@@ -22,9 +22,10 @@ internal sealed unsafe class WorkshopMenu
     Ask confirm;
     string status="";
     int page,row,count;
-    internal WorkshopMenu(DriverBook owner,int slot=-1){
+    internal WorkshopMenu(DriverBook owner,int slot=-1,Setup draft=null){
         book=owner;bench=owner.OpenWorkshop();
         if(slot>=0)bench?.Switch(slot);
+        if(draft!=null&&bench!=null)bench.Set(draft.Copy());
     }
     internal bool Input(int key){
         if(bench==null){book.Show();return false;}

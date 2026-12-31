@@ -20,9 +20,10 @@
     <EmbeddedResource Include="../../Assets/Resources/Models/Overalls.sgmesh" LogicalName="Overalls" />
     <EmbeddedResource Include="../../Assets/Resources/Style/KoyoSC.ttf" LogicalName="IdentityFont" />
     <EmbeddedResource Include="../../Assets/Resources/Surface/Numbers.png" LogicalName="IdentityNumbers" />
+    <EmbeddedResource Include="../../Assets/Resources/FX/Letterforms.png" LogicalName="Letterforms" />
     <EmbeddedResource Include="../tests/fixtures/academy99.bin" LogicalName="Test.School99" />
     <EmbeddedResource Include="../../Assets/Resources/Style/MenuGlyphs.bytes" LogicalName="MenuGlyphs" />
-    <Compile Include="Weekend.cs;SchoolSession.cs;SchoolStorage.cs;SchoolMenu.cs;GuideDisplay.cs;NxGhost.cs;DriverIdentity.cs" />
+    <Compile Include="Weekend.cs;SchoolSession.cs;SchoolStorage.cs;SchoolMenu.cs;GuideDisplay.cs;NxGhost.cs;DriverIdentity.cs;TunerStorage.cs;TunerMenu.cs;VinylOutput.cs" />
     <Compile Include="../../Assets/Scripts/Game/SchoolProgress.cs;../../Assets/Scripts/Game/Recorder.cs;../../Assets/Scripts/Game/DriverCard.cs;../../Assets/Scripts/Game/Registration.cs" />
     <Compile Include="Instruments.cs" />
     <Compile Include="../../Assets/Scripts/Frontend/DriverDisplay.cs" />
@@ -44,10 +45,10 @@
     <Compile Include="../../Assets/Scripts/Game/Collection.cs" />
     <Compile Include="../../Assets/Scripts/Game/TyreInventory.cs" />
     <Compile Include="../../Assets/Scripts/Game/WeekendPlan.cs" />
-    <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs;../../Assets/Scripts/Game/ShowroomCatalogue.cs" />
+    <Compile Include="../../Assets/Scripts/Game/ShowroomStock.cs;../../Assets/Scripts/Game/ShowroomCatalogue.cs;../../Assets/Scripts/Game/TunerOrders.cs" />
     <Compile Include="FrameSampler.cs" />
     <Compile Include="DriveAudio.cs" />
-    <Compile Include="../tests/SchoolTest.cs;../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/CupTest.cs;../tests/CareerTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
+    <Compile Include="../tests/SchoolTest.cs;../tests/MotionTest.cs;../tests/DriverBookTest.cs;../tests/TunerTest.cs;../tests/CupTest.cs;../tests/CareerTest.cs;../tests/CircuitTest.cs" Condition="'$(NX)' != 'true'" />
     <Compile Include="../../Assets/Scripts/View/ChaseResponse.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/**/*.cs" />
     <EmbeddedResource Include="../../Assets/Resources/Audio/Trackside.bytes" LogicalName="Trackside" />
