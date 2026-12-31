@@ -56,13 +56,24 @@ namespace SimGT
         {
             readonly float[] clip,makeup;
             public readonly int steps,period,events;
-            public readonly float increment;
+            public readonly float increment,firingPhase;
             public Take(byte[] src,int start,int events,int layers,int turns){
                 clip=new float[layers*Size];
                 steps=layers-1;period=turns;this.events=events;
                 increment=Size/(float)(turns*events);
                 for(int i=0;i<clip.Length;i++,start+=2)
                     clip[i]=(short)(src[start]|src[start+1]<<8)*(1f/32768);
+                // Calculate phase of the first actual firing harmonic
+                // once from the middle row. Each layer's crank rate stays
+                // locked; only its starting phase is adjusted.
+                int row=layers/2*Size;
+                double real=0,imag=0,angle=2*Math.PI*events*turns/Size;
+                double cs=Math.Cos(angle),sn=Math.Sin(angle),x=1,y=0;
+                for(int k=0;k<Size;k++){
+                    real+=clip[row+k]*x;imag-=clip[row+k]*y;
+                    double next=x*cs-y*sn;y=x*sn+y*cs;x=next;
+                }
+                firingPhase=(float)(Math.Atan2(imag,real)/(2*Math.PI));
                 // Adjacent phase-aligned grains can be almost identical at
                 // idle and much less correlated on boost. Precompute the
                 // midpoint correction for each pair once on the main thread.
@@ -76,6 +87,13 @@ namespace SimGT
                     float rho=Clamp((float)(cross/Math.Max(total,1e-9)),0,1);
                     makeup[j]=4*(Sqrt(2/(1+rho))-1);
                 }
+            }
+            public float Phase(float offset)=>firingPhase+offset*period*events;
+            public float Align(float offset,float phase){
+                float diff=phase-Phase(offset);
+                diff-=Floor(diff+.5f);
+                float pos=offset+diff/(period*events);
+                return pos-Floor(pos);
             }
             public float Read(float p,float zone){
                 int index=(int)p;
@@ -91,17 +109,53 @@ namespace SimGT
         public struct Cursor
         {
             Take take;
-            double at;
-            float scale;
+            double at,position;
+            float scale,grain,fade;
+            // Let the recorded waveform run continuously. Select another
+            // whole-cycle offset only every 4--8 work cycles, and crossfade
+            // both moving read heads over three complete work cycles.
+            // The old one-cycle selection produced audible fast flutter
+            // in the Jazz exhaust around 5700 rpm. No pitch change or
+            // sample-time jump occurs while a head advances.
+            int activeOffset,targetOffset,remaining;
+            uint sequence;
+            bool vary,transition;
             public void Pick(Trackside set,Mic mic,float events,float offset){
                 take=set.Get(mic);
-                scale=take.increment*events;
-                at=offset*Size;
+                scale=take.increment*events;at=offset*Size;
+                vary=mic==Mic.CivicOff||mic==Mic.Jazz||mic==Mic.SwiftRev;
+                grain=Size/(float)take.period;position=at/grain;
+                position-=Math.Floor(position);
+                sequence=(uint)(offset*16777216)+((uint)mic+1)*31337;
+                activeOffset=targetOffset=0;
+                remaining=4+(int)(sequence%5);
+                transition=false;fade=0;
+            }
+            float Sample(int offset,float band){
+                double p=at+offset*grain;
+                if(p>=Size)p-=Size;
+                return take.Read((float)p,band);
             }
             public float Read(float turn,float band){
-                at+=turn*scale;
-                if(at>=Size)at-=Size;
-                return take.Read((float)at,band);
+                double advance=turn*scale;
+                at+=advance;if(at>=Size)at-=Size;
+                if(!vary)return take.Read((float)at,band);
+                position+=advance/grain;
+                if(position>=1){
+                    position-=Math.Floor(position);
+                    if(--remaining<=0&&!transition){
+                        sequence^=sequence<<13;sequence^=sequence>>17;sequence^=sequence<<5;
+                        targetOffset=(int)(sequence%(uint)take.period);
+                        transition=targetOffset!=activeOffset;
+                        fade=0;
+                        remaining=4+(int)((sequence>>16)%5);
+                    }
+                }
+                float first=Sample(activeOffset,band);
+                if(!transition)return first;
+                fade+=(float)(advance/grain)/3f;
+                if(fade>=1){activeOffset=targetOffset;transition=false;return Sample(activeOffset,band);}
+                return Lerp(first,Sample(targetOffset,band),Smooth(fade));
             }
         }
     }
@@ -180,9 +234,27 @@ namespace SimGT
             int events=EngineOrders.Events(spec);
             int seed=(id+1)*137+(index+1)*491;
             float Offset(int k)=>((seed*k+179)&4095)*(1f/4096);
-            tail.Pick(set,voice.pull,events,Offset(13));
-            block.Pick(set,voice.induction,events,Offset(33));
-            back.Pick(set,voice.coast,events,Offset(27));
+            float first=Offset(13),second=Offset(33),lift=Offset(27);
+            if(voice.coast==Trackside.Mic.CivicOff&&(spec.file=="Fit"||spec.file=="Swift")){
+                // These related measured layers had conflicting arbitrary
+                // initial firing phases. After removing the loud repeating
+                // sidebands the remaining main tones cancelled, making lift
+                // sound thin and raspy. Align only the two diagnosed cars to
+                // the pull's measured firing phase; no change in clock or
+                // rpm, no synthesis of another engine or change to voicing.
+                float phase=set.Get(voice.pull).Phase(first);
+                lift=set.Get(voice.coast).Align(lift,phase);
+                // Keep the measured pull/coast pressure phase aligned.
+                // The measured Jazz induction layer on Swift benefits
+                // from that alignment. Fit has an independently recorded
+                // Casing contact mic: retain its original phase, which
+                // avoids a strong mid-order beat under load.
+                if(voice.induction==Trackside.Mic.Jazz)
+                    second=set.Get(voice.induction).Align(second,phase+.125f);
+            }
+            tail.Pick(set,voice.pull,events,first);
+            block.Pick(set,voice.induction,events,second);
+            back.Pick(set,voice.coast,events,lift);
             tick.Pick(set,voice.idle,events,Offset(35));
             colour=Sat((spec.limit-4500)/4300);
             shape=Sat(spec.peakTorque/640f);
