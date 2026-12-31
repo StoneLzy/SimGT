@@ -1,5 +1,13 @@
 # SimGT NX · 初代 Switch 的基准与移植依据
 
+<a id="nx0710"></a>
+## 0.7.10 · M5 车手名片、原服饰3D预览及安全存档读写
+
+- 功能提交8257b1d，完整 NRO 970,027,184 字节，SHA-256 cd59cb46019da2693e3a4a5a390f3ee0cbf7aa01b2795127e2b4c29e747873c4。实际 NRO/ELF/ROMFS、Overalls.sgmesh、KoyoSC原字库、号码原贴图与新增原生函数均静态通过。MTP期间未连接主机；0.7.8为最后一次真机通过。
+- [验收](tests/IDENTITY-0.7.10.md)：实际车库→驾驶设定→车手资料，33帧取消和编辑保存、重新载入、非标准名称字形、720p/1080p各一轮，真实3D模型截图和精确牌照色，坏档及未知版本不覆盖，余额与VIN不变。原车牌物理装配和赛道上服饰显示尚待完成。采用原版 DriverCard/Registration、原始服饰网格和染色规则、原号码图集、以本机已有FreeType补动态字形。
+- DriverBook v10双槽、v1–v9全部迁移、写入失败不修改旧记录与恢复后重试。完整DriverBook/Workshop通过：42种起步天气、18个杯赛车阵与完整四站赛季、15站生涯42目标及重复奖励保护。实际主机键盘尚待测试。
+- 本机 Builds/NX/identity/portrait-720.png、portrait-1080.png 和 registration-720.png；原0.7.9和0.7.8保留。未重新打包Mac玩家应用。
+
 <a id="nx079"></a>
 ## 0.7.9 · 原桌面场景和用户认可 R3 音效
 
