@@ -52,7 +52,7 @@ def check_managed(romfs, mid):
                          "clkrstGetClockRate", "glad_glGetQueryObjectui64v",
                          "FrameSampler_Capture", "FrameSampler_Sample", "ChaseResponse_Offset",
                          "glad_glDrawElementsBaseVertex", "ZSTD_decompressDCtx"])
-        check(files["tsukuba.pack"].startswith(b"NXTC"+struct.pack("<I",3)), "unexpected circuit version")
+        check(files["tsukuba.pack"].startswith(b"NXTC"+struct.pack("<I",4)), "unexpected circuit version")
         check(b"force_full_application = true" in files["aot_config.ini"], "launch mode")
     else:
         required.extend(["nx_poll", "nx_ticks", "nx_frequency", "nx_result", "nx_error", "Physics_Main"])

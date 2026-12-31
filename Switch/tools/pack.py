@@ -51,7 +51,7 @@ def groups(parts, car=False):
         order = np.argsort(keys, kind="stable")
         for indices in np.split(order, np.nonzero(np.diff(keys[order]))[0]+1):
             used, remap = np.unique(p.faces[indices].ravel(), return_inverse=True)
-            buckets[(kind in (5,6,7,8), int(keys[indices[0]]))].append((v[used], remap.reshape(-1,3)))
+            buckets[(2 if kind==8 else int(kind in (5,6,7)), int(keys[indices[0]]))].append((v[used], remap.reshape(-1,3)))
     for key, entries in sorted(buckets.items()):
         vv, ii, n = [], [], 0
         for v, f in entries:
@@ -115,7 +115,7 @@ def pack(target):
     compressor=zstd.ZstdCompressor(level=4,write_checksum=True)
     sizes=collections.Counter()
     with open(target,"wb") as f:
-        f.write(b"NXTC"+struct.pack("<IIII",3,0,0,0))
+        f.write(b"NXTC"+struct.pack("<IIII",4,0,0,0))
         total=count=0
         def block(t,id,data):
             nonlocal total,count

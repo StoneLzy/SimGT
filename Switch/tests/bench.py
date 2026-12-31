@@ -26,7 +26,7 @@ def check(case, disconnected=False):
         (folder/"tsukuba.pack").symlink_to(directory/"tsukuba.pack")
         parent, child = socket.socketpair()
         parent.settimeout(30)
-        expected = {"power": [720, 720, 720, 540, 720],
+        expected = {"aa": [540,540,720,720,540,720], "power": [720, 720, 720, 540, 720],
                     "profile": [540, 540, 720, 720, 540, 540],
                     "suite": [540, 720, 540, 540], "preview": [540],
                     "laps": [540, 720], "save": [540, 540]}[case]
@@ -85,6 +85,9 @@ def check(case, disconnected=False):
                 assert image.size == (320, 180) and min(ImageStat.Stat(image).stddev[:3]) > 10
         else:
             assert not (folder/"latest.png").exists()
+        if case == "aa":
+            assert [m["variant"] for m in marks] == [1,2,1,2,2,2]
+            assert all(m["capture_rc"] == -1 and m["apm_mode"] == -1 for m in marks)
         if case == "power":
             assert all(m["variant"] == 1 and m["capture_rc"] == -1 for m in marks)
             assert all(r["apm_mode"] == r["apm_rc"] == r["charger"] == r["battery_pct"] ==
@@ -119,6 +122,7 @@ def check(case, disconnected=False):
               ("offline fallback" if disconnected else "all streamed rows match the local backup"))
 
 
+check("aa")
 check("power")
 check("profile")
 check("suite")

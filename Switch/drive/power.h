@@ -9,7 +9,7 @@ struct Power {
     static constexpr u32 Stock=0x00020003, FastGpu=0x92220008, FastMemory=0x92220007;
     bool psm=false, ts=false, sensorOpen=false, eligible=false, changed=false;
     u32 original=0, config=0;
-    int mode=-1, rc=-1, charger=-1, battery=-1, soc=-1, mv=-1, ma=-1;
+    int mode=-1, rc=-1, charger=-1, battery=-1, soc=-1;
     int64_t next=0;
     TsSession sensor{};
 
@@ -23,18 +23,12 @@ struct Power {
     void read() {
         mode=int(appletGetPerformanceMode());
         if (R_FAILED(appletGetCurrentPerformanceConfiguration(&config))) config=0;
-        charger=battery=soc=mv=ma=-1;
+        charger=battery=soc=-1;
         if (psm) {
             u32 pct=0;
             if (R_SUCCEEDED(psmGetBatteryChargePercentage(&pct))) battery=int(pct);
             PsmChargerType type;
             if (R_SUCCEEDED(psmGetChargerType(&type))) charger=int(type);
-            PsmBatteryChargeInfoFields fields{};
-            if (R_SUCCEEDED(psmGetBatteryChargeInfoFields(&fields))) {
-                // Negotiated limits only. These are not power measurements.
-                mv=int(fields.charger_input_voltage_limit);
-                ma=int(fields.charger_input_current_limit);
-            }
         }
         float value=0;
         if (sensorOpen && R_SUCCEEDED(tsSessionGetTemperature(&sensor,&value)))
@@ -84,7 +78,7 @@ struct Power {
         }
         f.apmMode=mode;f.apmConfig=config;f.apmRc=rc;
         f.charger=charger;f.battery=battery;f.socMc=soc;
-        f.usbMv=mv;f.usbMa=ma;
+        // Extended PSM limits are ambiguous on HOS 23.6. Leave both unavailable.
     }
 
     void stop() {

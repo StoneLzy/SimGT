@@ -21,7 +21,7 @@ Bench bench;
 int savedMarks=0;
 
 GLuint vao, atlas, skies, surfaces, shadow, framebuffer, scene, depthBuffer;
-GLuint skyProgram, worldProgram, carProgram, depthProgram, resolveProgram, hudProgram;
+GLuint skyProgram, worldProgram, wireProgram, carProgram, depthProgram, resolveProgram, hudProgram;
 GLint output;
 int width=960, height=540, batches=0, triangles=0;
 char failure[1024];
@@ -38,7 +38,7 @@ struct Mesh {
     float radius;
     size_t firstBox;
 };
-constexpr int chunkIndices=512*3; // NXTC v3, consecutive indices in the original order.
+constexpr int chunkIndices=512*3; // NXTC v4, consecutive indices in the original order.
 struct Box {vec3 center,half;};
 vector<Box> boxes;
 struct TrackDraws {
@@ -72,7 +72,11 @@ struct TrackDraws {
                                       GLsizei(counts.size()),bases.data());
         counts.clear();bases.clear();offsets.clear();
     }
-} trackDraws;
+} trackDraws, wireDraws;
+bool manualAA=false;
+#ifndef __SWITCH__
+const bool supersample=getenv("NX_AA_REFERENCE")!=nullptr;
+#endif
 GLuint geom, storage;
 size_t capacity, cursor;
 vector<Mesh> meshes;
@@ -319,7 +323,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
         }
         if (bench.active()) {
             rect(385,34,499,47,dark,9);
-            const char *stage=bench.capturePair() || bench.test==live::Preview || bench.test==live::Power ? bench.label(bench.pass) :
+            const char *stage=bench.capturePair() || bench.test==live::Preview || bench.test==live::Power || bench.test==live::AA ? bench.label(bench.pass) :
                               bench.test==live::Profile ? (bench.candidate()?"TEST B":"BASE A") : "RESOLUTION";
             snprintf(s,sizeof s,"%d / %d    %s    %dp    %s",bench.pass,bench.passes(),stage,height,live::connected()?"LIVE":"LOCAL");
             text(s,408,65,21,teal);
@@ -335,7 +339,7 @@ void layout(const float* p,int mode,bool paused,bool profile,int view) {
     }
     if (profile && !bench.done) {
         rect(38,187,318,154,dark);rect(38,187,4,154,teal);
-        snprintf(s,sizeof s,"%d x %d    /    %.1f FPS",width,height,stats.fps);
+        snprintf(s,sizeof s,"%d x %d    /    %.1f FPS%s",width,height,stats.fps,trace::current.variant==2?"   AA":"");
         text(s,54,215,21,teal);
         snprintf(s,sizeof s,"Frame   %.2f ms   max %.2f",stats.mean,stats.peak);
         text(s,54,243,18,white);
@@ -416,7 +420,7 @@ bool upload(uint32_t type,uint32_t key,const uint8_t *data,size_t size){
         if (key==6) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     } else if (type==4 && size && size%sizeof(vec2)==0){
         route.resize(size/sizeof(vec2));memcpy(route.data(),data,size);
-    } else if (type==5 && size>=32 && key<=11){
+    } else if (type==5 && size>=32 && key<=12){
         struct Section {uint32_t vertices,indices;vec3 lo,hi;} h;
         static_assert(sizeof(Section)==32);
         memcpy(&h,data,sizeof h);
@@ -452,7 +456,7 @@ bool load(){
     setvbuf(fp.get(),io.data(),_IOFBF,io.size());
     uint32_t hdr[5];
     if (fread(hdr,1,sizeof hdr,fp.get())!=sizeof hdr || memcmp(hdr,"NXTC",4) ||
-        hdr[1]!=3 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>96*1024*1024) return fail("Unexpected NXTC header");
+        hdr[1]!=4 || hdr[2]>8192 || hdr[3]==0 || hdr[4]>96*1024*1024) return fail("Unexpected NXTC header");
     capacity=hdr[4];
     geometryInit();
     vector<uint8_t> raw,packed;
@@ -480,6 +484,7 @@ bool load(){
     }
     fp.reset();
     trackDraws.prepare(boxes.size());
+    wireDraws.prepare(boxes.size());
     return (cursor==capacity && decoded==hdr[3] && !route.empty() && skies && surfaces && atlas && !meshes.empty())
         || fail("Incomplete Tsukuba pack");
 }
@@ -524,6 +529,7 @@ void render(const float *p) {
     const bool measure=bench.active();
     const bool candidate=!measure || bench.candidate();
     auto &timing=trace::current;
+    const bool filtered=timing.variant==2;
     int64_t then=measure?drive_ns():0;
     auto stage=[&](int &field) {
         if (!measure) return;
@@ -602,6 +608,9 @@ void render(const float *p) {
     batches=triangles=0;
     for(const auto &m:meshes) {
         if (m.group<10 || distance(m.center,eye)>325.f+m.radius) continue;
+        const bool wire=filtered && m.group==12;
+        if (wire && distance(m.center,eye)>52.f+m.radius) continue;
+        auto &list=wire ? wireDraws : trackDraws;
         bool visible=true;
         unsigned mask=0;
         for (int i=0;i<6;++i) {
@@ -614,7 +623,7 @@ void render(const float *p) {
         }
         if (!visible) continue;
         if (!candidate) {draw(m);continue;}
-        if (!mask || m.count<=chunkIndices) {trackDraws.add(m,0,m.count);continue;}
+        if (!mask || m.count<=chunkIndices) {list.add(m,0,m.count);continue;}
         size_t box=m.firstBox;
         for (int j=0;j<m.count;j+=chunkIndices,++box) {
             const Box &b=boxes[box];
@@ -625,7 +634,7 @@ void render(const float *p) {
                     keep=false;break;
                 }
             }
-            if (keep) trackDraws.add(m,j,std::min(chunkIndices,m.count-j));
+            if (keep) list.add(m,j,std::min(chunkIndices,m.count-j));
         }
     }
     if (candidate) trackDraws.submit();
@@ -659,16 +668,33 @@ void render(const float *p) {
         glDepthMask(GL_TRUE);
         glDepthFunc(GL_LESS);
     }
+    if (filtered && !wireDraws.counts.empty()) {
+        glBindVertexArray(geom);
+        use(wireProgram);
+        set(wireProgram,"model",mat4(1));
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        wireDraws.submit();
+        glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
+    }
     glDisable(GL_DEPTH_TEST);
     glBindFramebuffer(GL_FRAMEBUFFER,output);glViewport(0,0,1280,720);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,scene);
     glBindVertexArray(vao);glUseProgram(resolveProgram);
     set(resolveProgram,"pixel",vec2(1.f/width,1.f/height));
     set(resolveProgram,"fade",mode?0.f:1.f);
+    int filterMode=filtered?1:0;
+#ifndef __SWITCH__
+    if (supersample && bench.test==live::AA) filterMode=2;
+#endif
+    set(resolveProgram,"filterMode",filterMode);
     glDrawArrays(GL_TRIANGLES,0,3);
     stage(timing.resolveUs);
 #ifndef __SWITCH__
     if (bench.test==live::Profile) snapshotComparison();
+    if (bench.test==live::AA) snapshotEdges();
 #endif
     hud::layout(p,mode,paused,profile,camera);
     stage(timing.hudUs);
@@ -685,10 +711,11 @@ bool initialize() {
     std::string common=shader::common;
     skyProgram=program(shader::screen,common+shader::sky);
     worldProgram=program(shader::geometry,common+shader::varyings+shader::ground);
+    wireProgram=program(shader::geometry,common+shader::varyings+shader::wire);
     carProgram=program(shader::geometry,common+shader::varyings+shader::body);
     resolveProgram=program(shader::screen,shader::resolve);
     depthProgram=program(shader::depth,shader::depthFrag);
-    if (!(skyProgram && worldProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
+    if (!(skyProgram && worldProgram && wireProgram && carProgram && resolveProgram && depthProgram)) return fail("Shader initialization failed");
     hud::loading(.94f,"SUN & SHADOWS");
     if (!renderTarget()) return fail("Display target failed");
     if (!lightMap()) return false;
@@ -736,7 +763,7 @@ extern "C" int drive_input(float *axes) {
         bench.requested=0;
         bench.resolution=height;
         bench.advance=true;
-        if (bench.test==live::Profile || bench.test==live::Power) probes::start();
+        if (bench.test==live::Profile || bench.test==live::Power || bench.test==live::AA) probes::start();
     }
     if (bench.test && in.back) {
         probes::stop();
@@ -767,7 +794,17 @@ extern "C" int drive_input(float *axes) {
             ++bench.pass;
             if (bench.test==live::Power) probes::powerPass(bench.pass);
             bench.marked=false;
-            const int target=bench.targetHeight();
+            // Default for passes 1-2, faster handheld profile for 3-5,
+            // restored configuration for the last 720p comparison.
+            if (bench.test==live::AA) {
+                if (bench.pass==1) probes::powerPass(1);
+                if (bench.pass==3) probes::powerPass(3);
+                if (bench.pass==6) probes::powerPass(5);
+            }
+            int target=bench.targetHeight();
+#ifndef __SWITCH__
+            if (supersample && bench.test==live::AA) target=1440;
+#endif
             if (height!=target) {
                 height=target;width=height*16/9;
                 if (!renderTarget()) {fail("Test resolution switch failed");return -1;}
@@ -784,6 +821,7 @@ extern "C" int drive_input(float *axes) {
     if (bench.active()) probes::poll();
     int action=0;
     if (in.stats) profile=!profile;
+    if (in.aa && mode) manualAA=!manualAA;
     if (in.quality) {
         width=width==960?1280:960; height=width*9/16;
         if (!renderTarget()) {fail("Resolution switch failed");return -1;}
@@ -816,7 +854,7 @@ extern "C" int drive_input(float *axes) {
 
 extern "C" void drive_frame(float *p) {
     auto &r=trace::current;
-    r.variant=bench.active() ? bench.candidate() : 1;
+    r.variant=bench.active() ? (bench.filtered()?2:int(bench.candidate())) : (manualAA?2:1);
     r.mode=paused?-mode:mode; r.view=camera; r.height=height; r.gc=int(p[34]);
     r.steps=int(p[29]); r.sim=int(p[28]*1000); r.lap=int(p[11]*1000); r.meters=int(p[26]*10);
     r.clockMs=int(p[30]*1000);

@@ -181,20 +181,78 @@ void main(){
     color=vec4(film(col),1.);
 })glsl";
 
+// Integrate each periodic wire over the projected pixel. Drawing this group
+// after opaque geometry lets a subpixel wire transmit the actual background.
+static const char *wire = R"glsl(
+vec2 integral(vec2 x) {
+    x-=.459;
+    return floor(x)*.082 + min(fract(x),vec2(.082));
+}
+void main(){
+    vec2 grid=tex*vec2(11.,12.);
+    vec2 extent=max(fwidth(grid),vec2(.0001));
+    vec2 fill=clamp((integral(grid+extent*.5)-integral(grid-extent*.5))/extent,0.,1.);
+    float dist=length(world-eye);
+    float coverage=(fill.x+fill.y-fill.x*fill.y)*(1.-smoothstep(43.,52.,dist));
+    vec3 n=normalize(N);
+    float light=max(0.,dot(n,sun))*visibility();
+    vec3 lit=vcolor*.56*((.24+.15*n.y)*vec3(.84,.97,1.2)+light*vec3(1.02,.95,.81));
+    color=vec4(film(mix(lit,vec3(.59,.67,.76),1.-exp(-.000007*dist*dist))),coverage);
+}
+)glsl";
+
 static const char *resolve = R"glsl(
 in vec2 uv;
 uniform sampler2D scene;
 uniform vec2 pixel;
 uniform float fade;
+uniform int filterMode;
 out vec4 color;
+float luma(vec3 a){return dot(a,vec3(.299,.587,.114));}
+vec3 readScene(vec2 pos){return textureLod(scene,pos,0.).rgb;}
+float intensity(vec2 pos){return luma(readScene(pos));}
+
+// Short edge search based on Lottes' FXAA white paper. Work in display
+// space after tone mapping and before HUD. No history or extra framebuffers.
+vec3 resolveEdge(vec3 center){
+    vec2 dx=vec2(pixel.x,0.),dy=vec2(0.,pixel.y);
+    vec3 up=readScene(uv+dy),down=readScene(uv-dy);
+    vec3 left=readScene(uv-dx),right=readScene(uv+dx);
+    vec3 avg=(up+down+left+right)*.25;
+    if(filterMode==0) return mix(center,avg,.46*smoothstep(.095,.47,length(center-avg)));
+    float c=luma(center),n=luma(up),s=luma(down),w=luma(left),e=luma(right);
+    float hi=max(c,max(max(n,s),max(w,e))),lo=min(c,min(min(n,s),min(w,e)));
+    float contrast=hi-lo;
+    if(contrast<max(.045,hi*.135)) return center;
+
+    float nw=intensity(uv-dx+dy),ne=intensity(uv+dx+dy);
+    float sw=intensity(uv-dx-dy),se=intensity(uv+dx-dy);
+    float h=2.*abs(n+s-2.*c)+abs(nw+sw-2.*w)+abs(ne+se-2.*e);
+    float v=2.*abs(w+e-2.*c)+abs(nw+ne-2.*n)+abs(sw+se-2.*s);
+    vec2 along=h>=v?dx:dy;
+    vec2 across=h>=v?dy:dx;
+    float above=h>=v?n:e,below=h>=v?s:w;
+    bool negative=abs(below-c)>abs(above-c);
+    if(negative) across=-across;
+    float delta=(negative?below:above)-c;
+    float middle=c+.5*delta;
+    vec2 origin=uv+.5*across;
+    float threshold=.25*abs(delta);
+    float a=intensity(origin-along)-middle,b=intensity(origin+along)-middle;
+    float da=1.,db=1.;
+    if(abs(a)<threshold){da=2.5;a=intensity(origin-2.5*along)-middle;}
+    if(abs(b)<threshold){db=2.5;b=intensity(origin+2.5*along)-middle;}
+    if(abs(a)<threshold){da=5.;a=intensity(origin-5.*along)-middle;}
+    if(abs(b)<threshold){db=5.;b=intensity(origin+5.*along)-middle;}
+    if(abs(a)<threshold) da=8.;
+    if(abs(b)<threshold) db=8.;
+    float offset=(da<db?a:b)*delta>0. ? .5-min(da,db)/(da+db) : 0.;
+    float thin=smoothstep(.22,.92,abs(luma(avg)-c)/contrast);
+    return mix(readScene(uv+across*offset),avg,.58*thin);
+}
 void main(){
-    vec3 c=texture(scene,uv).rgb;
-    vec3 a=texture(scene,uv+pixel*vec2(0.,1.)).rgb;
-    vec3 b=texture(scene,uv-pixel*vec2(0.,1.)).rgb;
-    vec3 d=texture(scene,uv+pixel*vec2(1.,0.)).rgb;
-    vec3 e=texture(scene,uv-pixel*vec2(1.,0.)).rgb;
-    vec3 avg=(a+b+d+e)*.25;
-    c=mix(c,avg,.46*smoothstep(.095,.47,length(c-avg)));
+    vec3 c=readScene(uv);
+    if(filterMode!=2) c=resolveEdge(c);
     vec2 p=(uv-.5)*vec2(1.22,1.);
     c*=1.-.28*dot(p,p);
     c*=mix(1.,(.19+.81*smoothstep(.0,.46,uv.y))*(1.-.43*smoothstep(.81,1.,uv.y)),fade);

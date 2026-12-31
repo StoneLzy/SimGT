@@ -203,11 +203,11 @@ def report(rows):
         if run["window"] != "lap":
             continue
         device = {0:"handheld", 1:"docked", -1:"Mac synthetic"}.get(run["docked"], "?")
-        variant = " B" if run.get("variant") else " A" if "variant" in run else ""
+        variant = {0:" A",1:" B",2:" B+AA"}.get(run.get("variant"),"")
         print(f"{device}, pass {run['pass']}{variant}, {run['height']}p, {run['frames']} timed frames, "
               f"{run['fps']:.2f} FPS, P99 {run['p99_ms']:.2f}, max {run['max_ms']:.2f}, "
               f"{run['over_40ms']} over 40 ms")
-        if run["scenario"] in (5,6):
+        if run["scenario"] in (5,6,7):
             avg = run["gpu_elapsed_ms"]
             elapsed = f"{avg:.3f} ms" if avg is not None else "unavailable"
             print(f"  {run['mean_tris']} triangles/frame, GL time {elapsed} "
@@ -256,7 +256,7 @@ def report(rows):
               + f"  steps {peak['steps']}  draws {peak['draws']}  used KiB {peak['used_kib']}")
         if peak.get("scenario") and "setup_us" in peak:
             print("  Draw breakdown: " + "  ".join(f"{s} {fmt(peak[s+'_us'])}" for s in DRAW_STAGES))
-        if peak.get("scenario") in (5,6):
+        if peak.get("scenario") in (5,6,7):
             clocks = "  ".join(f"{k} {peak[k] if peak[k]>0 else '-'}" for k in CLOCKS)
             print(f"  GL elapsed {fmt(peak.get('gpu_elapsed_us',-1))} ms  {clocks}  "
                   f"clock age {peak['clock_age_ms']} ms")

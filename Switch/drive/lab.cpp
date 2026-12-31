@@ -98,6 +98,7 @@ int plan(const char *arg) {
     if (arg && !strcmp(arg,"sg-suite")) return Suite;
     if (arg && !strcmp(arg,"sg-profile")) return Profile;
     if (arg && !strcmp(arg,"sg-power")) return Power;
+    if (arg && !strcmp(arg,"sg-aa")) return AA;
     return Off;
 }
 }

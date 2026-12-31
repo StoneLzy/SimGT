@@ -67,6 +67,7 @@ bool poll(Input &s) {
     s.start=d&HidNpadButton_A; s.demo=d&HidNpadButton_Y; s.back=d&HidNpadButton_B;
     s.reset=d&HidNpadButton_X; s.camera=d&HidNpadButton_R; s.pause=d&HidNpadButton_Minus;
     s.stats=d&HidNpadButton_Up; s.quality=d&HidNpadButton_Down; s.spin=d&HidNpadButton_StickR;
+    s.aa=d&HidNpadButton_Left;
     s.color=d&(HidNpadButton_Left|HidNpadButton_Right);
     s.handbrake=h&HidNpadButton_L;
     auto right=padGetStickPos(&pad,1);
@@ -126,6 +127,11 @@ static void snapshot(int id) {
     CGImageDestinationAddImage(dst,image,nullptr);
     if (!CGImageDestinationFinalize(dst)) abort();
     CFRelease(dst); CFRelease(url); CGImageRelease(image); CGDataProviderRelease(data); CGColorSpaceRelease(cs);
+}
+void snapshotEdges() {
+    const int i=(frame-1)%2271;
+    if (frame<=2271*4 && ((i>=240 && i<248) || i==550 || i==825 || i==1393 || i==1759 || i==2099))
+        snapshot(30000+frame);
 }
 void snapshotComparison() {
     // Only the fixed-step host regression reaches this before the HUD.
