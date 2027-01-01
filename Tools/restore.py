@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restore the matching v3.0.1 Unity resources before opening the project."""
+"""Restore the matching v3.0.2 Unity resources before opening the project."""
 import argparse
 import hashlib
 import os
@@ -46,7 +46,7 @@ def missing(files, base):
             if actual is not None and actual == base[name]:
                 pending.add(name)
             else:
-                raise ValueError(f"Local changes in {name}. Back up or move it before restoring v3.0.1.")
+                raise ValueError(f"Local changes in {name}. Back up or move it before restoring v3.0.2.")
     return pending
 
 
@@ -124,7 +124,7 @@ def restore(args):
                 os.replace(stage / name, target)
             else:
                 os.link(stage / name, target)
-    print(f"Restored {len(todo)} files. All {len(files)} resource hashes match v3.0.1.")
+    print(f"Restored {len(todo)} files. All {len(files)} resource hashes match v3.0.2.")
 
 
 if __name__ == "__main__":

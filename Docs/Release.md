@@ -1,14 +1,17 @@
 # SimGT v3.0.2 · 后视镜、湿地画面与引擎声
 
-本次提供 Windows x64 和 Apple Silicon Mac 的增量补丁，需要已安装的 v3.0.1 正式版。安装步骤见[双端更新说明](Combined.md)。游戏继续使用原来的车库、设置和存档。
+[Windows x64 增量补丁 · 3.43 MB](https://github.com/StoneLzy/SimGT/releases/download/v3.0.2/SimGT-v3.0.2-Windows-x64-Patch.zip)　·　[Apple Silicon Mac 增量补丁 · 4.91 MB](https://github.com/StoneLzy/SimGT/releases/download/v3.0.2/SimGT-v3.0.2-macOS-arm64-Patch.zip)　·　[SHA-256 校验清单](https://github.com/StoneLzy/SimGT/releases/download/v3.0.2/SHA256SUMS.txt)
+
+**从 v3.0.1 正式版更新**。如果还在使用 v3.0.0，请先安装下方的 v3.0.1 补丁。安装步骤见[双端更新说明](Combined.md)。v3.0.2 的内部版本为 4.4.3，继续使用原来的车库、设置和存档。
 
 - 调整屏幕上方后视镜与座舱内外后视镜的取样，稳定不同视距下的天空深度，避免刷新镜面时同时读取正在绘制的画面。
 - 调整雨天、阵雨和雨停后湿地上的跟车镜头，减少车牌文字和灯组边缘抖动。保留刹车灯、雨滴、车轮水雾和路面反射。
+- 车手名牌靠近计时板、地图和屏幕边界时逐渐淡出，减少车辆经过这些位置时的突然闪现。
 - 更新飞度、雨燕等车使用的三组引擎录音及其循环衔接方式，减少持续加速和收油时的快速颤音。车辆物理与联机协议保持不变。
 
 ## v3.0.1 · 联机驾驶与轮拱修正
 
-[Windows x64 增量补丁](https://github.com/StoneLzy/SimGT/releases/download/v3.0.1/SimGT-v3.0.1-Windows-x64-Patch.zip)　·　[Apple Silicon Mac 增量补丁](https://github.com/StoneLzy/SimGT/releases/download/v3.0.1/SimGT-v3.0.1-macOS-arm64-Patch.zip)　·　[更新步骤](Combined.md)
+[Windows x64 增量补丁](https://github.com/StoneLzy/SimGT/releases/download/v3.0.1/SimGT-v3.0.1-Windows-x64-Patch.zip)　·　[Apple Silicon Mac 增量补丁](https://github.com/StoneLzy/SimGT/releases/download/v3.0.1/SimGT-v3.0.1-macOS-arm64-Patch.zip)　·　[更新步骤](https://github.com/StoneLzy/SimGT/blob/v3.0.1/Docs/Combined.md)
 
 有 v3.0.0 正式版即可直接更新，车库和存档继续使用。**联机前请所有人升级**，新版房间使用第 7 版协议。
 

@@ -2,12 +2,12 @@
 
 ## 恢复运行资源
 
-可克隆 v3.0.1 标签，也可解压 [v3.0.1 源码](https://github.com/StoneLzy/SimGT/archive/refs/tags/v3.0.1.zip)。本次补丁复用 v3.0.0 的两个 Unity 资源包，四张新车库图随源码提供。
+可克隆 v3.0.2 标签，也可解压 [v3.0.2 源码](https://github.com/StoneLzy/SimGT/archive/refs/tags/v3.0.2.zip)。本次补丁复用 v3.0.0 的两个 Unity 资源包。v3.0.1 的四张车库图和 v3.0.2 的引擎声库随源码提供。
 
 仓库包含游戏代码、Unity 场景、着色器、音效与资源处理脚本。较大的模型、贴图、字体和赛道环境资源随对应的 GitHub Release 发布。**首次打开 Unity 前先恢复资源**，避免导入不完整的项目。
 
 ```sh
-git clone --branch v3.0.1 https://github.com/StoneLzy/SimGT.git
+git clone --branch v3.0.2 https://github.com/StoneLzy/SimGT.git
 cd SimGT
 python3 Tools/restore.py
 ```
@@ -24,7 +24,7 @@ python3 Tools/restore.py --from-dir /path/to/packs
 
 ## 构建玩家端
 
-合并版使用 **SimGT → Build Combined → macOS 或 Windows x64**。命令行入口为 `SimGT.Editor.ClubBuild.Combined` 和 `SimGT.Editor.ClubBuild.CombinedWindows`，输出在 `Builds/Beta`。构建环境可通过 `SIMGT_RELAY_PROJECT` 传入公开的 Unity Cloud 项目标识。不要将密钥打包进客户端。复现这一版的独立测试存档时，设置环境变量 `SIMGT_EVOLUTION_PREVIEW=1`。玩法见[联机指南](Combined.md)。
+合并版使用 **SimGT → Build Combined → macOS 或 Windows x64**。命令行入口为 `SimGT.Editor.ClubBuild.Combined` 和 `SimGT.Editor.ClubBuild.CombinedWindows`，输出在 `Builds/Beta`。构建环境可通过 `SIMGT_RELAY_PROJECT` 传入公开的 Unity Cloud 项目标识。不要将密钥打包进客户端。复现 v3.0.2 正式版时设置环境变量 `SIMGT_EVOLUTION_PREVIEW=1`，以沿用 v3.0.1 的 `Club-Evolution` 存档目录。玩法见[联机指南](Combined.md)。
 
 以下命令保留单机版构建方式。
 
@@ -59,12 +59,14 @@ Unity -batchmode -quit -projectPath . -buildTarget StandaloneWindows64 -executeM
 
 ## 制作和验证增量补丁
 
-使用 macOS 与 Go 1.24 或更新版本。在发布机上准备两端 v3.0.0 的完整原版和 v3.0.1 的构建结果。Windows 各目录含原有说明与署名，去除 Unity 的开发备份目录。Mac 指向签名后的应用包。输出目录必须尚未创建。
+使用 macOS 与 Go 1.24 或更新版本。在发布机上准备两端 v3.0.1 正式版和 v3.0.2 的构建结果。请使用上次正式补丁实际生成的 v3.0.1 文件，重新编译同一份源码也可能产生不同的构建标识。Windows 各目录含原有说明与署名，去除 Unity 的开发备份目录。Mac 指向签名后的应用包。输出目录必须尚未创建。
 
 ```sh
-python3 Tools/Patch/release.py /old/Combined /new/Combined /old/SimGT.app /new/SimGT.app /out/patches
+python3 Tools/Patch/release.py /old/Combined-3.0.1 /new/Combined-3.0.2 /old/SimGT-4.4.2.app /new/SimGT-4.4.3.app /out/patches
 ```
 
-打包器只在发布机上索引大文件。更新程序内嵌差异数据、版本和逐文件 SHA-256。它从原版读取匹配的数据块，在新目录生成文件并核对散列。Mac 还会校验应用签名。发布前从官方原版各安装一次，逐文件比对更新结果和目标构建。
+打包器只在发布机上索引大文件。更新程序内嵌差异数据、版本和逐文件 SHA-256。它从原版读取匹配的数据块，在新目录生成文件并核对散列。Mac 还会校验应用签名。验证补丁时，在对应平台从官方原版安装，逐文件比对更新结果和目标构建。
+
+Mac 打包器默认查找 `/opt/homebrew/opt/lz4`，也可用 `SIMGT_LZ4_PREFIX` 指定包含 `include/lz4.h` 和 `lib/liblz4.a` 的目录。找到静态库时，打包器会尝试重组发生偏移的 UnityFS 压缩块。只有与目标构建逐字节一致的块才会复用。缺少静态库时使用普通文件差分，补丁体积可能增加。玩家无需另装 LZ4。
 
 联机回归命令为 `dotnet run --project Tests/Online/Online.csproj -c Release`。三名客机分别模拟约 100、186、306 毫秒往返延迟，叠加抖动、乱序和丢包。整圈对照从相同发车位起步，对比独立单机与客机每一帧的横向和纵向位置、航向、车速、显示位置及反馈采样次数。固定帧率和变帧率各跑三组，后者含一次 115 毫秒卡顿。碰撞、尾流和救援另行测试。
