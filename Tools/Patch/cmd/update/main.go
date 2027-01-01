@@ -33,7 +33,7 @@ func run(args []string) (string, error) {
 			to = args[1]
 		}
 	default:
-		return "", fmt.Errorf("请指定 3.0.0 的游戏路径，可另附新版输出路径")
+		return "", fmt.Errorf("请指定 %s 的游戏路径，可另附新版输出路径", patch.Before)
 	}
 	from, err = filepath.Abs(from)
 	if err != nil {

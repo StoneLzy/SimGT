@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -19,15 +20,25 @@ func must(t *testing.T, err error) {
 }
 func hash(data []byte) string { v, _ := Digest(bytes.NewReader(data)); return v }
 
+// Keep test data independent of release number lengths. Exercise the
+// local platform on macOS, with the existing fixture for other hosts.
+var testPlatform, otherPlatform = Windows, Mac
+
+func init() {
+	if runtime.GOOS == Mac {
+		testPlatform, otherPlatform = Mac, Windows
+	}
+}
+
 func fixture(t *testing.T, name string, delta []byte) ([]byte, string) {
 	t.Helper()
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	m, err := z.Create("manifest.json")
 	must(t, err)
-	f := Entry{Path: name, Old: hash([]byte("SimGT 3.0.0")), New: hash([]byte("SimGT 3.0.1")), Mode: 0755, Size: 11}
+	f := Entry{Path: name, Old: hash([]byte("SimGT " + Before)), New: hash([]byte("SimGT " + After)), Mode: 0755, Size: int64(len("SimGT " + After))}
 	g := Entry{Path: "Data/store", Old: hash([]byte("unchanged")), New: hash([]byte("unchanged")), Mode: 0644, Size: 9}
-	must(t, json.NewEncoder(m).Encode(Manifest{From: Before, To: After, Platform: Windows, Files: []Entry{f, g}}))
+	must(t, json.NewEncoder(m).Encode(Manifest{From: Before, To: After, Platform: testPlatform, Files: []Entry{f, g}}))
 	p, err := z.Create("delta/" + name)
 	must(t, err)
 	_, err = p.Write(delta)
@@ -37,14 +48,14 @@ func fixture(t *testing.T, name string, delta []byte) ([]byte, string) {
 }
 
 func TestInstall(t *testing.T) {
-	good := []byte{21, 0, 2, '1'}
+	good := append([]byte{13, 0, byte(2 * len(After))}, After...)
 	for _, test := range []string{"normal", "wrong-base", "truncated", "missing", "modified", "destination", "bad-output", "symlink", "verification"} {
 		t.Run(test, func(t *testing.T) {
 			base := t.TempDir()
-			src, dst := filepath.Join(base, "原版 3.0"), filepath.Join(base, "新版 3.0.1")
+			src, dst := filepath.Join(base, "原版 "+Before), filepath.Join(base, "新版 "+After)
 			must(t, os.MkdirAll(filepath.Join(src, "Data"), 0755))
 			game := filepath.Join(src, "SimGT")
-			old := []byte("SimGT 3.0.0")
+			old := []byte("SimGT " + Before)
 			if test == "wrong-base" {
 				old = []byte("SimGT 2.2.0")
 			}
@@ -62,7 +73,8 @@ func TestInstall(t *testing.T) {
 			case "truncated":
 				commands = good[:3]
 			case "bad-output":
-				commands = []byte{21, 0, 2, '2'}
+				commands = append([]byte(nil), good...)
+				commands[len(commands)-1] ^= 1
 			case "symlink":
 				must(t, os.Rename(filepath.Join(src, "Data"), filepath.Join(src, "actual")))
 				if err := os.Symlink("actual", filepath.Join(src, "Data")); err != nil {
@@ -70,7 +82,7 @@ func TestInstall(t *testing.T) {
 				}
 			}
 			archive, sum := fixture(t, "SimGT", commands)
-			u, err := Open(archive, sum, Windows)
+			u, err := Open(archive, sum, testPlatform)
 			must(t, err)
 			verify := func(path string) error {
 				if test == "verification" {
@@ -78,7 +90,7 @@ func TestInstall(t *testing.T) {
 				}
 				b, err := os.ReadFile(filepath.Join(path, "SimGT"))
 				must(t, err)
-				if string(b) != "SimGT 3.0.1" {
+				if string(b) != "SimGT "+After {
 					t.Fatal(string(b))
 				}
 				return nil
@@ -124,16 +136,16 @@ func TestInstall(t *testing.T) {
 func TestRejectBadManifest(t *testing.T) {
 	for _, name := range []string{"../outside", "/root", "a//b", "..\\outside", "C:/file", "Data/store", "."} {
 		data, sum := fixture(t, name, nil)
-		if _, err := Open(data, sum, Windows); err == nil {
+		if _, err := Open(data, sum, testPlatform); err == nil {
 			t.Fatal(name)
 		}
 	}
 	data, sum := fixture(t, "file", nil)
-	if _, err := Open(data, sum, Mac); err == nil {
+	if _, err := Open(data, sum, otherPlatform); err == nil {
 		t.Fatal("wrong platform")
 	}
 	data[11] ^= 1
-	if _, err := Open(data, sum, Windows); err == nil {
+	if _, err := Open(data, sum, testPlatform); err == nil {
 		t.Fatal("corrupt payload")
 	}
 }

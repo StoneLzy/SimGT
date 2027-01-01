@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"syscall"
 	"unsafe"
+
+	"simgt/patch"
 )
 
 // OPENFILENAMEW follows the Windows x64 ABI. No PowerShell, network
@@ -49,11 +51,11 @@ func choose() (string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	buffer := make([]uint16, 32768)
-	filter := append(syscall.StringToUTF16("SimGT 3.0.0 (SimGT-Combined.exe)"), syscall.StringToUTF16("SimGT-Combined.exe")...)
+	filter := append(syscall.StringToUTF16("SimGT "+patch.Before+" (SimGT-Combined.exe)"), syscall.StringToUTF16("SimGT-Combined.exe")...)
 	filter = append(filter, 0)
 	var ofn openFileName
 	ofn.size = uint32(unsafe.Sizeof(ofn))
-	ofn.title = wide("选择 3.0.0 的 Combined 文件夹内的 SimGT-Combined.exe")
+	ofn.title = wide("选择 " + patch.Before + " 游戏文件夹内的 SimGT-Combined.exe")
 	ofn.file = &buffer[0]
 	ofn.maxFile = uint32(len(buffer))
 	ofn.filter = &filter[0]
@@ -72,7 +74,7 @@ func choose() (string, error) {
 	return syscall.UTF16ToString(buffer), nil
 }
 func destination(from string) (string, error) {
-	return filepath.Join(filepath.Dir(from), "Combined-3.0.1"), nil
+	return filepath.Join(filepath.Dir(from), "Combined-"+patch.After), nil
 }
 func verify(string) error { return nil }
 func dialog(message string, failed bool) {
@@ -80,5 +82,5 @@ func dialog(message string, failed bool) {
 	if failed {
 		icon = 0x10
 	}
-	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(wide(message))), uintptr(unsafe.Pointer(wide("SimGT 3.0.1"))), icon)
+	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(wide(message))), uintptr(unsafe.Pointer(wide("SimGT "+patch.After))), icon)
 }

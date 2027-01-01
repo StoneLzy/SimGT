@@ -18,6 +18,7 @@ import (
 	"syscall"
 
 	"simgt/patch"
+	"simgt/patch/internal/reblock"
 )
 
 func check(err error) {
@@ -57,7 +58,7 @@ func signature(b []byte) uint64 {
 	word := binary.LittleEndian.Uint64
 	return word(b)*0x9e3779b1 ^ word(b[block/3:])*0x85ebca77 ^ word(b[block-8:])*0xc2b2ae3d
 }
-func delta(w io.Writer, base, dst []byte) int {
+func delta(w io.Writer, base, dst []byte, frames []reblock.Match) int {
 	out := bufio.NewWriterSize(w, 128<<10)
 	var tmp [binary.MaxVarintLen64]byte
 	number := func(v int) { n := binary.PutUvarint(tmp[:], uint64(v)); _, err := out.Write(tmp[:n]); check(err) }
@@ -76,7 +77,27 @@ func delta(w io.Writer, base, dst []byte) int {
 		index[signature(base[i:])] = i
 	}
 	at, last, shift := 0, 0, 0
-	for at+block <= len(dst) {
+	for at < len(dst) {
+		stop := len(dst)
+		if len(frames) > 0 {
+			f := frames[0]
+			stop = f.Start
+			if at == stop {
+				literal(dst[last:at])
+				number(0)
+				number(f.Offset)
+				number(f.First)
+				number(f.Second)
+				number(f.Skip)
+				last, at = f.End, f.End
+				frames = frames[1:]
+				continue
+			}
+		}
+		if at+block > stop {
+			at = stop
+			continue
+		}
 		match := at + shift
 		if match < 0 || match+block > len(base) || !bytes.Equal(base[match:match+block], dst[at:at+block]) {
 			var ok bool
@@ -88,7 +109,7 @@ func delta(w io.Writer, base, dst []byte) int {
 		}
 		shift = match - at
 		start, end := at, at+block
-		limit := min(len(dst), len(base)-shift)
+		limit := min(stop, len(base)-shift)
 		for start > last && start+shift > 0 && base[start+shift-1] == dst[start-1] {
 			start--
 		}
@@ -150,7 +171,12 @@ func build(base, updated, target, platform string) {
 			check(err)
 			body, err := z.Create("delta/" + name)
 			check(err)
-			n := delta(body, old, current)
+			var frames []reblock.Match
+			if platform == patch.Mac && name == "Contents/Resources/Data/data.unity3d" {
+				frames = reblock.Find(old, current)
+				fmt.Printf("%d byte-matched UnityFS blocks\n", len(frames))
+			}
+			n := delta(body, old, current, frames)
 			fmt.Printf("%12d literal / %12d bytes  %s\n", n, len(current), name)
 			total += n
 			count++

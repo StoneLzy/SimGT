@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"simgt/patch/internal/reblock"
 )
 
 // The updater only accepts the archive embedded by its release build. Neither
@@ -95,10 +97,31 @@ func Open(data []byte, want, platform string) (*Update, error) {
 // Completing the final read also verifies the ZIP entry's CRC.
 func rebuild(out io.Writer, src io.ReaderAt, size, limit int64, delta io.Reader, buf []byte) error {
 	r := bufio.NewReader(delta)
+	var decoder reblock.Decoder
 	for limit > 0 {
 		tag, err := binary.ReadUvarint(r)
 		if err != nil {
 			return err
+		}
+		// Zero was never a valid literal or copy length. On Mac it
+		// denotes one repacked block followed by four bounded varints.
+		if tag == 0 {
+			data, err := decoder.Next(src, size, r)
+			if err != nil {
+				return err
+			}
+			if int64(len(data)) > limit {
+				return errors.New("压缩资源超出目标文件范围")
+			}
+			n, err := out.Write(data)
+			if err != nil {
+				return err
+			}
+			if n != len(data) {
+				return io.ErrShortWrite
+			}
+			limit -= int64(n)
+			continue
 		}
 		n := int64(tag >> 1)
 		if n == 0 || n > limit {
@@ -164,7 +187,7 @@ func source(root *os.Root, name string) (*os.File, error) {
 func (u *Update) write(base *os.Root, stage string, e Entry, buf []byte) error {
 	src, err := source(base, e.Path)
 	if err != nil {
-		return fmt.Errorf("请确认 3.0.0 原版已完整安装。%w", err)
+		return fmt.Errorf("请确认 %s 原版已完整安装。%w", Before, err)
 	}
 	defer src.Close()
 	changed := e.Old != e.New
@@ -174,7 +197,7 @@ func (u *Update) write(base *os.Root, stage string, e Entry, buf []byte) error {
 			return err
 		}
 		if got != e.Old {
-			return errors.New("与 3.0.0 原版不符，请确认版本和文件完整性")
+			return errors.New("与 " + Before + " 原版不符，请确认版本和文件完整性")
 		}
 	}
 	path := filepath.Join(stage, filepath.FromSlash(e.Path))
@@ -193,7 +216,7 @@ func (u *Update) write(base *os.Root, stage string, e Entry, buf []byte) error {
 		var n int64
 		n, err = io.CopyBuffer(out, src, buf)
 		if err == nil && n != e.Size {
-			err = errors.New("3.0.0 原版文件大小不匹配")
+			err = errors.New(Before + " 原版文件大小不匹配")
 		}
 	}
 	closeErr := f.Close()
@@ -204,7 +227,7 @@ func (u *Update) write(base *os.Root, stage string, e Entry, buf []byte) error {
 		return closeErr
 	}
 	if hex.EncodeToString(h.Sum(nil)) != e.New {
-		return errors.New("文件校验失败，请确认 3.0.0 原版文件完整")
+		return errors.New("文件校验失败，请确认 " + Before + " 原版文件完整")
 	}
 	return nil
 }

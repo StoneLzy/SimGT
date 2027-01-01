@@ -12,10 +12,27 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent
 DOCS = ROOT.parents[1] / "Docs"
-VERSION = "3.0.1"
-BASE = "3.0.0"
+VERSION = "3.0.2"
+BASE = "3.0.1"
 APP = "SimGT Update.app"
 EXE = f"SimGT-Update-{VERSION}.exe"
+
+
+def compression():
+    """Link the same LZ4 archive into the Mac builder and updater only."""
+    prefix = Path(os.environ.get("SIMGT_LZ4_PREFIX", "/opt/homebrew/opt/lz4"))
+    archive = prefix / "lib/liblz4.a"
+    header = prefix / "include/lz4.h"
+    if not (archive.is_file() and header.is_file()):
+        print("Static LZ4 not found. Using plain byte deltas for both platforms.", flush=True)
+        return {}, None
+    notice = header.read_text().partition("/*")[2].partition("*/")[0].strip()
+    if "BSD 2-Clause" not in notice or "Copyright" not in notice:
+        raise ValueError("Check the license in " + str(header))
+    return {
+        "CGO_ENABLED": "1", "CGO_CFLAGS": f'"-I{header.parent}"',
+        "CGO_LDFLAGS": f'"{archive}"',
+    }, notice + "\n"
 
 
 def run(*args, cwd=ROOT, **env):
@@ -52,12 +69,12 @@ def mac_bundle(contents, executable, game):
 
 def instructions(mac):
     steps = f"""1. 预留约 5 GB 空间，将补丁 ZIP 解压。
-2. 打开 {APP}，选择已安装的 SimGT.app（内部版本 4.4.1）。
+2. 打开 {APP}，选择已安装的 SimGT {BASE} 应用（内部版本 4.4.2）。
 3. 等待完成提示。打开原应用旁的 SimGT {VERSION}.app。原位置只读时，请查看个人目录下的“应用程序”。
 应用和更新程序均为本地签名，未经 Apple 公证。""" if mac else f"""1. 预留约 8 GB 空间，将补丁 ZIP 解压。
-2. 运行 {EXE}，选择原版 Combined 文件夹里的 SimGT-Combined.exe。
+2. 运行 {EXE}，选择 v{BASE} 游戏文件夹（通常是 Combined-{BASE}）里的 SimGT-Combined.exe。
 3. 等待完成提示。进入原文件夹旁的 Combined-{VERSION}，运行 SimGT-Combined.exe。
-如果缺少文件，请先确保原版 Player.zip 与 Data.zip 已完整合并。更新程序未经数字签名。"""
+如果只有 v3.0.0，请先用 v{BASE} 补丁更新。更新程序未经数字签名。"""
     text = f"""SimGT  v{BASE} → v{VERSION}    增量更新
 
 请先退出游戏。仅支持同平台的 v{BASE} 正式版。
@@ -67,13 +84,14 @@ def instructions(mac):
 确认新版正常后可删除旧版。请让同一房间的所有车手都使用 v{VERSION}。
 补丁若报告原版文件不匹配，请使用官方原版。若目标已存在，请移走或改名后再试。
 
-原版下载
-https://github.com/StoneLzy/SimGT/releases/tag/v{BASE}
+如果还没有 v{BASE}，请按顺序安装以下两个版本。
+v3.0.0 原版  https://github.com/StoneLzy/SimGT/releases/tag/v3.0.0
+v{BASE} 增量更新  https://github.com/StoneLzy/SimGT/releases/tag/v{BASE}
 """
     return text.replace("\n", "\r\n").encode("utf-8-sig")
 
 
-def package(root, output, platform, payload, game):
+def package(root, output, platform, payload, game, codec, notice):
     mac = platform == "darwin"
     label, arch = ("macOS-arm64", "arm64") if mac else ("Windows-x64", "amd64")
     stage = root / label
@@ -85,11 +103,14 @@ def package(root, output, platform, payload, game):
     project = root / ("src-" + platform)
     shutil.copytree(ROOT, project, ignore=shutil.ignore_patterns("__pycache__", "payload.bin"))
     shutil.copyfile(payload, project / "cmd/update/payload.bin")
-    run("go", "build", "-trimpath", "-tags", "release", "-ldflags",
+    tags = "release,unitylz4" if mac and codec else "release"
+    run("go", "build", "-trimpath", "-tags", tags, "-ldflags",
         "-s -w -X main.checksum=" + checksum(payload), "-o", program, "./cmd/update",
-        cwd=project, GOOS=platform, GOARCH=arch)
+        cwd=project, GOOS=platform, GOARCH=arch, **(codec if mac else {}))
     if mac:
         mac_bundle(contents, program, game)
+        if notice:
+            (stage / "LZ4-LICENSE.txt").write_text(notice, encoding="utf-8")
     (stage / "Install.txt").write_bytes(instructions(mac))
     go_root = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip())
     shutil.copyfile(go_root / "LICENSE", stage / "Go-LICENSE.txt")
@@ -115,13 +136,15 @@ def main():
     with tempfile.TemporaryDirectory(prefix="simgt-release-", dir=args.output.parent) as temp:
         work = Path(temp)
         packer = work / "pack"
-        run("go", "build", "-trimpath", "-o", packer, "./cmd/pack")
+        codec, notice = compression()
+        tags = ["-tags", "unitylz4"] if codec else []
+        run("go", "build", "-trimpath", *tags, "-o", packer, "./cmd/pack", **codec)
         for original, updated, platform in base:
             if platform == "darwin":
                 run("/usr/bin/codesign", "--verify", "--deep", "--strict", updated)
             delta = work / (platform + ".sgp")
             run(packer, original, updated, delta, platform)
-            path = package(work, args.output, platform, delta, updated)
+            path = package(work, args.output, platform, delta, updated, codec, notice)
             sums.append(f"{checksum(path)}  {path.name}\n")
     (args.output / "SHA256SUMS.txt").write_text("".join(sums), encoding="utf-8")
 

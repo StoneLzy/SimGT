@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"simgt/patch"
 	"testing"
 )
@@ -29,12 +30,16 @@ func TestRoundTrip(t *testing.T) {
 		check(os.WriteFile(filepath.Join(in, name), pair[0], 0644))
 		check(os.WriteFile(filepath.Join(out, name), pair[1], 0644))
 	}
-	build(in, out, delta, patch.Windows)
+	platform := patch.Windows
+	if runtime.GOOS == patch.Mac {
+		platform = patch.Mac
+	}
+	build(in, out, delta, platform)
 	b, err := os.ReadFile(delta)
 	check(err)
 	sum, err := patch.Digest(bytes.NewReader(b))
 	check(err)
-	u, err := patch.Open(b, sum, patch.Windows)
+	u, err := patch.Open(b, sum, platform)
 	check(err)
 	check(u.Install(in, patched, nil, nil))
 	entries, err := os.ReadDir(out)

@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	Before  = "3.0.0"
-	After   = "3.0.1"
+	Before  = "3.0.1"
+	After   = "3.0.2"
 	Windows = "windows"
 	Mac     = "darwin"
 )

@@ -6,12 +6,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"simgt/patch"
 )
 
 func prepare() {}
 func choose() (string, error) {
 	script := `try
-    set game to choose file of type {"com.apple.application-bundle"} with prompt "选择已安装的 SimGT 3.0.0 应用。更新需要约 5 GB 空间，请等待完成提示。"
+    set game to choose file of type {"com.apple.application-bundle"} with prompt "选择已安装的 SimGT ` + patch.Before + ` 应用。更新需要约 5 GB 空间，请等待完成提示。"
     return POSIX path of game
 on error number -128
     return ""
@@ -40,7 +42,7 @@ func destination(from string) (string, error) {
 			return "", err
 		}
 	}
-	return filepath.Join(parent, "SimGT 3.0.1.app"), nil
+	return filepath.Join(parent, "SimGT "+patch.After+".app"), nil
 }
 
 func verify(app string) error {
@@ -52,7 +54,7 @@ func verify(app string) error {
 
 func dialog(message string, failed bool) {
 	script := `on run argv
-    display dialog (item 1 of argv) with title "SimGT 3.0.1" buttons {"好"} default button "好"
+    display dialog (item 1 of argv) with title "SimGT ` + patch.After + `" buttons {"好"} default button "好"
 end run`
 	_ = exec.Command("/usr/bin/osascript", "-e", script, "--", message).Run()
 }
