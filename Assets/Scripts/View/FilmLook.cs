@@ -40,7 +40,7 @@ namespace SimGT
         // field of view fixed, reserving extra space outside for the shell.
         const float MirrorMargin=16f/116f;
         internal void DrawMirror(Rect bounds,RenderTexture feed,float alpha){
-            if(!feed||alpha<=0)return;
+            if(!feed||!feed.IsCreated()||bounds.width<=0||bounds.height<=0||alpha<=0)return;
             float pad=bounds.height*MirrorMargin;
             if(!film||!processing){
                 Color old=GUI.color;
@@ -55,6 +55,14 @@ namespace SimGT
             }
             film.SetFloat("_MirrorBlend",alpha);
             film.SetVector("_GlassSize",new Vector4(bounds.width,bounds.height,pad,116f/bounds.height));
+            // The material is shared with several full-screen blits. Set
+            // the actual feed's filter footprint for this HUD draw.
+            static float Step(float span,int pixels){
+                float scale=pixels/span;
+                float reduce=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1,1.25f,scale));
+                return reduce*Mathf.Min(.25f/span,.74f/pixels);
+            }
+            film.SetVector("_RearStep",new Vector4(Step(bounds.width,feed.width),Step(bounds.height,feed.height),0,0));
             Graphics.DrawTexture(new Rect(bounds.x-pad,bounds.y-pad,bounds.width+2*pad,bounds.height+2*pad),feed,film,18);
         }
         RenderTexture meter,history,next,histogram;

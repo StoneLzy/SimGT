@@ -47,10 +47,10 @@ namespace SimGT
         bool inspecting;
         int inputEntry=-1;
         int award;
-        public const string OnlineVersion="0.1.0",CombinedVersion="4.4.2";
+        public const string OnlineVersion="0.1.0",CombinedVersion="4.4.3";
 #if SIMGT_COMBINED
         public const string Version=CombinedVersion;
-        public const string ReleaseVersion="3.0.1";
+        public const string ReleaseVersion="3.0.2";
 #elif SIMGT_ONLINE
         public const string Version=OnlineVersion;
         public const string ReleaseVersion=OnlineVersion;

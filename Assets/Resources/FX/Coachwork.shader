@@ -666,8 +666,10 @@ Shader "SimGT/Multi-layer enamel"
                         float2 uv=float2(1.-i.uv.x,i.uv.y);
                         float2 t=uv-.5;
                         float2 lens=.5+t*(.91+.18*dot(t,t));
-                        float3 mirror=k==11?_RearImage.Sample(sampler_LinearClamp,lens).rgb:
-                            p.x<0.?_LeftImage.Sample(sampler_LinearClamp,lens).rgb:_RightImage.Sample(sampler_LinearClamp,lens).rgb;
+                        // The three feeds have one level. Avoid implicit
+                        // derivatives across the mirror rim or material ID.
+                        float3 mirror=k==11?_RearImage.SampleLevel(sampler_LinearClamp,lens,0).rgb:
+                            p.x<0.?_LeftImage.SampleLevel(sampler_LinearClamp,lens,0).rgb:_RightImage.SampleLevel(sampler_LinearClamp,lens,0).rgb;
                         env=mirror*(1.-dot(t,t)*.249);
                     }
                     return half4(fogged(env*float3(.789,.862,.914),V,dis),opacity);

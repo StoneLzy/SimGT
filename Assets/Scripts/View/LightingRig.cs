@@ -126,6 +126,9 @@ namespace SimGT
         Vector3 origin;
         readonly Vector4[] captures=new Vector4[6];
         static readonly int faceOrigins=Shader.PropertyToID("_FaceCentres");
+        static readonly int rearImage=Shader.PropertyToID("_RearImage"),
+            leftImage=Shader.PropertyToID("_LeftImage"),rightImage=Shader.PropertyToID("_RightImage"),
+            floorImage=Shader.PropertyToID("_FloorMirror"),paintImage=Shader.PropertyToID("_Environment");
         float captureClock=-1;
         bool complete;
         int captureSize;
@@ -256,6 +259,7 @@ namespace SimGT
             film.vignette=tuner?.289f:gallery?.223f:studio?.429f:0;
             film.saturation=studio?1.034f:wet?.941f:1.029f;
             film.contrast=studio?.048f:.064f;
+            film.edges.wetCoverage=0;
             film.rain=0;film.motion=0;film.aperture=0;
             key.shadows=quality==0?LightShadows.Hard:LightShadows.Soft;
             key.shadowStrength=wet?.47f:dusk?.938f:.988f;
@@ -289,6 +293,9 @@ namespace SimGT
             }
             outlook.Apply(weather,ref w);
             climate=w;roadFilm=surfaceWater;
+            // Rain on the body precedes standing water. The reflective
+            // film persists for a while after a shower has moved on.
+            film.edges.wetCoverage=Mathf.Max(w.shower,surfaceWater);
             Shader.SetGlobalVector("_RainWind",new Vector4(w.rainMove.x,w.rainMove.z,w.rainDrift.x,w.rainDrift.z));
             darkness.Dim(w);
             if(Weather.MixedSky(weather))environment.Front(w.overcast);
@@ -434,14 +441,11 @@ namespace SimGT
             QualitySettings.shadowDistance=0;
             if(FramePacer.measuring)ViewTrace.current.lamps=Time.realtimeSinceStartupAsDouble;
             try {
-            if(dirty){
+            if(dirty||!cube||!cube.IsCreated()){
                 captureSize=studio?(quality<2?256:1024):quality==3?512:quality>=1?256:128;
                 Shader.SetGlobalFloat("_ProbeWidth",captureSize);
-                VFX.Release(ref cube);
+                ReleaseViews();
                 cube=VFX.Target(captureSize,captureSize,16,"Reflection capture",true,true,true);
-                VFX.Release(ref surface);
-                VFX.Release(ref feed);
-                VFX.Release(ref port);VFX.Release(ref starboard);
                 all=true;dirty=false;
             }
             Shader.SetGlobalVector("_LookFocus",anchor);
@@ -473,6 +477,7 @@ namespace SimGT
                     }
                     if(all||probeTest==2)mask=63;
                     complete=mask==63;
+                    Shader.SetGlobalTexture(paintImage,(Texture)null);
                     Shader.SetGlobalFloat("_EnvPass",1);
                     try{
                         Shader.EnableKeyword("SG_CAPTURE_VIEW");
@@ -485,22 +490,26 @@ namespace SimGT
                     Shader.SetGlobalVectorArray(faceOrigins,captures);
                     cube.GenerateMips();
                     flakeLight.Update(cube);
-                    Shader.SetGlobalTexture("_Environment",cube);
+                    Shader.SetGlobalTexture(paintImage,cube);
                     Shader.SetGlobalVector("_ProbeOrigin",origin);
                 }
             }
             if(FramePacer.measuring)ViewTrace.current.probe=Time.realtimeSinceStartupAsDouble;
             if(seeBehind&&passTest!="FreezeRear"){
                 bool cockpit=subject!=null&&subject.hull&&subject.Cockpit;
-                if(!feed)feed=RearTarget(quality>=2?704:480,quality>=2?172:116,"Mirror");
+                if(!feed||!feed.IsCreated()){
+                    VFX.Release(ref feed);
+                    feed=RearTarget(quality>=2?704:480,quality>=2?172:116,"Mirror");
+                    refreshRear=true;
+                }
                 if(all||refreshRear||frame%2==0||quality==3){
                     rear.cullingMask=VFX.SceneryMask|(1<<VFX.Cars)|(rearOwn?1<<VFX.Own:0);
                     rear.fieldOfView=cockpit?19.7f:30f;
                     rear.targetTexture=feed;rear.aspect=(float)feed.width/feed.height;
                     rear.transform.SetPositionAndRotation(rearPos,rearRotation);
-                    RenderRear();
+                    RenderRear(rearImage);
                 }
-                Shader.SetGlobalTexture("_RearImage",feed);
+                Shader.SetGlobalTexture(rearImage,feed);
                 if(cockpit&&passTest!="FreezeSide"){
                     SideView(-1,ref port,all||refreshRear);
                     SideView(1,ref starboard,all||refreshRear);
@@ -538,14 +547,19 @@ namespace SimGT
             Vector3 pos=lens.transform.position;
             foreach(var car in field)if(car!=null&&car.root)car.CaptureMesh(pos,size);
         }
-        void RenderRear(){
+        void RenderRear(int image){
+            // A runtime branch in the car shader still leaves its texture
+            // slot bound. Never sample and render into the same view.
+            Shader.SetGlobalTexture(image,Texture2D.blackTexture);
             Shader.SetGlobalFloat("_ReflectPass",1);
             try{
+                rear.ResetProjectionMatrix();
                 ReflectSize(rear,.95f);
                 Shader.EnableKeyword("SG_CAPTURE_VIEW");
                 passing?.Render(rear,PassingCars.Lens.Rear);
                 rear.Render();
             }finally{
+                rear.targetTexture=null;
                 Shader.DisableKeyword("SG_CAPTURE_VIEW");
                 Shader.SetGlobalFloat("_ReflectPass",0);
             }
@@ -565,7 +579,7 @@ namespace SimGT
                 if(target.Create())return target;
                 VFX.Release(ref target);
             }
-            return VFX.Target(width,height,16,label,true);
+            return VFX.Target(width,height,24,label,true);
         }
         void SideView(int side,ref RenderTexture output,bool all)
         {
@@ -577,11 +591,13 @@ namespace SimGT
             var hull=subject.hull;
             Vector3 w=camera.WorldToViewportPoint(hull.TransformPoint(local));
             if(w.z<.01f||w.x<-.135f||w.x>1.135f||w.y<-.2f||w.y>1.2f)return;
-            if(!output){
+            if(!output||!output.IsCreated()){
+                VFX.Release(ref output);
                 int size=quality==3?464:quality==2?352:240;
                 output=RearTarget(size,size*2/3,side<0?"Left mirror":"Right mirror");
                 all=true;
             }
+            int image=side<0?leftImage:rightImage;
             int period=quality>=3?1:quality==2?2:3;
             if(all||frame-sideFrame[index]>=period){
                 sideFrame[index]=frame;
@@ -591,15 +607,15 @@ namespace SimGT
                 local.x=side*Mathf.Max(Mathf.Abs(local.x),subject.model.width*.5f+.056f);
                 rear.targetTexture=output;rear.aspect=(float)output.width/output.height;
                 rear.transform.SetPositionAndRotation(hull.TransformPoint(local),hull.rotation*Quaternion.Euler(4.86f,180-side*16.2f,0));
-                RenderRear();
+                RenderRear(image);
             }
-            Shader.SetGlobalTexture(side<0?"_LeftImage":"_RightImage",output);
+            Shader.SetGlobalTexture(image,output);
         }
         void Planar(Vector3 p,Vector3 n,bool all)
         {
             int w=Mathf.Clamp(camera.pixelWidth*(studio?2:1)/3,384,quality==3?1536:quality>0?992:640);
             int h=Mathf.Max(128,Mathf.RoundToInt(w/camera.aspect));
-            if(!surface||surface.width!=w||surface.height!=h){
+            if(!surface||!surface.IsCreated()||surface.width!=w||surface.height!=h){
                 VFX.Release(ref surface);
                 surface=VFX.Target(w,h,24,"Surface reflection",true,true);
                 all=true;
@@ -642,6 +658,7 @@ namespace SimGT
             }
             Shader.SetGlobalVector("_WetClipPlane",new Vector4(n.x,n.y,n.z,d-.009f));
             bool inv=GL.invertCulling;
+            Shader.SetGlobalTexture(floorImage,Texture2D.blackTexture);
             Shader.SetGlobalFloat("_ReflectPass",1);
             try {
                 // Wet tarmac samples a rough, filtered reflection. Its
@@ -652,21 +669,29 @@ namespace SimGT
                 GL.invertCulling=!inv;mirror.Render();
             }
             finally{
+                mirror.targetTexture=null;
                 Shader.DisableKeyword("SG_PLANE_VIEW");
                 GL.invertCulling=inv;Shader.SetGlobalFloat("_ReflectPass",0);
                 Shader.SetGlobalVector("_WetClipPlane",Vector4.zero);
             }
             surface.GenerateMips();
             Shader.SetGlobalMatrix("_PlaneVP",mirror.projectionMatrix*view);
-            Shader.SetGlobalTexture("_FloorMirror",surface);
+            Shader.SetGlobalTexture(floorImage,surface);
+        }
+        void ReleaseViews(){
+            rear.targetTexture=mirror.targetTexture=null;
+            void Drop(int id,ref RenderTexture view){
+                if(view&&Shader.GetGlobalTexture(id)==view)Shader.SetGlobalTexture(id,(Texture)null);
+                VFX.Release(ref view);
+            }
+            Drop(paintImage,ref cube);Drop(floorImage,ref surface);
+            Drop(rearImage,ref feed);Drop(leftImage,ref port);Drop(rightImage,ref starboard);
         }
         public void Dispose(){
             if(key)key.RemoveCommandBuffer(LightEvent.AfterScreenspaceMask,vergeShadows);
             vergeShadows.Release();
             holder.SetActive(false);
-            rear.targetTexture=mirror.targetTexture=null;
-            VFX.Release(ref cube);VFX.Release(ref surface);VFX.Release(ref feed);
-            VFX.Release(ref port);VFX.Release(ref starboard);
+            ReleaseViews();
             if(RenderSettings.skybox==skyMat)RenderSettings.skybox=null;
             film.rainAir?.Dispose();
             horizon.Dispose();roadLight.Dispose();bounce.Dispose();rays.Dispose();flakeLight.Dispose();environment.Dispose();skyField.Dispose();lamps.Dispose();darkness.Dispose();VFX.Drop(skyMat);VFX.Drop(holder);

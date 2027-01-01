@@ -3,7 +3,7 @@ Shader "SimGT/Atmosphere"
     SubShader
     {
         Tags { "Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" }
-        Cull Off ZWrite Off
+        Cull Off ZWrite Off ZTest LEqual
         Pass
         {
             CGPROGRAM
@@ -17,6 +17,13 @@ Shader "SimGT/Atmosphere"
             skyV vert(float4 vertex:POSITION) {
                 skyV o;
                 o.pos=UnityObjectToClipPos(vertex);o.d=vertex.xyz;
+                // Match the cleared depth exactly on both conventions,
+                // including the short frustum of a rear or door mirror.
+                #if defined(UNITY_REVERSED_Z)
+                    o.pos.z=0.;
+                #else
+                    o.pos.z=o.pos.w;
+                #endif
                 return o;
             }
             half4 frag(skyV i):SV_Target {

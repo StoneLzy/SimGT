@@ -10,7 +10,7 @@ namespace SimGT
             public int rank;
             public Vector3 roof;
             public Rect rect;
-            public float depth,priority,weight,width,scale,size,clear;
+            public float depth,priority,weight,width,scale,size,clear,edgeFade;
             public int shown,seen;
         }
         // Reuse the standings capacity. No extra cameras, depth copy or GPU readback.
@@ -26,6 +26,19 @@ namespace SimGT
         int visibleRoofs=>(LiveLabels||TapeLabels)&&Time.frameCount-roofTick<=1?roofCount:0;
         static float LabelRange(float speed)=>Mathf.Lerp(78,124,Mathf.InverseLerp(9,61,speed));
         static bool InLabelRange(float range,float distance,bool held)=>distance<(held?range:range-5);
+        // Distance into the free part of the HUD, in 1920-wide UI units.
+        // Fade near a boundary from the clear side only. Occlusion by a
+        // car or scenery still removes the tag immediately.
+        float RoofClearance(Rect r,bool replay,bool sector){
+            float dx=Mathf.Min(r.xMin-(24-edgeX),1896+edgeX-r.xMax);
+            float dy=Mathf.Min(r.yMin-(replay?118:190),704-r.yMax);
+            float space=Mathf.Min(dx,dy);
+            if(replay)return space;
+            if(sector)space=Mathf.Min(space,Mathf.Max(r.yMin-242,Mathf.Max(r.xMin-1207,713-r.xMax)));
+            space=Mathf.Min(space,Mathf.Max(r.xMin-433,r.yMin-(scoreboard?702:375)));
+            float map=pilot.mapView==3?Mathf.Max(1460-r.xMax,r.yMin-236):1450-180*bigMap-r.xMax;
+            return Mathf.Min(space,map);
+        }
         bool ShowDriverNames{
             get{
 #if SIMGT_ONLINE
@@ -118,10 +131,9 @@ namespace SimGT
                 float rise=(Mathf.Abs(up.x)*m.width*.37f+Mathf.Abs(up.z)*m.length*.23f)*lens/at.z;
                 float x=at.x*w-edgeX,y=(1-at.y)*h-edgeY-rise-50;
                 var rect=new Rect(x-item.width*.5f,y,item.width,35);
-                if(rect.xMin<24-edgeX||rect.xMax>1896+edgeX||y<(replay?118:190)||rect.yMax>704)continue;
-                if(!replay&&(sector&&y<242&&rect.xMin<1207&&rect.xMax>713||
-                   rect.xMin<433&&(y<(scoreboard?702:375))||
-                   rect.xMax>(pilot.mapView==3?1460:1450-180*bigMap)&&(pilot.mapView!=3||y<236)))continue;
+                float clearance=RoofClearance(rect,replay,sector);
+                if(clearance<=0)continue;
+                item.edgeFade=Smooth01(clearance/14);
                 item.rect=rect;item.depth=distance;item.roof=roof;
                 // Keep the incumbent on nearly level passes. A genuinely
                 // nearer car still takes the slot, even in a dense field.
@@ -152,7 +164,7 @@ namespace SimGT
             }
             for(int i=0;i<roofCount;i++){
                 ref var item=ref roofLabels[roofOrder[i]];var r=item.rect;
-                float a=item.weight*Smooth01((range-item.depth)/26);
+                float a=item.weight*item.edgeFade*Smooth01((range-item.depth)/26);
                 Box(r.center.x-2,r.yMax-1,4,9,Shade(.69f*a));
                 Box(r.center.x-1,r.yMax,2,7,Snow(a*.78f));
                 // Follow the number tile only. A white wall must not erase

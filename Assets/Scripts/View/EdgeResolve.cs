@@ -26,7 +26,9 @@ namespace SimGT
         const int spatialPass=13,resolvePass=14,outputPass=15,referencePass=16;
         static readonly int previous=Shader.PropertyToID("_EdgePrevious");
         static readonly int offset=Shader.PropertyToID("_EdgeSample");
-        static readonly int rainState=Shader.PropertyToID("_RainState");
+        // Local to this camera. The storm channel starts above steady
+        // rain and can be zero even when the entire road is reflective.
+        internal float wetCoverage;
         internal int setting;
         internal bool Active=>mode>=Spatial;
         internal bool TemporalFrame=>mode==Temporal;
@@ -109,13 +111,14 @@ namespace SimGT
                 // would then show each rejected sample as a separate flash.
                 // Let real movement sample the wet road while retaining MSAA,
                 // reprojected colour and spatial coverage on the locked car.
-                if(outside&&!frozen&&!cabin&&bodyShift>=0&&quality>=1&&lens.allowMSAA){
-                    float rain=Shader.GetGlobalVector(rainState).x;
-                    float weight=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.018f,.52f,rain));
+                if(outside&&!frozen&&!cabin&&bodyShift>=0&&wetCoverage>.018f){
+                    float weight=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.018f,.52f,wetCoverage));
                     // A car overtaking at the side can be closer than the
                     // subject. It must not restart jitter on a locked lens.
                     float subject=Mathf.Min(bodyShift,centralShift);
                     float slip=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.14f,1.94f,subject));
+                    // Apply the same limit to manual temporal AA without
+                    // MSAA. A fixed minimum still strobes thin lettering.
                     radius=Mathf.Lerp(radius,.005f*slip,weight);
                 }
                 // Water on the windscreen and the road it covers do

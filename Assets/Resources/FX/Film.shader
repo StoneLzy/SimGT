@@ -686,14 +686,11 @@ Shader "SimGT/Film"
             #pragma fragment rearGlass
             float _MirrorBlend;
             float4 _GlassSize;
+            float2 _RearStep;
             float3 rearSample(float2 uv){
-                // A 704-wide feed can cover more than two source pixels
-                // per HUD pixel. Filter the reduced image in scene light,
-                // leaving a native or enlarged feed on one bilinear tap.
-                float2 footprint=1./_GlassSize.xy;
-                if(footprint.x<=1.04*abs(_MainTex_TexelSize.x))
-                    return tex2Dlod(_MainTex,float4(uv,0.,0.)).rgb;
-                float2 a=min(.25*footprint,.74*abs(_MainTex_TexelSize.xy));
+                // Collapse the taps continuously at 1:1. All fragments
+                // sample the same completed, single-level image.
+                float2 a=_RearStep;
                 float2 b=float2(a.x,-a.y);
                 return .25*(tex2Dlod(_MainTex,float4(uv+a,0.,0.)).rgb+
                             tex2Dlod(_MainTex,float4(uv-a,0.,0.)).rgb+

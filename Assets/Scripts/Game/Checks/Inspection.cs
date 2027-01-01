@@ -134,6 +134,8 @@ namespace SimGT
             if(suite=="wetbudget")yield return WetPassChecks();
             if(suite=="skinsplit"||suite=="beamsplit")yield return CoachPassChecks();
             if(suite=="mirrordepth")yield return MirrorDepthChecks();
+            if(suite is "flicker" or "flickergrid")yield return FlickerChecks(suite=="flickergrid");
+            if(suite=="mirrorcycle")yield return MirrorCycleChecks();
             if(suite=="scenecache")yield return SceneCacheChecks();
             if(suite=="cloudstride")yield return CloudStrideChecks();
             if(suite=="focus"||suite=="reflectionAtlas"||suite=="transport"||suite=="folio"||suite=="portraits"||suite=="boulevard"||suite=="port"||suite=="daylight"||suite=="colours")yield return RoadPhotography();

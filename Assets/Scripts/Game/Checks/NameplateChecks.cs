@@ -7,6 +7,14 @@ namespace SimGT
     {
         IEnumerator NameplateChecks(){
             if(!Pilot.Trial)yield break;
+            // A tag following a roof past the timing board at x=433
+            // should reach zero before crossing, even on a bumpy road.
+            float Edge(float x)=>Smooth01(RoofClearance(new Rect(x,340,165,35),false,false)/14);
+            Verify(Edge(432)==0&&Edge(433)==0&&Mathf.Abs(Edge(440)-.5f)<.001f&&Edge(447)==1,
+                "nameplates fade only on the clear side of timing");
+            Verify(RoofClearance(new Rect(800,230,140,35),false,true)<0&&
+                RoofClearance(new Rect(800,230,140,35),false,false)>14&&
+                RoofClearance(new Rect(800,135,140,35),true,true)>14,"sector and replay keep separate margins");
             var oldPilot=JsonUtility.FromJson<Pilot>("{\"version\":10,\"rivals\":false}");
             oldPilot.Validate();
             Verify(oldPilot.soloNameplates&&!oldPilot.hideOnlineNameplates&&!oldPilot.rivals,
